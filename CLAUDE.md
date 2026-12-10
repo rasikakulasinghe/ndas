@@ -4,9 +4,11 @@ Guidance for Claude Code (claude.ai/code) working in this repository.
 
 **Last Updated:** 2026-11-12
 
+@AGENTS.md
+
 ## Planning & Proposals
 
-For planning, proposals, or architecture changes, use the BMAD skills `bmad-spec` and `bmad-architecture` (OpenSpec was removed from this repo).
+For proposals, specs, and requirements use `bmad-agent-pm` (John); for architecture changes use `bmad-agent-architect` (Winston). `bmad-spec`, `bmad-architecture` and OpenSpec no longer exist here.
 
 ## Project Overview
 
