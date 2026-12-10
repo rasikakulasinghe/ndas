@@ -2,10 +2,10 @@
 
 Workflow guidance for AI agents. For project patterns and architecture, see `CLAUDE.md`.
 
-**Last Updated:** 2025-12-25
+**Last Updated:** 2026-12-10
 
 <!-- bmad:context -->
-<!-- Verified 2026-12-10 against 989f7f6. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+<!-- Verified 2026-12-10 against d07ab75. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
 
 ## NDAS
 
@@ -24,7 +24,7 @@ Django medical system for patient records, video-based neurodevelopmental assess
 ## Running and verifying
 
 - Run `manage.py` with `venv/Scripts/python.exe`, not bare `python` — tool shells sometimes lose the activated venv and fall through to a global Python with the wrong Django and no `python-magic`, silently producing wrong test results and migrations.
-- Target Django 5.2 (`requirements.txt`: `Django~=5.2.0`); don't use 6.0-only APIs even if the local venv has 6.0 installed.
+- Target Django 5.2 (`requirements.txt`: `Django~=5.2.0`); don't use 6.0-only APIs.
 - Run one `manage.py test` at a time, always with `--noinput`: the test DB is a real file (`test_db.sqlite3`, set in `ndas/settings.py`), so overlapping runs fail spuriously ("database is locked", NOT NULL errors), and a stale file left by a killed run makes the test runner hang on a prompt. Delete `test_db.sqlite3*` before a run if one exists. The `backup` suite takes ~12–16 min — iterate on single modules.
 - Test fixtures: `Model.objects.create()` in `setUp()` never goes through a view, so nothing sets `added_by`/`last_edit_by` (see Known pitfalls) — set them manually. Authenticate with `force_login(user)`, not `client.login()`. Test classes that render full templates need `@override_settings(STORAGES={"staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}})` or they fail on a staticfiles manifest error.
 

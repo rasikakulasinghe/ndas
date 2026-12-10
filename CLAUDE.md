@@ -6,10 +6,6 @@ Guidance for Claude Code (claude.ai/code) working in this repository.
 
 @AGENTS.md
 
-## Planning & Proposals
-
-For proposals, specs, and requirements use `bmad-agent-pm` (John); for architecture changes use `bmad-agent-architect` (Winston). `bmad-spec`, `bmad-architecture` and OpenSpec no longer exist here.
-
 ## Project Overview
 
 **NDAS** - Django medical system for patient records, video-based neurodevelopmental assessments, and evaluation workflows.
@@ -27,11 +23,11 @@ venv\Scripts\activate
 pip install -r requirements.txt
 
 # Database
-python manage.py makemigrations [app] && python manage.py migrate
+venv/Scripts/python.exe manage.py makemigrations [app] && venv/Scripts/python.exe manage.py migrate
 
 # Run & Test
-python manage.py runserver
-python manage.py test [app_name]
+venv/Scripts/python.exe manage.py runserver
+venv/Scripts/python.exe manage.py test [app_name] --noinput
 ```
 
 ## Architecture Patterns
@@ -43,10 +39,7 @@ from ndas.custom_codes.Custom_abstract_class import TimeStampedModel, UserTracki
 
 class MyModel(TimeStampedModel, UserTrackingMixin):
     # Auto-provides created_at/updated_at (auto_now_add/auto_now).
-    # added_by/last_edit_by are plain nullable FKs with NO auto-population —
-    # every create/edit view must set them explicitly before save():
-    #   obj.added_by = request.user       # on create
-    #   obj.last_edit_by = request.user   # on create and on every edit
+    # added_by/last_edit_by must be set by every view — see AGENTS.md Known pitfalls.
     pass
 ```
 
@@ -135,11 +128,12 @@ patient.apgar_5          # NOT apgar_5_min
 11. XFrameOptionsMiddleware
 12. UserAgentMiddleware
 13. SubscriptionCheckMiddleware (custom)
-14. SecurityHeadersValidationMiddleware (production only)
+14. InstitutionContextMiddleware (custom - sets `request.institution`)
+15. SecurityHeadersValidationMiddleware (production only)
 
 ### Security Features
 
-- **Rate Limiting**: 100 `@ratelimit` decorator lines across 8 apps (patients, backup, reports, users, video, referral, problemlist, institution); typical CRUD rates are 10/min create/edit, 5/min delete, with higher limits on read-only/polling endpoints
+- **Rate Limiting**: `@ratelimit` on views across all 8 apps (patients, backup, reports, users, video, referral, problemlist, institution); typical CRUD rates are 10/min create/edit, 5/min delete, with higher limits on read-only/polling endpoints
 - **Input Sanitization**: `sanitize_text_input()` removes XSS, preserves medical notation
 - **File Validation**: MIME type checking via python-magic, size limits enforced
 - **Backup Integrity**: `backup:backup-download` re-verifies the archive's SHA-256 against `BackupJob.archive_checksum` before streaming, refusing a corrupted archive rather than serving it
