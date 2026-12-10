@@ -8,6 +8,7 @@ import uuid
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
+from django.utils.html import escape
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_http_methods, require_GET
 from django_ratelimit.decorators import ratelimit
@@ -182,7 +183,8 @@ def get_institution_clinicians(request):
 
     options = ['<option value="">— Select clinician —</option>']
     for c in clinicians:
-        options.append(f'<option value="{c.pk}">{c.get_full_name() or c.username}</option>')
+        label = escape(c.get_full_name() or c.username)
+        options.append(f'<option value="{c.pk}">{label}</option>')
 
     return HttpResponse('\n'.join(options))
 

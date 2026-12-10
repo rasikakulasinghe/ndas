@@ -170,6 +170,8 @@ def institution_add(request):
                     subscription_status=SubscriptionStatus.ACTIVE,
                     is_active=True,
                     created_by=request.user,
+                    added_by=request.user,
+                    last_edit_by=request.user,
                 )
 
                 # ── Step 2: Create first ADMIN account ────────────────────

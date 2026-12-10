@@ -79,11 +79,10 @@ def build_patient_snapshot(patient):
     gma_records = []
     for gma in GMAssessment.objects.filter(patient=patient).select_related('added_by').order_by('-created_at'):
         gma_records.append({
-            'id':            gma.id,
-            'created_at':    serialize_date(gma.created_at),
-            'conclusion':    getattr(gma, 'conclusion', ''),
-            'age_of_record': getattr(gma, 'age_of_record', ''),
-            'added_by':      getattr(gma.added_by, 'get_full_name', lambda: '')(),
+            'id':                 gma.id,
+            'created_at':         serialize_date(gma.created_at),
+            'diagnosis_conclusion': gma.diagnosis_conclusion,
+            'added_by':           getattr(gma.added_by, 'get_full_name', lambda: '')(),
         })
 
     # ── HINE Assessments ──────────────────────────────────────────────────
@@ -92,7 +91,7 @@ def build_patient_snapshot(patient):
         hine_records.append({
             'id':          hine.id,
             'created_at':  serialize_date(hine.created_at),
-            'total_score': getattr(hine, 'total_score', None),
+            'score':       hine.score,
             'added_by':    getattr(hine.added_by, 'get_full_name', lambda: '')(),
         })
 

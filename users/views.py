@@ -687,6 +687,8 @@ def admin_user_list(request):
 
 
 @admin_required
+@ratelimit(key='user', rate='10/m', method='POST')
+@ratelimit(key='ip', rate='20/m', method='POST')
 def admin_user_add(request):
     """Admin view to add new users.
 
@@ -735,8 +737,11 @@ def admin_user_add(request):
 
                 messages.success(request, f'User "{user.username}" created successfully!')
                 return redirect('admin-user-list')
-            except Exception as e:
-                messages.error(request, f'Error creating user: {str(e)}')
+            except Exception:
+                logger.exception(
+                    f"Admin user creation error: admin={request.user.username}"
+                )
+                messages.error(request, 'An unexpected error occurred while creating the user. Please try again.')
         else:
             messages.error(request, 'Please correct the errors below.')
     else:
@@ -752,6 +757,8 @@ def admin_user_add(request):
 
 
 @admin_required
+@ratelimit(key='user', rate='10/m', method='POST')
+@ratelimit(key='ip', rate='20/m', method='POST')
 def admin_user_edit(request, pk):
     """Admin view to edit existing users."""
     user = get_institution_scoped_user_or_404(request, pk=pk)

@@ -456,13 +456,27 @@ class AdminUserCreationForm(forms.ModelForm):
             'is_staff': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }
 
+    def clean_first_name(self):
+        """Sanitize first name"""
+        first_name = self.cleaned_data.get("first_name")
+        if first_name:
+            first_name = sanitize_plain_text(first_name, max_length=150)
+        return first_name
+
+    def clean_last_name(self):
+        """Sanitize last name"""
+        last_name = self.cleaned_data.get("last_name")
+        if last_name:
+            last_name = sanitize_plain_text(last_name, max_length=150)
+        return last_name
+
     def clean_password2(self):
         password1 = self.cleaned_data.get("password1")
         password2 = self.cleaned_data.get("password2")
         if password1 and password2 and password1 != password2:
             raise forms.ValidationError("Passwords don't match")
         return password2
-    
+
     def clean_password1(self):
         password1 = self.cleaned_data.get("password1")
         if password1:
@@ -531,6 +545,20 @@ class AdminUserEditForm(forms.ModelForm):
             self.fields['institution'].queryset = Institution.objects.filter(
                 Q(is_active=True) | Q(pk=instance.institution_id)
             ).order_by('name')
+
+    def clean_first_name(self):
+        """Sanitize first name"""
+        first_name = self.cleaned_data.get("first_name")
+        if first_name:
+            first_name = sanitize_plain_text(first_name, max_length=150)
+        return first_name
+
+    def clean_last_name(self):
+        """Sanitize last name"""
+        last_name = self.cleaned_data.get("last_name")
+        if last_name:
+            last_name = sanitize_plain_text(last_name, max_length=150)
+        return last_name
 
 
 class UserSearchForm(forms.Form):

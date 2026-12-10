@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 from django.utils import timezone
 import re
+from ndas.custom_codes.validators import validate_birth_weight
 from patients.models import (
     Patient,
     GMAssessment,
@@ -462,8 +463,7 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
         """Validate birth weight"""
         birth_weight = self.cleaned_data.get("birth_weight")
         if birth_weight is not None:
-            if birth_weight < 200 or birth_weight > 8000:
-                raise ValidationError(_("Birth weight must be between 200g and 8000g."))
+            validate_birth_weight(birth_weight)
 
         return birth_weight
 

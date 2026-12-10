@@ -715,7 +715,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
             final_corr_age_wks = corr_age_wks + int(corr_age_days / 7)
             final_corr_age_ds = corr_age_days % 7
         elif corr_age_days == 7:
-            final_corr_age_wks = corr_age_wks + int(corr_age_days / 7) + 1
+            final_corr_age_wks = corr_age_wks + int(corr_age_days / 7)
             final_corr_age_ds = 0
 
         # returning final values

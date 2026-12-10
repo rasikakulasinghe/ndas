@@ -292,7 +292,7 @@ def problem_delete(request, pk):
             return JsonResponse({
                 "success": False,
                 "error": "Server error",
-                "message": f"An error occurred during deletion: {str(e)}"
+                "message": "An unexpected error occurred during deletion. Please try again."
             }, status=500)
 
     # Handle POST request (legacy form submission - backward compatibility)

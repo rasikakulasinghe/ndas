@@ -20,6 +20,27 @@ _ALLOWED_SCOPE_FIELDS = frozenset({
 })
 
 
+def get_scoped_institution(request):
+    """Return the institution to scope this request's data access to.
+
+    None in Phase 1 (institution context not in use) or for a superuser's
+    unfiltered aggregate view. Raises PermissionDenied for a non-superuser
+    who has an institution assigned but whose request.institution failed to
+    resolve — that combination indicates a middleware misconfiguration, not
+    a legitimate "no institution" state, and must never silently fall back
+    to an unfiltered (cross-institution) query or export.
+    """
+    inst = getattr(request, 'institution', None)
+    if inst is None and not request.user.is_superuser:
+        if getattr(request.user, 'institution_id', None) is not None:
+            logger.warning(
+                "get_scoped_institution: non-superuser %s has institution assigned but no request context — denying to prevent silent cross-institution exposure.",
+                request.user.username,
+            )
+            raise PermissionDenied("Institution context required.")
+    return inst
+
+
 def institution_scope(request, field='patient__institution'):
     """Return ORM filter kwargs for institution scoping; {} in Phase 1 (institution is None)."""
     if field not in _ALLOWED_SCOPE_FIELDS:
@@ -27,17 +48,7 @@ def institution_scope(request, field='patient__institution'):
             f"institution_scope: unrecognised field path '{field}'. "
             "Add to _ALLOWED_SCOPE_FIELDS if intentional."
         )
-    inst = getattr(request, 'institution', None)
-    if inst is None and not request.user.is_superuser:
-        # Only deny when the user has an institution assigned but the request context
-        # is missing — this indicates a middleware misconfiguration, not a Phase 1 /
-        # transitional user (who legitimately has institution=None on their profile).
-        if getattr(request.user, 'institution_id', None) is not None:
-            logger.warning(
-                "institution_scope: non-superuser %s has institution assigned but no request context — denying to prevent silent cross-institution exposure.",
-                request.user.username,
-            )
-            raise PermissionDenied("Institution context required.")
+    inst = get_scoped_institution(request)
     return {field: inst} if inst is not None else {}
 
 

@@ -17,7 +17,7 @@ from django.core.exceptions import PermissionDenied
 from django.conf import settings
 from django_ratelimit.decorators import ratelimit
 
-from ndas.custom_codes.custom_methods import institution_scope
+from ndas.custom_codes.custom_methods import institution_scope, get_scoped_institution
 from reports.utils.pdf_generator import (
     PatientPDFGenerator, GMAssessmentPDFGenerator,
     HINEAssessmentPDFGenerator, DAAssessmentPDFGenerator,
@@ -167,7 +167,7 @@ def report_builder(request):
                 start_date=start_date,
                 end_date=end_date,
                 parameters=parameters,
-                institution=getattr(request, 'institution', None),
+                institution=get_scoped_institution(request),
             )
             # Extract just the filename (with .xlsx extension already included)
             file_id = os.path.basename(file_path)

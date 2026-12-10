@@ -217,7 +217,7 @@ def get_patient_timeline_events(patient) -> List[Dict[str, Any]]:
             if hine.date_of_assessment:
                 assessment_datetime = hine.date_of_assessment
 
-                total_score = hine.score if hasattr(hine, 'score') and hine.score else 'N/A'
+                total_score = hine.score if hasattr(hine, 'score') and hine.score is not None else 'N/A'
                 events.append({
                     'datetime': assessment_datetime,
                     'formatted_datetime': format_event_datetime(assessment_datetime),

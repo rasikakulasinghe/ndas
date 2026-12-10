@@ -2361,6 +2361,8 @@ def cdic_assessment_add(request, pid):
             try:
                 cdic_record = cdic_assemnt_form_data.save(commit=False)
                 cdic_record.patient = selected_patient
+                cdic_record.added_by = request.user
+                cdic_record.last_edit_by = request.user
                 cdic_record.save()
                 messages.success(request, "New CDIC record added successfully.")
                 return redirect("cdic-assessment-view", cdic_record.id)
@@ -2414,7 +2416,7 @@ def cdic_assessment_edit(request, aid):
         cdicr_form_data = CDICRecordForm(request.POST, instance=srecord)
         if cdicr_form_data.is_valid():
             cdicr = cdicr_form_data.save(commit=False)
-
+            cdicr.last_edit_by = request.user
             cdicr.save()
 
             messages.success(request, "CDIC record updated succesfully...")
@@ -2778,6 +2780,8 @@ def hine_assessment_add(request, pid):
             try:
                 hine_record = hine_form.save(commit=False)
                 hine_record.patient = sp
+                hine_record.added_by = request.user
+                hine_record.last_edit_by = request.user
                 hine_record.save()
                 messages.success(request, "New HINE assessment record created successfully.")
                 return redirect("hine-assessment-view", hine_record.id)
@@ -2824,6 +2828,7 @@ def hine_assessment_edit(request, hine_id):
         if hine_form.is_valid():
             hine_record = hine_form.save(commit=False)
             hine_record.patient = sp
+            hine_record.last_edit_by = request.user
             hine_record.save()
             messages.success(request, "HINE record updated successfully.")
             return redirect("hine-assessment-view", hine_record.id)
