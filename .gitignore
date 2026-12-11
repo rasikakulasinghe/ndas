@@ -23,3 +23,7 @@ logs/security.log
 logs/django.log
 logs/django.log
 nul
+.bmad-loop/runs/
+.bmad-loop/cache/
+.bmad-loop/policy.toml
+_bmad/render/
