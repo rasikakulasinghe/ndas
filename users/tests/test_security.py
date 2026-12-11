@@ -321,3 +321,157 @@ class ChangePasswordSessionTest(UserSecurityBase):
         self.assertEqual(follow_up.status_code, 200)
         self.staff_a.refresh_from_db()
         self.assertTrue(self.staff_a.check_password('StaffPass123!'), "Password must be unchanged")
+
+
+@STATIC_OVERRIDE
+class UserPrivilegeHierarchyTest(UserSecurityBase):
+    """
+    T1/T2 (CODE_REVIEW_FINDINGS.md: ADV-04, ADV-05, EDGE-02, EDGE-09, GAP-14):
+    userEdit must be institution-scoped, and no non-superuser may edit,
+    deactivate or delete a superuser / SUPERADMIN account, even one at their
+    own institution.
+    """
+
+    def setUp(self):
+        super().setUp()
+        # Protected accounts at staff_a's institution, so the scoped lookup
+        # finds them and the hierarchy guard is what gets exercised.
+        self.super_a = User.objects.create_superuser(
+            username='super_a', password='SuperPass123!', email='super_a@test.com',
+            institution=self.inst_a, mobile_primary='0700000005',
+        )
+        self.superadmin_a = User.objects.create_user(
+            username='superadmin_a', password='StaffPass123!', email='superadmin_a@test.com',
+            is_staff=True, institution=self.inst_a, mobile_primary='0700000006',
+            user_type='SUPERADMIN',
+        )
+
+    def _delete(self, pk, password):
+        return self.client.generic(
+            'DELETE', reverse('admin-user-delete', kwargs={'pk': pk}),
+            data=json.dumps({'password': password}),
+            content_type='application/json',
+        )
+
+    # --- userEdit (T1) ---
+
+    def test_user_edit_cross_institution_returns_404(self):
+        self.client.force_login(self.staff_a)
+        url = reverse('user-edit', kwargs={'pk': self.staff_b.pk})
+        self.assertEqual(self.client.get(url).status_code, 404)
+        response = self.client.post(url, {'email': 'attacker@test.com', 'first_name': 'X'})
+        self.assertEqual(response.status_code, 404)
+        self.staff_b.refresh_from_db()
+        self.assertEqual(self.staff_b.email, 'staff_b@test.com')
+
+    def test_user_edit_staff_cannot_edit_superuser(self):
+        self.client.force_login(self.staff_a)
+        url = reverse('user-edit', kwargs={'pk': self.super_a.pk})
+        own_view = reverse('user-view', kwargs={'pk': self.staff_a.pk})
+        self.assertRedirects(self.client.get(url), own_view, fetch_redirect_response=False)
+        response = self.client.post(url, {'email': 'attacker@test.com', 'first_name': 'X'})
+        self.assertRedirects(response, own_view, fetch_redirect_response=False)
+        self.super_a.refresh_from_db()
+        self.assertEqual(self.super_a.email, 'super_a@test.com')
+
+    def test_user_edit_staff_cannot_edit_superadmin_type(self):
+        self.client.force_login(self.staff_a)
+        url = reverse('user-edit', kwargs={'pk': self.superadmin_a.pk})
+        own_view = reverse('user-view', kwargs={'pk': self.staff_a.pk})
+        self.assertRedirects(self.client.get(url), own_view, fetch_redirect_response=False)
+        response = self.client.post(url, {'email': 'attacker@test.com', 'first_name': 'X'})
+        self.assertRedirects(response, own_view, fetch_redirect_response=False)
+        self.superadmin_a.refresh_from_db()
+        self.assertEqual(self.superadmin_a.email, 'superadmin_a@test.com')
+
+    def test_user_edit_staff_can_edit_same_institution_staff(self):
+        self.client.force_login(self.staff_a)
+        url = reverse('user-edit', kwargs={'pk': self.staff_a2.pk})
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_user_edit_superuser_can_edit_superuser(self):
+        self.client.force_login(self.superuser)
+        url = reverse('user-edit', kwargs={'pk': self.super_a.pk})
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    # --- admin views (T2) ---
+
+    def test_admin_edit_staff_cannot_edit_superuser(self):
+        self.client.force_login(self.staff_a)
+        url = reverse('admin-user-edit', kwargs={'pk': self.super_a.pk})
+        self.assertRedirects(self.client.get(url), reverse('admin-user-list'),
+                             fetch_redirect_response=False)
+        response = self.client.post(url, {'email': 'attacker@test.com', 'is_active': ''})
+        self.assertEqual(response.status_code, 302)
+        self.super_a.refresh_from_db()
+        self.assertEqual(self.super_a.email, 'super_a@test.com')
+        self.assertTrue(self.super_a.is_active)
+
+    def test_admin_edit_superuser_can_edit_superuser(self):
+        self.client.force_login(self.superuser)
+        url = reverse('admin-user-edit', kwargs={'pk': self.super_a.pk})
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_admin_toggle_staff_cannot_deactivate_superuser(self):
+        self.client.force_login(self.staff_a)
+        url = reverse('admin-user-toggle-status', kwargs={'pk': self.super_a.pk})
+        response = self.client.post(url, follow=True)
+        self.assertRedirects(response, reverse('admin-user-list'))
+        self.assertIn('permission', ' '.join(str(m) for m in response.context['messages']))
+        self.super_a.refresh_from_db()
+        self.assertTrue(self.super_a.is_active)
+
+    def test_admin_toggle_staff_cannot_deactivate_superadmin_type(self):
+        self.client.force_login(self.staff_a)
+        url = reverse('admin-user-toggle-status', kwargs={'pk': self.superadmin_a.pk})
+        response = self.client.post(url, follow=True)
+        self.assertRedirects(response, reverse('admin-user-list'))
+        self.assertIn('permission', ' '.join(str(m) for m in response.context['messages']))
+        self.superadmin_a.refresh_from_db()
+        self.assertTrue(self.superadmin_a.is_active)
+
+    def test_admin_toggle_superuser_can_deactivate_superuser(self):
+        self.client.force_login(self.superuser)
+        url = reverse('admin-user-toggle-status', kwargs={'pk': self.super_a.pk})
+        self.client.post(url)
+        self.super_a.refresh_from_db()
+        self.assertFalse(self.super_a.is_active)
+
+    def test_admin_delete_staff_cannot_delete_superuser(self):
+        self.client.force_login(self.staff_a)
+        response = self._delete(self.super_a.pk, 'StaffPass123!')
+        self.assertEqual(response.status_code, 403)
+        self.super_a.refresh_from_db()
+        self.assertTrue(self.super_a.is_active)
+
+    def test_admin_delete_superuser_can_delete_superuser(self):
+        self.client.force_login(self.superuser)
+        response = self._delete(self.super_a.pk, 'SuperPass123!')
+        self.assertEqual(response.status_code, 200)
+        self.super_a.refresh_from_db()
+        self.assertFalse(self.super_a.is_active)
+
+    def test_admin_edit_staff_cannot_edit_superadmin_type(self):
+        self.client.force_login(self.staff_a)
+        url = reverse('admin-user-edit', kwargs={'pk': self.superadmin_a.pk})
+        self.assertRedirects(self.client.get(url), reverse('admin-user-list'),
+                             fetch_redirect_response=False)
+        response = self.client.post(url, {'email': 'attacker@test.com', 'is_active': ''})
+        self.assertRedirects(response, reverse('admin-user-list'), fetch_redirect_response=False)
+        self.superadmin_a.refresh_from_db()
+        self.assertEqual(self.superadmin_a.email, 'superadmin_a@test.com')
+        self.assertTrue(self.superadmin_a.is_active)
+
+    def test_admin_delete_staff_cannot_delete_superadmin_type(self):
+        self.client.force_login(self.staff_a)
+        response = self._delete(self.superadmin_a.pk, 'StaffPass123!')
+        self.assertEqual(response.status_code, 403)
+        self.superadmin_a.refresh_from_db()
+        self.assertTrue(self.superadmin_a.is_active)
+
+    @override_settings(MULTI_INSTITUTION_ENABLED=False)
+    def test_user_edit_self_edit_allowed_without_institution_context(self):
+        """Phase 1 never sets request.institution; self-edit must not 404."""
+        self.client.force_login(self.staff_a)
+        url = reverse('user-edit', kwargs={'pk': self.staff_a.pk})
+        self.assertEqual(self.client.get(url).status_code, 200)

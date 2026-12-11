@@ -32,6 +32,7 @@ import json
 import logging
 import os
 from django.urls import reverse
+from ndas.custom_codes.choice import UserType
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,21 @@ def get_institution_scoped_user_or_404(request, **lookup):
         return get_object_or_404(CustomUser, **lookup)
     _inst = getattr(request, 'institution', None)
     return get_object_or_404(CustomUser, institution=_inst, **lookup)
+
+
+def is_protected_account(user):
+    """True for superuser / SUPERADMIN accounts, which only a superuser may manage.
+
+    Checks both flags because QuerySet.update() can leave them out of sync
+    (see AGENTS.md: SUPERADMIN does not imply is_superuser).
+    """
+    return user.is_superuser or user.user_type == UserType.SUPERADMIN
+
+
+def can_manage_account(request, target):
+    """Privilege hierarchy: a non-superuser may not edit, deactivate or delete
+    a protected (superuser / SUPERADMIN) account."""
+    return request.user.is_superuser or not is_protected_account(target)
 
 # Create your views here.
 # F6 FIX: Use block=False on both decorators so both counters are always incremented
@@ -247,11 +263,19 @@ def userEdit(request, pk):
     """
     Edit user profile with enhanced security and validation.
     """
-    # Get the user to be edited
-    selected_user = get_object_or_404(CustomUser, id=pk)
+    # Get the user to be edited, scoped to the requester's institution.
+    # Self-edit skips the scoped lookup: in Phase 1 request.institution is
+    # unset, so the scoped filter would 404 a user editing their own profile.
+    if str(pk) == str(request.user.pk):
+        selected_user = request.user
+    else:
+        selected_user = get_institution_scoped_user_or_404(request, id=pk)
     
-    # Security check: Users can only edit their own profile unless they're staff
-    if not request.user.is_staff and request.user.pk != selected_user.pk:
+    # Security check: Users can only edit their own profile unless they're staff,
+    # and only a superuser may edit a superuser / SUPERADMIN account.
+    if request.user.pk != selected_user.pk and (
+        not request.user.is_staff or not can_manage_account(request, selected_user)
+    ):
         messages.error(request, 'You do not have permission to edit this user.')
         return redirect('user-view', pk=request.user.pk)
     
@@ -763,6 +787,10 @@ def admin_user_edit(request, pk):
     """Admin view to edit existing users."""
     user = get_institution_scoped_user_or_404(request, pk=pk)
 
+    if not can_manage_account(request, user):
+        messages.error(request, 'You do not have permission to edit this user.')
+        return redirect('admin-user-list')
+
     if request.method == 'POST':
         form = AdminUserEditForm(request.POST, request.FILES, instance=user)
         if not request.user.is_superuser:
@@ -838,6 +866,17 @@ def admin_user_delete(request, pk):
                 "success": False,
                 "error": "Self-deletion not allowed",
                 "message": "You cannot delete your own account."
+            }, status=403)
+
+        if not can_manage_account(request, user):
+            logger.warning(
+                f"Protected-account deletion attempt blocked: admin={request.user.username}, "
+                f"target_user={user.username}"
+            )
+            return JsonResponse({
+                "success": False,
+                "error": "Permission denied",
+                "message": "You do not have permission to delete this user."
             }, status=403)
 
         # 3. Verify password
@@ -920,6 +959,10 @@ def admin_user_toggle_status(request, pk):
     # Prevent self-deactivation
     if user == request.user:
         messages.error(request, 'You cannot deactivate your own account.')
+        return redirect('admin-user-list')
+
+    if not can_manage_account(request, user):
+        messages.error(request, 'You do not have permission to change this user\'s status.')
         return redirect('admin-user-list')
     
     try:
