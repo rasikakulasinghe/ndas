@@ -5,7 +5,7 @@ Workflow guidance for AI agents. For project patterns and architecture, see `CLA
 **Last Updated:** 2026-12-10
 
 <!-- bmad:context -->
-<!-- Verified 2026-12-10 against d07ab75. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+<!-- Verified 2026-12-11 against d9d4cc5. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
 
 ## NDAS
 
@@ -15,6 +15,7 @@ Django medical system for patient records, video-based neurodevelopmental assess
 
 - Never commit `.env` — real config (including `SECRET_KEY`) was committed here before; it's gitignored now, don't re-add it.
 - Never commit `db.sqlite3` or `passenger_wsgi.py` — both are tracked in git today (a pre-existing gap, not yet remediated) and `db.sqlite3` may hold patient data; don't re-add either once they're removed from tracking.
+- Keep `.bmad-loop/policy.toml` at the standard safe defaults `bmad-loop init` wrote — never loosen gates, raise limits or token budgets, or turn on `rollback_on_failure`, auto-sweep, or `max_parallel` > 1 on your own; propose any change to the user instead. Never hand-edit `.bmad-loop/runs/` or `.bmad-loop/cache/` — that is orchestrator state; resolve a paused run with `/bmad-loop-resolve`.
 
 ## Where things are
 
