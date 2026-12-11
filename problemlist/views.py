@@ -363,13 +363,16 @@ def problem_status_change(request, pk):
         if new_status != 'resolved':
             problem.date_resolved = None
 
+        problem.last_edit_by = request.user
         problem.save()
 
         # Log action
         ProblemAction.objects.create(
             problem=problem,
             action=f"Status changed from {old_status} to {new_status}",
-            performed_by=request.user
+            performed_by=request.user,
+            added_by=request.user,
+            last_edit_by=request.user,
         )
 
         messages.success(
@@ -430,6 +433,8 @@ def problem_action_add(request, pk):
             action = form.save(commit=False)
             action.problem = problem
             action.performed_by = request.user
+            action.added_by = request.user
+            action.last_edit_by = request.user
             action.save()
             messages.success(
                 request,

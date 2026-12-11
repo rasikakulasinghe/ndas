@@ -33,7 +33,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 | T3. "Terminate session" doesn't kill the Django session | ADV-06, EDGE-04 |
 | T4. Client-controlled `X-Forwarded-For` trusted for audit IPs | ADV-11, EDGE-06, EDGE-07 |
 | T5. Bookmark ownership: `added_by` vs `owner`, filters across all users, `.get()` crashes | ADV-17, ADV-18, ADV-19, ADV-20, ADV-53, EDGE-20, EDGE-21, EDGE-22, EDGE-23 |
-| T6. `added_by`/`last_edit_by` not set (known AGENTS.md pitfall still present) | ADV-35, EDGE-28, GAP-04, GAP-05 |
+| T6. `added_by`/`last_edit_by` not set (known AGENTS.md pitfall still present) | ADV-35, EDGE-28, GAP-04, GAP-05 (deferred, see _bmad-output/deferred-work.md) |
 | T7. Attachment edit keeps stale file metadata | ADV-36, EDGE-29 |
 | T8. Per-institution Excel export: no formula escaping, wrong field `sex`, no isolation test | ADV-27, ADV-28, GAP-09, GAP-10 |
 | T9. Arbitrary `patient_fields` accepted in the Excel export | ADV-30, EDGE-34 |
@@ -263,7 +263,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** `logger.exception(...)`, then return a generic message.
 - **Impact:** Leaks filesystem paths and database details.
 
-### ADV-35 · bug · `added_by`/`last_edit_by` still not set (known pitfall)
+### ~~ADV-35~~ · bug · `added_by`/`last_edit_by` still not set (known pitfall)
 - **Location:** `patients/views.py:3176-3178, 3230-3231, 3624-3626, 3660, 1771-1772, 2082-2091`; `problemlist/views.py:366-373, 430-433`
 - **Problem:** The DA add/edit, GPA add/edit, `bookmark_edit`, `problem_status_change` and `problem_action_add` views never set the tracking fields. `attachment_add` sets `added_by` but not `last_edit_by`.
 - **Fix:** Set `obj.added_by = request.user` (create) and `obj.last_edit_by = request.user` (create and edit) before every save.
@@ -561,7 +561,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Match on a stable field (a title or slug).
 - **Impact:** The "Other details" requirement is skipped or misapplied.
 
-### EDGE-28 · bug · `attachment_add` doesn't set `last_edit_by` (see T6)
+### ~~EDGE-28~~ · bug · `attachment_add` doesn't set `last_edit_by` (see T6)
 - **Location:** `patients/views.py:2082-2091`
 - **Problem:** Created without `last_edit_by`.
 - **Fix:** Add `last_edit_by=request.user`.
@@ -745,7 +745,7 @@ Each GAP finding asks for one test. `gap_shape`, `consumer` and `evidence` come 
 - **Test to change:** Rewrite as `self.client.delete(url, data=json.dumps({'password': ...}), content_type='application/json')`. Add a non-owner 403 case. Switch to `force_login` and add the STORAGES override per AGENTS.md.
 - **Impact:** These tests fail or prove nothing, and the real delete paths are unverified.
 
-### GAP-04 · regression-gap · No test asserts `added_by`/`last_edit_by` from views
+### ~~GAP-04~~ · regression-gap · No test asserts `added_by`/`last_edit_by` from views
 - **Location:** `patients/views.py:3176-3178, 3624-3626, 1771-1772`; `problemlist/views.py:366-369, 430-431`
 - **Consumer:** `delete_helpers.py:54-57`, via `patients/views.py:3511` and `3833`
 - **Test to add:** POST to `da-assessment-add` and `gpa-add`, then assert `added_by` and `last_edit_by` equal the user, and that the creator can delete the record. Same pattern for `bookmark-edit` and `problem-status-change`.

@@ -681,3 +681,79 @@ class ProblemAnalysisExportFormulaInjectionTest(TestCase):
             action_cell.startswith("'@"),
             f"Expected leading-quote-escaped formula, got: {action_cell!r}",
         )
+
+
+class ProblemTrackingFieldsTest(TestCase):
+    """
+    Regression tests for T6 (ADV-35, GAP-04 in CODE_REVIEW_FINDINGS.md):
+    problem_status_change and problem_action_add must set added_by/last_edit_by
+    to the requesting user -- nothing auto-populates UserTrackingMixin fields.
+    """
+
+    def setUp(self):
+        self.client = Client()
+        self.creator = User.objects.create_user(
+            username='tracking_creator',
+            password='testpass123',
+            is_staff=True
+        )
+        self.user = User.objects.create_user(
+            username='tracking_user',
+            password='testpass123',
+            is_staff=True
+        )
+        self.patient = Patient.objects.create(
+            baby_name='Tracking Baby',
+            mother_name='Tracking Mother',
+            bht='BHT-TRK-001',
+            gender='Male',
+            dob_tob=timezone.now(),
+            mo_delivery='Normal vaginal delivery (NVD)',
+            birth_weight=3000,
+            ofc=34.0,
+            tp_mobile='0771234560',
+            pog_wks=38,
+            pog_days=0,
+            added_by=self.creator,
+            last_edit_by=self.creator,
+        )
+        self.problem = Problem.objects.create(
+            patient=self.patient,
+            name='Tracking Problem',
+            status='active',
+            added_by=self.creator,
+            last_edit_by=self.creator,
+        )
+        self.client.force_login(self.user)
+
+    def test_status_change_sets_tracking_fields_on_problem_and_action(self):
+        url = reverse('problem-status-change', kwargs={'pk': self.problem.pk})
+        response = self.client.post(url, {'status': 'resolved'})
+        self.assertEqual(response.status_code, 200)
+
+        self.problem.refresh_from_db()
+        self.assertEqual(self.problem.status, 'resolved')
+        self.assertEqual(self.problem.added_by, self.creator)
+        self.assertEqual(self.problem.last_edit_by, self.user)
+
+        action = ProblemAction.objects.get(problem=self.problem)
+        self.assertEqual(action.added_by, self.user)
+        self.assertEqual(action.last_edit_by, self.user)
+
+    def test_status_change_with_invalid_status_saves_nothing(self):
+        url = reverse('problem-status-change', kwargs={'pk': self.problem.pk})
+        self.client.post(url, {'status': 'bogus'})
+
+        self.problem.refresh_from_db()
+        self.assertEqual(self.problem.status, 'active')
+        self.assertEqual(self.problem.last_edit_by, self.creator)
+        self.assertFalse(ProblemAction.objects.filter(problem=self.problem).exists())
+
+    def test_action_add_sets_both_tracking_fields(self):
+        url = reverse('problem-action-add', kwargs={'pk': self.problem.pk})
+        response = self.client.post(url, {'action': 'Referred to physiotherapy'})
+        self.assertEqual(response.status_code, 302)
+
+        action = ProblemAction.objects.get(problem=self.problem)
+        self.assertEqual(action.added_by, self.user)
+        self.assertEqual(action.last_edit_by, self.user)

@@ -1769,6 +1769,7 @@ def bookmark_edit(request, pk):
         bm_form_data = BookmarkForm(request.POST, instance=selected_bm)
         if bm_form_data.is_valid():
             selected_bm = bm_form_data.save(commit=False)
+            selected_bm.last_edit_by = request.user
             selected_bm.save()
             messages.success(request, "Bookmark details are updated succesfully...")
             return redirect("bookmark-view", pk=selected_bm.id)
@@ -2088,6 +2089,7 @@ def attachment_add(request, pid):
                 original_filename=attachment.name,
                 file_size=attachment.size,
                 added_by=request.user,  # Set the user who uploaded the file
+                last_edit_by=request.user,
             )
 
             temp_file.save()
@@ -3175,6 +3177,8 @@ def da_assessment_add(request, pid):
             try:
                 da_record = da_form_data.save(commit=False)
                 da_record.patient = sp
+                da_record.added_by = request.user
+                da_record.last_edit_by = request.user
                 da_record.save()
                 messages.success(
                     request, "New developmental assessment record created successfully."
@@ -3228,6 +3232,7 @@ def da_assessment_edit(request, da_id):
         assessment_form_data = DevelopmentalAssessmentForm(request.POST, instance=dar, patient=dar.patient)
         if assessment_form_data.is_valid():
             da_record = assessment_form_data.save(commit=False)
+            da_record.last_edit_by = request.user
             da_record.save()
             messages.success(
                 request, "Developmental assessment details are updated succesfully..."
@@ -3623,6 +3628,8 @@ def gpa_add(request, pid):
         if form.is_valid():
             gpa_record = form.save(commit=False)
             gpa_record.patient = patient
+            gpa_record.added_by = request.user
+            gpa_record.last_edit_by = request.user
             gpa_record.save()
             messages.success(
                 request,
@@ -3657,7 +3664,10 @@ def gpa_edit(request, gpa_id):
     if request.method == "POST":
         form = GeneralPaediatricAssessmentForm(request.POST, instance=gpa_record)
         if form.is_valid():
-            form.save()
+            gpa_record = form.save(commit=False)
+            gpa_record.last_edit_by = request.user
+            gpa_record.save()
+            form.save_m2m()
             messages.success(
                 request,
                 f"GPA record for {gpa_record.patient.baby_name} has been successfully updated"
