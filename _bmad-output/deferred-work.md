@@ -1,0 +1,119 @@
+# Deferred work
+
+- source_plan: none
+  summary: T3 -- 'Terminate session' must actually delete the Django session (ADV-06, EDGE-04)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T4 -- Stop trusting client-controlled X-Forwarded-For for audit IPs and geolocation (ADV-11, EDGE-06, EDGE-07)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T5 -- Fix bookmark ownership: added_by vs owner, cross-user filters, .get() crashes, delete rights (ADV-17..20, ADV-53, EDGE-20..23)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T6 -- Set added_by/last_edit_by in all remaining create/edit views and test it (ADV-35, EDGE-28, GAP-04, GAP-05)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T7 -- Refresh attachment file metadata when the file is replaced (ADV-36, EDGE-29)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T8 -- Per-institution Excel export: formula escaping, wrong field sex, isolation test (ADV-27, ADV-28, GAP-09, GAP-10)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T9 -- Whitelist patient_fields in the Excel export (ADV-30, EDGE-34)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T10 -- Escape free text before ReportLab Paragraph (ADV-31, EDGE-38)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T11 -- Fix the validators.py event-handler regex that truncates clinical text (ADV-26, EDGE-41)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T12 -- Make BHT/NNC/PIN uniqueness per institution (ADV-25, EDGE-25)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T13 -- Deny access for deactivated institutions and institution=None non-superusers (ADV-42, EDGE-12, EDGE-13, EDGE-14)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T14 -- Fix request.institution AttributeError in Phase 1 (ADV-38, ADV-47, EDGE-15)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T15 -- Preserve expired_username across logout() session flush (ADV-44, EDGE-11)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T16 -- Remove duplicate logout audit rows (ADV-46, EDGE-05)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T17 -- Referral reply/close race, wrong notification recipient, patient matched by name (ADV-39, ADV-40, EDGE-16..18, GAP-13)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T18 -- Restrict and paginate the clinician enumeration endpoint (ADV-41, EDGE-19)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T19 -- Patient move: validate destination and move media to the new slug (ADV-03, ADV-43, EDGE-51, EDGE-52)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T20 -- Stop echoing raw exception text to users (ADV-33, ADV-34, EDGE-31)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T21 -- Problem-list endpoints: method guards, rate limits, validated GET params (ADV-48, ADV-49, EDGE-32, EDGE-33)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T22 -- Use local dates instead of UTC .date() for ages and dates (ADV-51, EDGE-45)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T23 -- Make calculate_age_string calendar-accurate (ADV-52, EDGE-43)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T24 -- Delete DB row before deleting the stored file (ADV-54, EDGE-30)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T25 -- Per-type size limits and MIME tests in the attachment validator (EDGE-42, GAP-11)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: T26 -- Add tests for delete-permission and institution-isolation gates (GAP-01, GAP-02, GAP-06, GAP-07)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: misc-security-config -- Media serving and settings hardening: ADV-01, ADV-02, ADV-07..10, ADV-12..16, ADV-32
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: misc-bugs -- Unthemed bugs and edge cases: ADV-21..24, ADV-29, ADV-37, ADV-45, ADV-50, ADV-55, ADV-56, and unthemed EDGE findings (EDGE-01, 03, 08, 24, 26, 27, 35..37, 39, 40, 44, 46..50, 53)
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: none
+  summary: misc-gaps -- Remaining verification gaps: GAP-03, GAP-08, GAP-12 and any GAP not covered by a theme
+  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
+- source_plan: plan-t1-t2-user-privilege-hierarchy.md
+  summary: EDGE-10 -- decide whether admin_required should admit plain is_staff users or only ADMIN/SUPERADMIN/superuser
+  evidence: Split from T2 on 2026-12-11; user chose to keep staff access to admin user pages for now.
+- source_plan: `_bmad-output/plan-t1-t2-user-privilege-hierarchy.md`
+  summary: Untrack compiled `__pycache__/*.pyc` files from git and gitignore them
+  evidence: `users/__pycache__/views.cpython-313.pyc` and `users/tests/__pycache__/test_security.cpython-313.pyc` show as modified after a test run, so bytecode is tracked.
+- source_plan: none
+  summary: GAP-05 -- Repair root tests/test_integration.py (bad URL names add-video/add-gmassessment/patient-timeline, gmassessment_set) so its assertions run
+  evidence: Split from T6 build on 2026-12-11; user chose to keep T6 on the tracking-field views and defer the integration-suite rewrite.
+- source_plan: `_bmad-output/plan-t6-tracking-fields.md`
+  summary: Fix `bookmark_add` not setting `added_by`/`last_edit_by` (with T5), and until then note it in the AGENTS.md `added_by`/`last_edit_by` pitfall
+  evidence: `patients/views.py` ~1476 `Bookmark.objects.create(...)` sets only `owner`; T6 removed the "Still missing today" sentence, which never named `bookmark_add`, so AGENTS.md no longer flags any remaining violation.
+- source_plan: `_bmad-output/plan-t3-terminate-session.md`
+  summary: Track `/admin/` logins in `UserSession` so they can be listed and terminated
+  evidence: `create_or_update_user_session()` is called only from `loginPage` (`users/views.py`), so a session opened through Django admin has no row and "Terminate All Others" never reaches it.
+- source_plan: `_bmad-output/plan-t3-terminate-session.md`
+  summary: Fix `templates/users/send_verification.html` and `verification_expired.html`, which extend a nonexistent `base.html`
+  evidence: Same defect as `user_activity.html` (fixed in T3), which raised TemplateDoesNotExist; only `templates/src/base.html` exists.
+- source_plan: `_bmad-output/plan-t5-bookmark-ownership.md`
+  summary: Fix the patient list status badge, which shows "NEW" for every patient without a bookmark badge
+  evidence: `templates/patients/manager.html` (~264, 268, 289, 293) reads `has_videos_ann` and `is_discharged_ann`, which nothing sets; the queryset annotations are `_has_videos` and `_is_discharged`, which templates cannot read.
+- source_plan: `_bmad-output/plan-t5-bookmark-ownership.md`
+  summary: Fix the DA list's Delete action, whose confirmation modals are never rendered
+  evidence: `templates/develop_assemnt/manager.html` (~340) loops over `da_records`, but the views pass `da_record_list`.
+- source_plan: `_bmad-output/plan-t5-bookmark-ownership.md`
+  summary: Gitignore rotated logs (`logs/django.log.*`)
+  evidence: `.gitignore` names only `logs/django.log` and `logs/security.log`, so a rotated `logs/django.log.1` shows as untracked and could be committed with user and patient names in it.
+- source_plan: `_bmad-output/plan-t4-trusted-client-ip.md`
+  summary: Unwrap IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`) in `get_ip_address`
+  evidence: django-ratelimit masks any address containing `:` to /64, so behind a dual-stack listener every IPv4 client shares one login limit. The documented `listen 80` Nginx config is not affected.
+- source_plan: `_bmad-output/plan-t4-trusted-client-ip.md`
+  summary: Add a root (or per-app) logger to `LOGGING` so application warnings reach the log files
+  evidence: `ndas/settings.py` configures only the `django*` loggers and `users.middleware`; others, including the missing-client-IP warning, go to stderr only.
+- source_plan: `_bmad-output/plan-t4-trusted-client-ip.md`
+  summary: Fix the sample Nginx config in `env files/.env.production.postgresql.example`, which serves `/media/` from disk without login
+  evidence: Line ~334 uses `alias` for `/media/`, while `DEPLOYMENT.md` proxies it to the app so access is checked; copying the sample exposes patient files.
