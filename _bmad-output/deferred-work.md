@@ -126,3 +126,6 @@
 - source_plan: `_bmad-output/plan-adv-28-export-formula-escaping.md`
   summary: Sanitize and de-duplicate sheet names in the network Excel export (ADV-29)
   evidence: `cross_institution_aggregate()` passes `inst.name[:31]` to `create_sheet()`; openpyxl raises ValueError on any of `[]:*?/\`, so one institution with such a name blocks the export for all.
+- source_plan: `_bmad-output/plan-t13-institution-access.md`
+  summary: EDGE-14 -- Convert direct `getattr(request, 'institution', None)` reads in views to `get_scoped_institution`
+  evidence: Split from T13 on 2026-12-12 by user decision; about 45 sites, and the helper raises PermissionDenied for users with an institution when MULTI_INSTITUTION_ENABLED=False, so Phase 1 needs handling first.
