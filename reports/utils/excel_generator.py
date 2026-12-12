@@ -929,7 +929,7 @@ class ExcelReportGenerator:
             ws_patients.cell(row=row_num, column=2, value=patient.baby_name)
             ws_patients.cell(row=row_num, column=3, value=patient.bht)
             ws_patients.cell(row=row_num, column=4, value=patient.nnc_no)
-            ws_patients.cell(row=row_num, column=5, value=patient.sex)
+            ws_patients.cell(row=row_num, column=5, value=patient.gender)
             ws_patients.cell(row=row_num, column=6, value=str(patient.dob_tob) if patient.dob_tob else None)
             ws_patients.cell(row=row_num, column=7, value=patient.pog_wks)
             ws_patients.cell(row=row_num, column=8, value=self.make_naive(patient.created_at))

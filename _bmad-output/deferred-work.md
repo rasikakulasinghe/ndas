@@ -120,3 +120,6 @@
 - source_plan: `_bmad-output/plan-t11-clinical-text-truncation.md`
   summary: Stop the tag strip in `sanitize_text_input` deleting clinical text between `<LLN`-style comparisons and a later `>`, and make it catch reassembled tags
   evidence: `Na <LLN today, K 5.9 and CRP >40 since Monday` is stored as `Na 40 since Monday`; the single pass also turns `<<b>script>` into `<script>`. Both predate T11.
+- source_plan: `_bmad-output/plan-adv-27-export-crash.md`
+  summary: Escape baby_name, bht, nnc_no and institution names in the per-institution Excel export (ADV-28, GAP-09)
+  evidence: per_institution_aggregate() writes them with ws.cell(value=...) and no escape_excel_formula(); until ADV-27 was fixed the export crashed before saving any patient row, so this is now reachable.

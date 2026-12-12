@@ -9,13 +9,19 @@ Covers:
 - Zero-patient institution handling (AC: #4)
 """
 import os
+import shutil
+import tempfile
+from io import BytesIO
 
 from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.contrib.auth import get_user_model
+from django.utils import timezone
+from openpyxl import load_workbook
 
 from institution.models import Institution
 from ndas.custom_codes.choice import UserType, SubscriptionStatus
+from patients.models import Patient
 
 User = get_user_model()
 
@@ -103,6 +109,13 @@ class PerInstitutionExcelTest(TestCase):
     """AC #1: per_institution_aggregate() generates an institution-scoped workbook."""
 
     def setUp(self):
+        # Exports are saved to disk: keep them out of the real reports folder.
+        reports_root = tempfile.mkdtemp(prefix='ndas_reports_test_')
+        self.addCleanup(shutil.rmtree, reports_root, ignore_errors=True)
+        override = override_settings(PRIVATE_REPORTS_ROOT=reports_root)
+        override.enable()
+        self.addCleanup(override.disable)
+
         self.client = Client()
         self.url = reverse('institution:superadmin-reports')
         self.superadmin = make_superadmin()
@@ -153,6 +166,30 @@ class PerInstitutionExcelTest(TestCase):
         finally:
             if os.path.exists(output_path):
                 os.unlink(output_path)
+
+    def test_per_institution_export_includes_patient_rows(self):
+        """ADV-27: an institution with a patient exports, with gender filled in."""
+        Patient.objects.create(
+            bht='BHT-EXP-001', baby_name='Export Baby', mother_name='Export Mother',
+            gender='Female', dob_tob=timezone.now() - timezone.timedelta(days=30),
+            mo_delivery='Normal vaginal delivery (NVD)', pog_wks=38, pog_days=0,
+            birth_weight=3000, ofc=34, tp_mobile='0771234567',
+            institution=self.institution, added_by=self.superadmin,
+            last_edit_by=self.superadmin,
+        )
+        response = self.client.post(self.url, {
+            'scope': 'per_institution',
+            'institution_id': str(self.institution.pk),
+        })
+        # A failed export re-renders the form with status 200, so check the type.
+        self.assertIn('spreadsheetml.sheet', response.get('Content-Type', ''))
+
+        wb = load_workbook(BytesIO(b''.join(response.streaming_content)))
+        rows = list(wb['Patients'].iter_rows(values_only=True))
+        self.assertEqual(len(rows), 2)
+        row = dict(zip(rows[0], rows[1]))
+        self.assertEqual(row['Name'], 'Export Baby')
+        self.assertEqual(row['Gender'], 'Female')
 
 
 @STATIC_OVERRIDE

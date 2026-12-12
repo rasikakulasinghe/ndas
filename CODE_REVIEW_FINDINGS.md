@@ -215,7 +215,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Strip only inside tags (`(<[^>]*?)\s+on\w+\s*=...`), or rely on bleach.
 - **Impact:** Silent data loss in problem notes, referral bodies and institution names.
 
-### ADV-27 · bug · Per-institution export reads a field that doesn't exist
+### ~~ADV-27~~ · bug · Per-institution export reads a field that doesn't exist
 - **Location:** `reports/utils/excel_generator.py:934`
 - **Problem:** `patient.sex` doesn't exist; the field is `gender` (`patients/models.py:239`).
 - **Fix:** `value=patient.gender`

@@ -503,8 +503,7 @@ class PrivateReportStorageTest(ReportSecurityBase):
             'cdic': lambda: pdf_generator.CDICAssessmentPDFGenerator().generate(cdic.pk),
             'gpa': lambda: pdf_generator.GPAAssessmentPDFGenerator().generate(gpa.pk),
             'excel': lambda: ExcelReportGenerator().generate(parameters={'patients': True})[0],
-            # inst_a has no patients: this export crashes on patient rows (T8).
-            'institution': lambda: ExcelReportGenerator().per_institution_aggregate(self.inst_a)[0],
+            'institution': lambda: ExcelReportGenerator().per_institution_aggregate(self.inst_b)[0],
             'network': lambda: ExcelReportGenerator().cross_institution_aggregate()[0],
         }
         for name, generate in generators.items():
