@@ -209,7 +209,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Use `UniqueConstraint(fields=['institution','bht'])` and so on, and scope the form check to the current institution.
 - **Impact:** Users can probe other hospitals' identifiers, and legitimate local numbers collide.
 
-### ADV-26 · bug · Event-handler regex truncates clinical text
+### ~~ADV-26~~ · bug · Event-handler regex truncates clinical text
 - **Location:** `ndas/custom_codes/validators.py:64`
 - **Problem:** No word boundary plus a greedy tail: `condition=stable, monitor...` matches `ondition=` and deletes the rest of the text.
 - **Fix:** Strip only inside tags (`(<[^>]*?)\s+on\w+\s*=...`), or rely on bleach.
@@ -639,7 +639,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** If `age_delta.days < 0`, print "Invalid dates".
 - **Impact:** A negative age is printed.
 
-### EDGE-41 · bug · Regex truncates prose (see T11)
+### ~~EDGE-41~~ · bug · Regex truncates prose (see T11)
 - **Location:** `ndas/custom_codes/validators.py:64`
 - **Problem:** Text like `Condition=stable`.
 - **Fix:** A tag-scoped regex.

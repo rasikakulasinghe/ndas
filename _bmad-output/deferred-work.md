@@ -117,3 +117,6 @@
 - source_plan: `_bmad-output/plan-t4-trusted-client-ip.md`
   summary: Fix the sample Nginx config in `env files/.env.production.postgresql.example`, which serves `/media/` from disk without login
   evidence: Line ~334 uses `alias` for `/media/`, while `DEPLOYMENT.md` proxies it to the app so access is checked; copying the sample exposes patient files.
+- source_plan: `_bmad-output/plan-t11-clinical-text-truncation.md`
+  summary: Stop the tag strip in `sanitize_text_input` deleting clinical text between `<LLN`-style comparisons and a later `>`, and make it catch reassembled tags
+  evidence: `Na <LLN today, K 5.9 and CRP >40 since Monday` is stored as `Na 40 since Monday`; the single pass also turns `<<b>script>` into `<script>`. Both predate T11.

@@ -148,3 +148,53 @@ class SanitizeTextInputObfuscatedProtocolTest(TestCase):
         """"metadata:" must not be treated as the "data" protocol mid-word."""
         result = sanitize_text_input("See metadata:version=2 for details")
         self.assertIn("metadata:version=2", result)
+
+
+class SanitizeTextInputEventHandlerScopeTest(TestCase):
+    """
+    Regression: the event-handler strip had no word boundary, no tag scope and
+    a greedy tail, so "Condition=stable, ..." lost everything after the "C".
+    Handlers must be disarmed inside tags only; prose must survive unchanged.
+    """
+
+    def test_prose_containing_on_and_equals_is_unchanged(self):
+        for text in (
+            "Condition=stable, monitor SpO2. Started caffeine 20mg/kg.",
+            "Ventilation = CPAP 5 cmH2O, FiO2 0.3",
+            "onset=day 3, seizures since",
+            "Plan: one=feeds, once=daily\n\nReview on Monday",
+            "Baby's tone=normal, position=supine, mother's notes follow",
+            "Hb <LLN, onset=day 3, condition=stable",
+            "Hb <LLN. Caffeine once=daily, seizures ongoing = yes",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(sanitize_text_input(text), text)
+
+    def test_handler_in_unclosed_tag_is_disarmed(self):
+        for payload in (
+            "<img src=x onerror=alert(1)",
+            "<svg/onload=alert(1)",
+            '<img src="x"onerror="alert(1)"',
+            "<img src=x ONERROR = alert(1)",
+            "<img src=x\nonerror\n=\nalert(1)",
+            "<img alt=< onerror=alert(1)",
+            "<img src=x onerror=onload=alert(1)",
+            "<img src=x onerror onx==alert(1)",
+            "&lt;img src=x onerror=alert(1)",
+        ):
+            with self.subTest(payload=payload):
+                self.assertNotRegex(
+                    sanitize_text_input(payload).lower(), r"on(error|load)\s*="
+                )
+
+    def test_handler_in_tag_reassembled_by_tag_strip_is_disarmed(self):
+        for payload in (
+            "<<b>img src=x onerror=alert(1)>",
+            '<<b>img src=x alt=">" onerror=alert(1)>',
+        ):
+            with self.subTest(payload=payload):
+                self.assertNotIn("onerror", sanitize_text_input(payload).lower())
+
+    def test_removing_a_handler_does_not_reassemble_a_javascript_uri(self):
+        result = sanitize_text_input('<a href="java\nonx=script:alert(1)"')
+        self.assertNotIn("java\nscript:", result.lower())

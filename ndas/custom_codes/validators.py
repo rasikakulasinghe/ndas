@@ -60,9 +60,6 @@ def sanitize_text_input(value):
     )
     text = re.sub(r"<style[^>]*>.*?</style>", "", text, flags=re.IGNORECASE | re.DOTALL)
 
-    # Remove event handlers (onclick, onload, onerror, etc.)
-    text = re.sub(r'\s*on\w+\s*=\s*["\']?[^"\']*["\']?', "", text, flags=re.IGNORECASE)
-
     # Remove dangerous protocols from URLs (javascript:, data:, vbscript:).
     # Browsers strip whitespace/control characters (tab, newline, CR, etc.) from
     # a URL before parsing its scheme, so "java\tscript:alert(1)" is still parsed
@@ -89,6 +86,27 @@ def sanitize_text_input(value):
     # This regex preserves medical notation like "< 5" or "> 38"
     # by only matching tags that start with < followed by a letter
     text = re.sub(r"<(/)?([a-zA-Z][a-zA-Z0-9]*)[^>]*>", "", text)
+
+    # Disarm event handlers (onclick, onload, onerror, etc.) in any tag the strip
+    # above left behind: an unclosed one, or one it reassembled ("<<b>img ...>").
+    # Text with no tag left is not touched: "Condition=stable" must survive.
+    # Scan on to the end of the text, not to the next ">", because a quoted
+    # attribute value may contain ">" without closing the tag.
+    # Only the "onxxx=" name is removed, never the value, so little is lost when
+    # the "tag" is really "Hb <LLN ...". The exempt words are not HTML events.
+    # A space replaces it, and repeated "=" go too, so that the text on either
+    # side cannot join up into a new handler or "javascript:" URI.
+    text = re.sub(
+        r"<[a-zA-Z].*",
+        lambda tag: re.sub(
+            r"(?<=[\s/\"'])(?:on(?!(?:set|ce|es?|ly|going|wards?)\b)\w+\s*=[\s=]*)+",
+            " ",
+            tag.group(),
+            flags=re.IGNORECASE,
+        ),
+        text,
+        flags=re.DOTALL,
+    )
 
     # Normalize whitespace (replace multiple spaces/tabs/newlines with single space)
     # Preserve single newlines for paragraph breaks
