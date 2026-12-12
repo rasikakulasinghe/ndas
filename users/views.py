@@ -14,6 +14,7 @@ from django.core.paginator import Paginator
 from django.db.models import Q
 from django.conf import settings
 from datetime import date
+from importlib import import_module
 from django_ratelimit.decorators import ratelimit
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.exceptions import Ratelimited
@@ -332,7 +333,13 @@ def userChangePassword(request):
             # Django invalidates the session auth hash whenever the password
             # changes; without this, the user is silently logged out on their
             # very next request.
+            old_session_key = request.session.session_key
             update_session_auth_hash(request, form.user)
+            # That call also rotates the session key; keep the tracking row in
+            # step or this session can no longer be found and terminated.
+            UserSession.objects.filter(
+                user=request.user, session_key=old_session_key
+            ).update(session_key=request.session.session_key)
             messages.success(request, "Your password has been changed")
             return render(request, 'users/user_view.html', {'custom_user': custom_user})
         else:
@@ -502,16 +509,35 @@ def user_activity(request):
     return render(request, 'users/user_activity.html', context)
 
 
+def _end_django_session(session_key):
+    """
+    Delete the real Django session behind a UserSession row, so its cookie is
+    no longer authenticated. Goes through the configured SESSION_ENGINE's
+    SessionStore, so it works for both the cached_db and cache backends.
+    """
+    if not session_key:
+        return
+    engine = import_module(settings.SESSION_ENGINE)
+    engine.SessionStore(session_key=session_key).delete()
+
+
 @login_required(login_url='user-login')
 @require_POST
 def terminate_session(request, session_id):
     """
-    Terminate a specific user session.
+    Terminate a specific user session (never the requester's current one).
     """
     user_session = get_object_or_404(UserSession, id=session_id, user=request.user)
+    if user_session.session_key and user_session.session_key == request.session.session_key:
+        # Deleting the session handling this request would be re-saved by
+        # SESSION_SAVE_EVERY_REQUEST (or raise SessionInterrupted); use logout.
+        messages.warning(request, 'You cannot terminate your current session here. Use Log out instead.')
+        return redirect('user-activity')
+
+    _end_django_session(user_session.session_key)
     user_session.deactivate()
     messages.success(request, 'Session terminated successfully.')
-    
+
     return redirect('user-activity')
 
 
@@ -529,8 +555,15 @@ def terminate_all_sessions(request):
         is_active=True
     ).exclude(session_key=current_session_key)
     
-    count = other_sessions.count()
-    other_sessions.update(is_active=False)
+    session_keys = list(other_sessions.values_list('session_key', flat=True))
+    for session_key in session_keys:
+        _end_django_session(session_key)
+
+    count = len(session_keys)
+    # Only the rows handled above: a login arriving meanwhile must stay listed
+    UserSession.objects.filter(
+        user=request.user, session_key__in=session_keys
+    ).update(is_active=False)
     
     messages.success(request, f'Terminated {count} session(s) successfully.')
     return redirect('user-activity')

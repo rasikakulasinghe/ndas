@@ -89,7 +89,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** `if target.is_superuser and not request.user.is_superuser: deny`. For a non-superuser with no institution, return nothing instead of filtering `institution=None`.
 - **Impact:** Privilege escalation, and lock-out of superusers by a lower-tier admin.
 
-### ADV-06 · security · "Terminate session" doesn't end the session
+### ~~ADV-06~~ · security · "Terminate session" doesn't end the session
 - **Location:** `users/views.py:483-512`; `users/middleware.py:44-48`
 - **Problem:** Only `UserSession.is_active=False` is set. The Django session is never deleted, and no middleware rejects requests whose `UserSession` is inactive.
 - **Fix:** Call `SessionStore(session_key=s.session_key).delete()` for each terminated session, or have `UserActivityMiddleware` call `logout()` when the matching `UserSession` is inactive.
@@ -417,7 +417,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** `self.fields['username'].disabled = True`; when `'email' in self.changed_data`, set `is_email_verified = False`.
 - **Impact:** Users can rename themselves, and a changed email keeps its verified status.
 
-### EDGE-04 · security · Session termination flips a flag only (see T3)
+### ~~EDGE-04~~ · security · Session termination flips a flag only (see T3)
 - **Location:** `users/views.py:503-509`; `users/models.py:502-505`
 - **Problem:** Only `UserSession.is_active` is flipped.
 - **Fix:** `Session.objects.filter(session_key__in=keys).delete()`, or `SessionStore(k).delete()` for the cache backend.

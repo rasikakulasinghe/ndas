@@ -475,3 +475,118 @@ class UserPrivilegeHierarchyTest(UserSecurityBase):
         self.client.force_login(self.staff_a)
         url = reverse('user-edit', kwargs={'pk': self.staff_a.pk})
         self.assertEqual(self.client.get(url).status_code, 200)
+
+
+@STATIC_OVERRIDE
+class TerminateSessionTest(UserSecurityBase):
+    """
+    T3 (ADV-06, EDGE-04): "Terminate session" used to flip
+    UserSession.is_active only, leaving the Django session authenticated.
+    It must now delete the real session so its cookie stops working.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.staff_a)
+        self.other_client = Client()
+        self.other_client.force_login(self.staff_a)
+        self.other_session = self._track(self.other_client, self.staff_a)
+
+    def _track(self, client, user):
+        from users.models import UserSession
+        return UserSession.objects.create(
+            user=user,
+            session_key=client.session.session_key,
+            ip_address='127.0.0.1',
+            user_agent='test-agent',
+            device_summary='Test device',
+            added_by=user,
+            last_edit_by=user,
+        )
+
+    def _is_logged_in(self, client):
+        response = client.get(reverse('user-activity'))
+        if response.status_code == 200:
+            return True
+        self.assertRedirects(
+            response,
+            f"{reverse('user-login')}?next={reverse('user-activity')}",
+            fetch_redirect_response=False,
+        )
+        return False
+
+    def test_terminate_session_logs_out_the_other_session(self):
+        self.assertTrue(self._is_logged_in(self.other_client))
+        response = self.client.post(
+            reverse('terminate-session', kwargs={'session_id': self.other_session.pk})
+        )
+        self.assertEqual(response.status_code, 302)
+        self.other_session.refresh_from_db()
+        self.assertFalse(self.other_session.is_active)
+        self.assertFalse(self._is_logged_in(self.other_client))
+        self.assertTrue(self._is_logged_in(self.client))
+
+    def test_terminate_all_sessions_logs_out_others_but_keeps_current(self):
+        current = self._track(self.client, self.staff_a)
+        response = self.client.post(reverse('terminate-all-sessions'))
+        self.assertEqual(response.status_code, 302)
+        self.other_session.refresh_from_db()
+        current.refresh_from_db()
+        self.assertFalse(self.other_session.is_active)
+        self.assertTrue(current.is_active)
+        self.assertFalse(self._is_logged_in(self.other_client))
+        self.assertTrue(self._is_logged_in(self.client))
+
+    def test_terminate_current_session_is_refused(self):
+        current = self._track(self.client, self.staff_a)
+        response = self.client.post(
+            reverse('terminate-session', kwargs={'session_id': current.pk})
+        )
+        self.assertEqual(response.status_code, 302)
+        current.refresh_from_db()
+        self.assertTrue(current.is_active)
+        self.assertTrue(self._is_logged_in(self.client))
+
+    def test_cannot_terminate_another_users_session(self):
+        intruder = Client()
+        intruder.force_login(self.staff_b)
+        response = intruder.post(
+            reverse('terminate-session', kwargs={'session_id': self.other_session.pk})
+        )
+        self.assertEqual(response.status_code, 404)
+        self.other_session.refresh_from_db()
+        self.assertTrue(self.other_session.is_active)
+        self.assertTrue(self._is_logged_in(self.other_client))
+
+    def test_session_can_be_terminated_after_it_changed_the_password(self):
+        """A password change rotates the session key; the row must follow it."""
+        response = self.other_client.post(reverse('user-change-password'), {
+            'old_password': 'StaffPass123!',
+            'new_password1': 'NewSecurePass456!',
+            'new_password2': 'NewSecurePass456!',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(self._is_logged_in(self.other_client))
+
+        # The password change logged this client out, so sign in again.
+        self.staff_a.refresh_from_db()
+        self.client.force_login(self.staff_a)
+        self.client.post(
+            reverse('terminate-session', kwargs={'session_id': self.other_session.pk})
+        )
+        self.assertFalse(self._is_logged_in(self.other_client))
+
+    def test_session_without_key_is_deactivated(self):
+        self.other_session.session_key = ''
+        self.other_session.save(update_fields=['session_key'])
+        response = self.client.post(
+            reverse('terminate-session', kwargs={'session_id': self.other_session.pk})
+        )
+        self.assertEqual(response.status_code, 302)
+        self.other_session.refresh_from_db()
+        self.assertFalse(self.other_session.is_active)
+
+
+@override_settings(SESSION_ENGINE='django.contrib.sessions.backends.cache')
+class TerminateSessionCacheEngineTest(TerminateSessionTest):
+    """Same behaviour on the production session engine."""
