@@ -10,7 +10,6 @@ import os
 import uuid
 from datetime import datetime
 
-from django.conf import settings
 from django.utils import timezone
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill
@@ -21,6 +20,7 @@ from patients.models import (
     Patient, GMAssessment, HINEAssessment,
     DevelopmentalAssessment, CDICRecord, GeneralPaediatricAssessment
 )
+from reports.utils.storage import get_reports_dir
 
 logger = logging.getLogger(__name__)
 
@@ -747,9 +747,7 @@ class ExcelReportGenerator:
         # Generate output path
         if output_path is None:
             filename = f"report_{uuid.uuid4()}.xlsx"
-            temp_dir = os.path.join(settings.MEDIA_ROOT, 'reports', 'temp')
-            os.makedirs(temp_dir, exist_ok=True)
-            output_path = os.path.join(temp_dir, filename)
+            output_path = os.path.join(get_reports_dir('temp'), filename)
 
         # Create workbook
         self.create_workbook()
@@ -966,8 +964,7 @@ class ExcelReportGenerator:
         ws_summary.cell(row=6, column=2, value=patients_qs.count())
 
         # ── Save ─────────────────────────────────────────────────────────
-        output_dir = os.path.join(settings.MEDIA_ROOT, 'exports', 'institution')
-        os.makedirs(output_dir, exist_ok=True)
+        output_dir = get_reports_dir('institution')
         output_path = os.path.join(output_dir, f"{institution.slug}_{uuid.uuid4().hex}.xlsx")
         self.workbook.save(output_path)
 
@@ -1082,8 +1079,7 @@ class ExcelReportGenerator:
             ws_inst.column_dimensions['A'].width = 30
             ws_inst.column_dimensions['B'].width = 12
 
-        output_dir = os.path.join(settings.MEDIA_ROOT, 'exports', 'network')
-        os.makedirs(output_dir, exist_ok=True)
+        output_dir = get_reports_dir('network')
         output_path = os.path.join(output_dir, f"network_{uuid.uuid4().hex}.xlsx")
         self.workbook.save(output_path)
 

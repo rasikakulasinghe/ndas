@@ -14,7 +14,6 @@ from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse, FileResponse, Http404
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
-from django.conf import settings
 from django_ratelimit.decorators import ratelimit
 
 from ndas.custom_codes.custom_methods import institution_scope, get_scoped_institution
@@ -24,6 +23,7 @@ from reports.utils.pdf_generator import (
     CDICAssessmentPDFGenerator, GPAAssessmentPDFGenerator
 )
 from reports.utils.excel_generator import ExcelReportGenerator
+from reports.utils.storage import get_reports_dir
 from patients.models import (
     Patient, GMAssessment, HINEAssessment,
     DevelopmentalAssessment, CDICRecord, GeneralPaediatricAssessment
@@ -219,11 +219,9 @@ def report_history(request):
     directory (files not matching REPORT_FILENAME_PATTERN, or with no ownership
     record for this session, are not this view's concern and are skipped)."""
     reports = []
-    temp_dir = os.path.join(settings.MEDIA_ROOT, 'reports', 'temp')
 
     try:
-        # Ensure directory exists
-        os.makedirs(temp_dir, exist_ok=True)
+        temp_dir = get_reports_dir('temp')
 
         # Scan for report files
         if os.path.exists(temp_dir):
@@ -488,7 +486,7 @@ def get_validated_report_path(file_id):
         raise Http404("Invalid file identifier")
 
     # Construct path
-    temp_dir = os.path.join(settings.MEDIA_ROOT, 'reports', 'temp')
+    temp_dir = get_reports_dir('temp')
     file_path = os.path.join(temp_dir, file_id)
 
     # Verify path is within allowed directory (prevent path traversal)

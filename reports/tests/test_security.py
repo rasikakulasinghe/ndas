@@ -10,7 +10,6 @@ import tempfile
 import uuid
 from unittest.mock import patch
 
-from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
@@ -22,6 +21,7 @@ from patients.models import (
     CDICRecord, DevelopmentalAssessment, GeneralPaediatricAssessment,
     GMAssessment, HINEAssessment, Patient,
 )
+from reports.utils.storage import get_reports_dir
 from video.models import Video
 
 User = get_user_model()
@@ -189,8 +189,7 @@ class ReportOwnershipTest(ReportSecurityBase):
 
     def test_report_history_excludes_other_users_reports(self):
         """report_history only lists reports owned by the requesting user's session."""
-        temp_dir = os.path.join(settings.MEDIA_ROOT, 'reports', 'temp')
-        os.makedirs(temp_dir, exist_ok=True)
+        temp_dir = get_reports_dir('temp')
 
         self.client.force_login(self.staff_a)
         session = self.client.session
@@ -433,3 +432,83 @@ class ExcelFormulaInjectionTest(TestCase):
             nnc_no_cell.startswith("'-"),
             f"Expected leading-quote-escaped formula, got: {nnc_no_cell!r}",
         )
+
+
+@STATIC_OVERRIDE
+class PrivateReportStorageTest(ReportSecurityBase):
+    """ADV-02: generated files go to PRIVATE_REPORTS_ROOT, never MEDIA_ROOT."""
+
+    def setUp(self):
+        super().setUp()
+        roots = {}
+        for name in ('MEDIA_ROOT', 'PRIVATE_REPORTS_ROOT'):
+            roots[name] = tempfile.mkdtemp(prefix='ndas_reports_test_')
+            self.addCleanup(shutil.rmtree, roots[name], ignore_errors=True)
+        self.media_root = roots['MEDIA_ROOT']
+        self.private_root = roots['PRIVATE_REPORTS_ROOT']
+        overrides = override_settings(**roots)
+        overrides.enable()
+        self.addCleanup(overrides.disable)
+
+    def _files(self, root):
+        return [os.path.join(d, name) for d, _, names in os.walk(root) for name in names]
+
+    def test_report_is_stored_privately_and_downloads_in_the_same_session_only(self):
+        """M9."""
+        self.client.force_login(self.staff_a)
+        response = self.client.post(reverse('reports:builder'), {'patients': 'on'})
+        self.assertEqual(response.status_code, 302)
+
+        self.assertEqual(self._files(self.media_root), [])
+        stored = self._files(self.private_root)
+        self.assertEqual(len(stored), 1)
+        file_id = os.path.basename(stored[0])
+        url = reverse('reports:download', kwargs={'file_id': file_id})
+        self.assertEqual(response.url, url)
+
+        download = self.client.get(url)
+        self.assertEqual(download.status_code, 200)
+        with open(stored[0], 'rb') as f:
+            self.assertEqual(b''.join(download.streaming_content), f.read())
+
+        # Same user, different session.
+        other_session = Client()
+        other_session.force_login(self.staff_a)
+        self.assertEqual(other_session.get(url).status_code, 403)
+
+    def test_no_generator_writes_under_media_root(self):
+        from reports.utils import pdf_generator
+        from reports.utils.excel_generator import ExcelReportGenerator
+
+        now = timezone.now()
+        hine = HINEAssessment.objects.create(
+            patient=self.patient_b, date_of_assessment=now, score=70,
+            assessment_done_by='Dr. Test',
+        )
+        da = DevelopmentalAssessment.objects.create(
+            patient=self.patient_b, date_of_assessment=now,
+        )
+        cdic = CDICRecord.objects.create(patient=self.patient_b, assessment_date=now.date())
+        gpa = GeneralPaediatricAssessment.objects.create(
+            patient=self.patient_b, assessment_date=now, healthcare_provider='Dr. Test',
+            current_problems='None', physical_examination='Normal',
+            investigation_summary='N/A', prescribed_medications='None',
+            next_plan='Routine follow-up',
+        )
+        generators = {
+            'patient': lambda: pdf_generator.PatientPDFGenerator().generate(self.patient_b.pk),
+            'gm': lambda: pdf_generator.GMAssessmentPDFGenerator().generate(self.assessment_b.pk),
+            'hine': lambda: pdf_generator.HINEAssessmentPDFGenerator().generate(hine.pk),
+            'da': lambda: pdf_generator.DAAssessmentPDFGenerator().generate(da.pk),
+            'cdic': lambda: pdf_generator.CDICAssessmentPDFGenerator().generate(cdic.pk),
+            'gpa': lambda: pdf_generator.GPAAssessmentPDFGenerator().generate(gpa.pk),
+            'excel': lambda: ExcelReportGenerator().generate(parameters={'patients': True})[0],
+            # inst_a has no patients: this export crashes on patient rows (T8).
+            'institution': lambda: ExcelReportGenerator().per_institution_aggregate(self.inst_a)[0],
+            'network': lambda: ExcelReportGenerator().cross_institution_aggregate()[0],
+        }
+        for name, generate in generators.items():
+            with self.subTest(generator=name):
+                path = generate()
+                self.assertIn(path, self._files(self.private_root))
+                self.assertEqual(self._files(self.media_root), [])

@@ -897,14 +897,79 @@ def institution_settings(request):
 # Protected Media View (existing — Story 1.5)
 # ─────────────────────────────────────────────────────────────────────────────
 
+# Folders partitioned by institution: "{slug}/videos/...", "{slug}/attachments/..."
+# and "{slug}/logo/..." (see the get_institution_*_path upload callables).
+PARTITIONED_MEDIA_FOLDERS = ('videos', 'attachments', 'logo')
+
+# Images every logged-in user may see. Each prefix must end with '/'.
+# 'institution_logos/' is where logos were stored before they were partitioned.
+SHARED_MEDIA_PREFIXES = (
+    'profile_pictures/',
+    'developer_logos/',
+    'tutorials/',
+    'institution_logos/',
+    'reports/logos/',
+)
+
+
+def _can_access_media(user, institution, path):
+    """
+    Return True only if `path` is positively authorized for `user`.
+
+    Anything that matches no institution partition, shared folder or in-scope
+    Video/Attachment record is denied.
+    """
+    from patients.models import Attachment
+    from video.models import Video
+
+    # Reject unsafe paths rather than normalizing them: no legitimate media URL
+    # needs it, and our normalization could disagree with Django's or Nginx's.
+    parts = path.split('/')
+    if '\\' in path or '\0' in path or any(part in ('', '.', '..') for part in parts):
+        return False
+
+    is_superadmin = getattr(user, 'user_type', UserType.USER) == UserType.SUPERADMIN
+
+    # Checked before the shared folders, so an institution whose slug equals a
+    # shared folder name stays protected. Folder names compare
+    # case-insensitively because NTFS resolves paths that way.
+    if (
+        len(parts) >= 3
+        and parts[0] != 'pending'
+        and parts[1].lower() in PARTITIONED_MEDIA_FOLDERS
+    ):
+        return is_superadmin or (institution is not None and institution.slug == parts[0])
+
+    if path.startswith(SHARED_MEDIA_PREFIXES):
+        return True
+
+    # 'pending/' (uploaded before the patient had an institution) and
+    # pre-partition uploads carry no institution in the path, so the owning
+    # record decides. Scoped like the record lists: a superadmin or a user
+    # without an institution sees every record.
+    scope = {}
+    if not is_superadmin and institution is not None:
+        scope['patient__institution'] = institution
+    return (
+        Video.objects.filter(video_file=path, **scope).exists()
+        or Attachment.objects.filter(attachment=path, **scope).exists()
+    )
+
+
 @login_required(login_url="user-login")
 def protected_media_view(request, path):
     """
-    Serve media files with institution isolation enforcement.
+    Serve media files, denying by default.
 
-    Institution-partitioned paths (/{slug}/videos/, /{slug}/attachments/, and
-    /{slug}/logo/) are restricted to the owning institution's users. SUPERADMIN
-    can access any institution's files.
+    A path is served only if _can_access_media() can positively authorize it:
+    - {slug}/videos|attachments|logo/: the owning institution's users, and
+      SUPERADMIN for any institution.
+    - Shared image folders (SHARED_MEDIA_PREFIXES): any logged-in user.
+    - Anything else (pending/ and pre-partition uploads): users who can see
+      the Video or Attachment record that holds exactly this name.
+
+    Everything else gets 403 without touching the file. Generated reports are
+    not stored under MEDIA_ROOT at all (see reports/utils/storage.py).
 
     In DEBUG, Django serves the file bytes directly. In production, this view
     only performs the authorization check above and hands the actual byte
@@ -914,31 +979,14 @@ def protected_media_view(request, path):
     file. Nginx must NEVER `alias` /media/ straight to disk: that bypasses
     this view, and with it all institution isolation, entirely.
     """
-    user_type = getattr(request.user, 'user_type', UserType.USER)
     # request.institution is not populated here: InstitutionContextMiddleware
     # exempts '/media/' from context resolution (to avoid running the
     # subscription check, which can log the user out, on asset requests like
     # <img> tags). Fall back to the user's own institution directly.
     _inst = getattr(request, 'institution', None) or getattr(request.user, 'institution', None)
 
-    # Check if path is institution-partitioned: format is "{slug}/videos/...",
-    # "{slug}/attachments/...", or "{slug}/logo/..." (see get_institution_logo_path).
-    # Compare case-insensitively: NTFS (this project's dev/production OS) resolves
-    # paths case-insensitively, so a lowercase-only check here would be bypassable.
-    parts = path.split('/')
-    if len(parts) >= 2 and parts[1].lower() in ('videos', 'attachments', 'logo'):
-        path_slug = parts[0]
-        # 'pending' is the bucket used for files uploaded before an
-        # institution is assigned (see get_institution_video_path /
-        # get_institution_attachment_path) — it has no owning institution,
-        # so any authenticated user may access it.
-        if path_slug != 'pending' and user_type != UserType.SUPERADMIN:
-            # SUPERADMIN can access all institution files
-            # Block if institution context not set or slug mismatch
-            if _inst is None or _inst.slug != path_slug:
-                return HttpResponseForbidden(
-                    "Access denied: this file belongs to another institution."
-                )
+    if not _can_access_media(request.user, _inst, path):
+        return HttpResponseForbidden("Access denied: you are not authorized to view this file.")
 
     if settings.DEBUG:
         return django_serve_static(request, path, document_root=settings.MEDIA_ROOT)

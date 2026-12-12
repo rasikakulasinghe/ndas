@@ -428,6 +428,40 @@ different tool for a different failure mode:
   marking the job `failed` and returning any stuck restore upload to
   `confirmed` so it can be retried or cancelled.
 
+### 1.8.2 Generated Reports (`private_reports/`)
+
+Generated PDF reports and Excel exports contain patient data. They are written
+to `<app root>/private_reports/` (`PRIVATE_REPORTS_ROOT` in `ndas/settings.py`,
+covered by `.gitignore`), deliberately outside `MEDIA_ROOT`, so no URL maps to
+them: they can only be fetched through the app's own download views.
+
+- Create the folder yourself, readable only by the user the app runs as. If it
+  is missing, the app creates it on first use with default permissions, which
+  other accounts on a shared host may be able to read. On shared hosting (for a
+  VPS, see [2.4](#24-setup-database-and-static-files)):
+
+  ```bash
+  mkdir -p /home/username/ndas/private_reports
+  chmod 700 /home/username/ndas/private_reports
+  ```
+
+- Never put this folder under `MEDIA_ROOT` or `public_html`, and never add a
+  web server alias for it.
+- Most files here are not deleted automatically, so watch the disk usage.
+
+**Upgrading from an older version:** earlier releases wrote these files to
+`media/reports/temp/` and `media/exports/` under `MEDIA_ROOT`. The app no
+longer reads or serves them, but they still hold patient data, and nothing
+removes them. Delete both folders after upgrading, using this site's own
+`MEDIA_ROOT` (keep `media/reports/logos/`, which is still in use):
+
+```bash
+rm -rf /home/username/public_html/yourdomain.com/media/reports/temp
+rm -rf /home/username/public_html/yourdomain.com/media/exports
+```
+
+Old media backups may contain copies of them too.
+
 ### 1.9 Caching, Sessions, and Rate Limiting Without Redis
 
 Both `.env.production.demo.example` and `.env.production.live.example` leave
@@ -579,7 +613,7 @@ to the app directly, with no proxy.
 sudo mkdir -p /var/www/yourdomain.com/static
 sudo mkdir -p /var/www/yourdomain.com/media
 sudo mkdir -p /var/backups/ndas
-mkdir -p logs
+mkdir -p logs private_reports
 
 # Run migrations
 python manage.py migrate
@@ -594,6 +628,8 @@ python manage.py createsuperuser
 sudo chown -R www-data:www-data /var/www/yourdomain.com
 sudo chown -R www-data:www-data /opt/ndas/logs
 sudo chown -R www-data:www-data /opt/ndas/media
+sudo chown -R www-data:www-data /opt/ndas/private_reports  # generated reports, see 1.8.2
+sudo chmod 700 /opt/ndas/private_reports
 ```
 
 ### 2.5 Configure Gunicorn Service
@@ -920,12 +956,20 @@ python manage.py migrate
 # 5. Collect static files
 python manage.py collectstatic --noinput
 
-# 6. Restart service
+# 6. Make sure the generated reports folder exists and is private (see 1.8.2)
+sudo mkdir -p /opt/ndas/private_reports
+sudo chown -R www-data:www-data /opt/ndas/private_reports
+sudo chmod 700 /opt/ndas/private_reports
+
+# 7. Restart service
 sudo systemctl start ndas
 sudo systemctl status ndas
 
-# 7. Verify deployment
+# 8. Verify deployment
 python manage.py check --deploy
+
+# 9. Once only, when upgrading from a version that kept generated reports under
+#    MEDIA_ROOT: delete the old patient files (see 1.8.2)
 ```
 
 ### Emergency Rollback

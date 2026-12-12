@@ -171,6 +171,11 @@ if MEDIA_ROOT_ENV and MEDIA_ROOT_ENV.strip() and 'Program Files/Git' not in MEDI
 else:
     MEDIA_ROOT = BASE_DIR / 'media'
 
+# Generated reports and exports hold patient data, so they live outside
+# MEDIA_ROOT, where no URL maps to them. Only the download views, which check
+# who may have the file, can reach them. Use reports.utils.storage.get_reports_dir().
+PRIVATE_REPORTS_ROOT = BASE_DIR / 'private_reports'
+
 # Directory where Django looks for static files during development
 STATICFILES_DIRS = [BASE_DIR / 'static']
 

@@ -2,18 +2,23 @@
 Story 1.5 — Institution-aware file storage tests.
 Tests for path callables and protected media view isolation.
 """
+import os
+import shutil
+import tempfile
+
 from django.test import TestCase, RequestFactory, override_settings
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from institution.models import Institution
 from institution.views import protected_media_view
-from patients.models import Patient
+from patients.models import Attachment, Patient
 from ndas.custom_codes.validators import (
     get_institution_video_path,
     get_institution_attachment_path,
 )
 from ndas.custom_codes.choice import UserType, SubscriptionStatus
+from video.models import Video
 
 User = get_user_model()
 
@@ -349,3 +354,207 @@ class ProtectedMediaViewProductionModeTest(TestCase):
 
         self.assertEqual(response.status_code, 403)
         self.assertNotIn('X-Accel-Redirect', response)
+
+
+@override_settings(MULTI_INSTITUTION_ENABLED=True, RATELIMIT_ENABLE=False)
+class MediaDenyByDefaultTest(TestCase):
+    """
+    ADV-01/ADV-02: /media/ serves only paths it can positively authorize.
+
+    Goes through the test client, and every path below exists on disk, so a
+    403 can only come from the authorization check and a 200 in DEBUG means
+    the bytes really were served.
+    """
+
+    FILES = (
+        'hospital-a/videos/f.mp4',
+        'hospital-b/videos/f.mp4',
+        'hospital-b/attachments/f.pdf',
+        'reports/temp/x.pdf',
+        'reports/logos/2025/08/l.png',
+        'exports/network/x.xlsx',
+        'exports/institution/x.xlsx',
+        'profile_pictures/2025/08/p.jpg',
+        'developer_logos/2025/08/d.png',
+        'tutorials/2025/08/t.png',
+        'institution_logos/i.png',
+        'tutorials/videos/secret.mp4',
+        'pending/videos/a.mp4',
+        'pending/videos/b.mp4',
+        'pending/videos/none.mp4',
+        'pending/videos/orphan.mp4',
+        'pending/attachments/a.pdf',
+        'pending/attachments/b.pdf',
+        'videos/2025/a.mp4',
+        'videos/2025/b.mp4',
+        'x/keep.txt',
+    )
+
+    def setUp(self):
+        media_root = tempfile.mkdtemp(prefix='ndas_media_access_')
+        self.addCleanup(shutil.rmtree, media_root, ignore_errors=True)
+        overrides = override_settings(MEDIA_ROOT=media_root)
+        overrides.enable()
+        self.addCleanup(overrides.disable)
+        for name in self.FILES:
+            full_path = os.path.join(media_root, *name.split('/'))
+            os.makedirs(os.path.dirname(full_path), exist_ok=True)
+            with open(full_path, 'wb') as f:
+                f.write(b'content')
+
+        self.institution_a, self.institution_b = (
+            Institution.objects.create(
+                name=f'Hospital {letter}',
+                slug=f'hospital-{letter.lower()}',
+                subscription_status=SubscriptionStatus.ACTIVE,
+            )
+            for letter in 'AB'
+        )
+        self.clinician_a = self._make_user('1', institution=self.institution_a)
+        self.no_institution = self._make_user('2')
+        self.superadmin = self._make_user(
+            '3', user_type=UserType.SUPERADMIN, is_superuser=True,
+        )
+
+        patient_a = make_patient('Baby A', self.institution_a, bht='MA001')
+        patient_b = make_patient('Baby B', self.institution_b, bht='MA002')
+        patient_none = make_patient('Baby None', None, bht='MA003')
+        # bulk_create skips save(), which probes the real file.
+        Video.objects.bulk_create([
+            Video(patient=patient, title='V', video_file=name, recorded_on=timezone.now())
+            for patient, name in (
+                (patient_a, 'pending/videos/a.mp4'),
+                (patient_a, 'videos/2025/a.mp4'),
+                (patient_b, 'pending/videos/b.mp4'),
+                (patient_b, 'videos/2025/b.mp4'),
+                (patient_none, 'pending/videos/none.mp4'),
+            )
+        ])
+        Attachment.objects.bulk_create([
+            Attachment(patient=patient, title='A', attachment=name)
+            for patient, name in (
+                (patient_a, 'pending/attachments/a.pdf'),
+                (patient_b, 'pending/attachments/b.pdf'),
+            )
+        ])
+
+    def _make_user(self, suffix, **kwargs):
+        return User.objects.create_user(
+            username=f'media_user_{suffix}',
+            password='testpass123',
+            mobile_primary=f'077123004{suffix}',
+            **{'user_type': UserType.USER, **kwargs},
+        )
+
+    def _assert_access(self, user, paths, allowed):
+        """Check every path for `user`, in both serving modes."""
+        self.client.force_login(user)
+        for debug in (True, False):
+            for path in paths:
+                with self.subTest(user=user.username, debug=debug, path=path), \
+                        override_settings(DEBUG=debug):
+                    response = self.client.get(f'/media/{path}')
+                    if not allowed:
+                        self.assertEqual(response.status_code, 403)
+                        self.assertNotIn('X-Accel-Redirect', response)
+                    elif debug:
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(b''.join(response.streaming_content), b'content')
+                    else:
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(response['X-Accel-Redirect'], f'/x-accel-media/{path}')
+
+    def test_anonymous_is_redirected_to_login(self):
+        for path in ('profile_pictures/2025/08/p.jpg', 'x/../hospital-b/videos/f.mp4'):
+            with self.subTest(path=path):
+                response = self.client.get(f'/media/{path}')
+                self.assertEqual(response.status_code, 302)
+                self.assertIn('login', response.url)
+
+    def test_partitioned_files_follow_the_slug(self):
+        """M1, M2."""
+        self._assert_access(self.clinician_a, ['hospital-a/videos/f.mp4'], True)
+        self._assert_access(self.clinician_a, ['hospital-b/videos/f.mp4'], False)
+        self._assert_access(
+            self.superadmin, ['hospital-a/videos/f.mp4', 'hospital-b/videos/f.mp4'], True,
+        )
+
+    def test_unsafe_paths_are_rejected(self):
+        """M3: for every user, even where the resolved file is their own."""
+        paths = [
+            'x/../hospital-b/videos/f.mp4',
+            'x/%2e%2e/hospital-b/videos/f.mp4',
+            'x%2f%2e%2e%2fhospital-b%2fvideos%2ff.mp4',
+            'profile_pictures/../hospital-b/videos/f.mp4',
+            'hospital-a/videos/../../hospital-b/videos/f.mp4',
+            'profile_pictures/..%5chospital-b%5cvideos%5cf.mp4',
+            'hospital-b%5cvideos%5cf.mp4',
+            'profile_pictures/%5c..%5creports/temp/x.pdf',
+            'hospital-b/./videos/f.mp4',
+            './hospital-b/videos/f.mp4',
+            'hospital-b//videos/f.mp4',
+            '/hospital-b/videos/f.mp4',
+            'reports/logos/../temp/x.pdf',
+            'profile_pictures/2025/08/p.jpg%00',
+        ]
+        for user in (self.clinician_a, self.superadmin):
+            self._assert_access(user, paths, False)
+
+    def test_near_miss_folder_is_rejected(self):
+        """M4: Windows strips the trailing dot and opens 'videos'."""
+        self._assert_access(
+            self.clinician_a,
+            [
+                'hospital-b/videos./f.mp4',
+                'hospital-b/videos%20/f.mp4',
+                'hospital-b/VIDEOS/f.mp4',
+                'hospital-b/ATTACH~1/f.pdf',
+            ],
+            False,
+        )
+
+    def test_generated_reports_are_rejected(self):
+        """M5: for every user, superadmin included."""
+        for user in (self.clinician_a, self.no_institution, self.superadmin):
+            self._assert_access(
+                user,
+                [
+                    'reports/temp/x.pdf',
+                    'exports/network/x.xlsx',
+                    'exports/institution/x.xlsx',
+                    'x/keep.txt',
+                ],
+                False,
+            )
+
+    def test_shared_images_are_served(self):
+        """M6."""
+        for user in (self.clinician_a, self.no_institution, self.superadmin):
+            self._assert_access(
+                user,
+                [
+                    'profile_pictures/2025/08/p.jpg',
+                    'developer_logos/2025/08/d.png',
+                    'tutorials/2025/08/t.png',
+                    'institution_logos/i.png',
+                    'reports/logos/2025/08/l.png',
+                ],
+                True,
+            )
+
+    def test_institution_named_like_a_shared_folder_stays_protected(self):
+        self._assert_access(self.clinician_a, ['tutorials/videos/secret.mp4'], False)
+
+    def test_pending_and_legacy_files_follow_their_record(self):
+        """M7, M8."""
+        own = ['pending/videos/a.mp4', 'pending/attachments/a.pdf', 'videos/2025/a.mp4']
+        other = [
+            'pending/videos/b.mp4', 'pending/attachments/b.pdf',
+            'videos/2025/b.mp4', 'pending/videos/none.mp4',
+        ]
+        self._assert_access(self.clinician_a, own, True)
+        self._assert_access(self.clinician_a, other, False)
+        for user in (self.no_institution, self.superadmin):
+            self._assert_access(user, own + other, True)
+        for user in (self.clinician_a, self.no_institution, self.superadmin):
+            self._assert_access(user, ['pending/videos/orphan.mp4'], False)

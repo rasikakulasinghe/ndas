@@ -3,6 +3,7 @@ media
 staticfiles/
 backups/
 restore_uploads/
+private_reports/
 test_db.sqlite3
 
 # Secrets - never commit

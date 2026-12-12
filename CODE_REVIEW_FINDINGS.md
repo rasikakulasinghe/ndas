@@ -59,13 +59,13 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 
 ## Lens 1: Adversarial (ADV), 56 findings
 
-### ADV-01 · security · Media path traversal bypasses the institution check
+### ~~ADV-01~~ · security · Media path traversal bypasses the institution check
 - **Location:** `institution/views.py:940-956` (`protected_media_view`)
 - **Problem:** The slug check runs only when `parts[1]` is exactly `videos`, `attachments` or `logo`. A path like `x/../otherslug/videos/f.mp4` has `parts[1] == '..'`, so the check is skipped. `django_serve_static` (DEBUG) normalizes the path back to `otherslug/videos/f.mp4` and serves it. In production, behavior depends on how Nginx handles `..` in `X-Accel-Redirect`.
 - **Fix:** `path = posixpath.normpath(path).lstrip('/')`; return 403 if `'..' in path.split('/')`. Authorize the normalized path. Deny by default any top-level folder that isn't on an allow-list of shared folders.
 - **Impact:** An authenticated user can read another institution's patient videos and attachments.
 
-### ADV-02 · security · Report PDFs, XLSX exports and other media folders served to any logged-in user
+### ~~ADV-02~~ · security · Report PDFs, XLSX exports and other media folders served to any logged-in user
 - **Location:** `institution/views.py:941`; `reports/utils/pdf_generator.py:193`; `reports/utils/excel_generator.py:750, 969, 1085`
 - **Problem:** Report PDFs and XLSX files (full PHI) are written under `MEDIA_ROOT/reports/temp` and `MEDIA_ROOT/exports/{institution,network}`. `/media/` gates only `slug/videos|attachments|logo`, so these files, plus `pending/` and `profile_pictures`, are served to any logged-in user of any institution. That bypasses the `report_owner_{file_id}_{session}` cache check.
 - **Fix:** Write generated reports outside `MEDIA_ROOT` (e.g. `BASE_DIR/'private_reports'`). In `protected_media_view`, return 403 for any first segment that isn't an allow-listed, authorized prefix.

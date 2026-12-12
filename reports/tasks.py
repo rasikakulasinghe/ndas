@@ -11,10 +11,10 @@ from datetime import datetime, timedelta
 
 from celery import shared_task
 from celery.exceptions import SoftTimeLimitExceeded
-from django.conf import settings
 
 from reports.utils.pdf_generator import PatientPDFGenerator
 from reports.utils.excel_generator import ExcelReportGenerator
+from reports.utils.storage import get_reports_dir
 from users.models import CustomUser
 
 logger = logging.getLogger('ndas.reports')
@@ -186,11 +186,7 @@ def cleanup_old_reports():
         except ReportConfig.DoesNotExist:
             retention_hours = 24  # Default 24 hours
 
-        temp_dir = os.path.join(settings.MEDIA_ROOT, 'reports', 'temp')
-
-        if not os.path.exists(temp_dir):
-            logger.info("Temp directory does not exist, skipping cleanup")
-            return {'deleted': 0, 'failed': 0, 'errors': []}
+        temp_dir = get_reports_dir('temp')
 
         deleted_count = 0
         failed_count = 0

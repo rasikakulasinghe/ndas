@@ -10,7 +10,6 @@ import uuid
 from datetime import datetime
 from io import BytesIO
 
-from django.conf import settings
 from reportlab.lib.pagesizes import A4, letter
 from reportlab.lib.units import inch, cm
 from reportlab.lib import colors
@@ -23,6 +22,7 @@ from reportlab.platypus import (
 from reportlab.pdfgen import canvas
 
 from reports.models import ReportTemplate, ReportConfig
+from reports.utils.storage import get_reports_dir
 from patients.models import (
     Patient, GMAssessment, HINEAssessment,
     DevelopmentalAssessment, CDICRecord, GeneralPaediatricAssessment
@@ -190,10 +190,7 @@ class BasePDFGenerator:
         if filename is None:
             filename = f"{uuid.uuid4()}.pdf"
 
-        temp_dir = os.path.join(settings.MEDIA_ROOT, 'reports', 'temp')
-        os.makedirs(temp_dir, exist_ok=True)
-
-        return os.path.join(temp_dir, filename)
+        return os.path.join(get_reports_dir('temp'), filename)
 
 
 class PatientPDFGenerator(BasePDFGenerator):
