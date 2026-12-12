@@ -257,7 +257,7 @@ Manager{% endblock title%}
                 </td>
 
                 <td class="align-middle py-3 px-3 d-none d-md-table-cell">
-                  {% if Patient.is_bookmarked_ann %}
+                  {% if Patient.user_bookmark %}
                   <span class="badge badge-warning px-2 py-1">
                     <i class="fas fa-star mr-1"></i>BOOKMARKED
                   </span>
@@ -282,7 +282,7 @@ Manager{% endblock title%}
                   </div>
                   <!-- Mobile-only status badge -->
                   <div class="d-block d-md-none mt-1">
-                    {% if Patient.is_bookmarked_ann %}
+                    {% if Patient.user_bookmark %}
                     <span class="badge badge-warning badge-sm">
                       <i class="fas fa-star"></i> BOOKMARKED
                     </span>

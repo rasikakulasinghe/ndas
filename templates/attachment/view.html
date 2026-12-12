@@ -216,8 +216,8 @@
                 <a href="{% url 'attachment-add' attachment.patient.id %}" class="btn btn-primary btn-sm mx-1 mb-1">
                   <i class="fas fa-plus"></i> <span class="btn-text">Add</span>
                 </a>
-                {% if attachment.isBookmarked %}
-                  <a href="{% url 'bookmark-view' attachment.isBookmarked.id %}" class="btn btn-success btn-sm mx-1 mb-1">
+                {% if attachment.user_bookmark %}
+                  <a href="{% url 'bookmark-view' attachment.user_bookmark.id %}" class="btn btn-success btn-sm mx-1 mb-1">
                     <i class="fas fa-bookmark"></i> <span class="btn-text">Saved</span>
                   </a>
                 {% else %}

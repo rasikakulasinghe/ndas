@@ -173,7 +173,7 @@
         {% if bookmark %}
         <a class="btn btn-primary" href="{% url 'bookmark-view' bookmark.id %}" type="button"><i class="fas fa-eye"></i> View Bookmark</a>
         {% else %}
-        <a class="btn btn-primary" href="{% url 'bookmark-add' DARecord.id 'HINE' %}" type="button"><i class="fas fa-circle fa-plus"></i>  Add to Bookmark</a>
+        <a class="btn btn-primary" href="{% url 'bookmark-add' DARecord.id 'DA' %}" type="button"><i class="fas fa-circle fa-plus"></i>  Add to Bookmark</a>
         {% endif %}
 
     </div>

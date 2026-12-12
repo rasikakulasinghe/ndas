@@ -84,6 +84,15 @@ class HasDeletePermissionBookmarkTest(TestCase):
         """Given a staff user who owns the bookmark, expect permission granted."""
         self.assertTrue(has_delete_permission(self.owner_staff, self.bookmark))
 
+    def test_non_staff_owner_can_delete_own_bookmark_only(self):
+        """EDGE-23/ADV-53: ownership alone decides, whatever the staff status."""
+        self.owner_staff.is_staff = False
+        self.other_staff.is_staff = False
+        self.assertTrue(has_delete_permission(self.owner_staff, self.bookmark))
+        self.assertFalse(has_delete_permission(self.other_staff, self.bookmark))
+        # Other record types still need staff status.
+        self.assertFalse(has_delete_permission(self.owner_staff, self.patient))
+
     def test_staff_deletes_others_bookmark_fails(self):
         """Given a staff user who does NOT own the bookmark, expect permission denied (the fix)."""
         self.assertFalse(has_delete_permission(self.other_staff, self.bookmark))

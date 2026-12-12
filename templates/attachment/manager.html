@@ -220,21 +220,13 @@
                 </div>
 
                 <!-- Bookmark Status -->
-                {% if attachment.isBookmarked %}
+                {% if attachment.user_bookmark %}
                   <div class="ml-2">
-                    {% with bookmark=attachment.isBookmarked %}
-                      {% if bookmark %}
-                        <a href="{% url 'bookmark-view' bookmark.id %}" class="text-decoration-none">
-                          <span data-toggle="tooltip" title="Bookmarked - Click to view">
-                            <i class="fas fa-bookmark text-warning"></i>
-                          </span>
-                        </a>
-                      {% else %}
-                        <span class="badge badge-primary">
-                          <i class="fas fa-bookmark"></i>
-                        </span>
-                      {% endif %}
-                    {% endwith %}
+                    <a href="{% url 'bookmark-view' attachment.user_bookmark.id %}" class="text-decoration-none">
+                      <span data-toggle="tooltip" title="Bookmarked - Click to view">
+                        <i class="fas fa-bookmark text-warning"></i>
+                      </span>
+                    </a>
                   </div>
                 {% endif %}
               </div>
@@ -282,7 +274,7 @@
                       <i class="fas fa-file"></i> File
                     </span>
                   {% endif %}
-                  {% if attachment.isBookmarked %}
+                  {% if attachment.user_bookmark %}
                     <span class="badge badge-primary badge-sm">
                       <i class="fas fa-bookmark"></i>
                     </span>
@@ -347,8 +339,8 @@
                     <i class="fas fa-trash-alt text-danger"></i> Delete
                   </a>
                   <div class="dropdown-divider"></div>
-                  {% if attachment.isBookmarked %}
-                    <a class="dropdown-item" href="{% url 'bookmark-view' attachment.isBookmarked.id %}">
+                  {% if attachment.user_bookmark %}
+                    <a class="dropdown-item" href="{% url 'bookmark-view' attachment.user_bookmark.id %}">
                       <i class="fas fa-bookmark text-success"></i> View Bookmark
                     </a>
                   {% else %}

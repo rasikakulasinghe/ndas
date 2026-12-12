@@ -57,6 +57,7 @@ from ndas.custom_codes.custom_methods import (
     getPatientList,
     getCountZeroIfNone,
     institution_scope,
+    visible_bookmarks,
 )
 from ndas.custom_codes.error_handlers import handle_view_errors
 from patients.timeline_utils import get_patient_timeline_events
@@ -261,6 +262,7 @@ def patient_manager(request, filter_type='all'):
     paginator = Paginator(patients_list, 10)
     page_number = request.GET.get("page")
     paginated_pt_list = paginator.get_page(page_number)
+    Bookmark.attach_for_user(paginated_pt_list, "Patient", request.user)
 
     context = {
         "patients_page_obj": paginated_pt_list,
@@ -392,11 +394,8 @@ def patient_view(request, pk):
     timeline_events = get_patient_timeline_events(selected_patient)
 
     # check bookmark
-    bm = (
-        Bookmark.objects.filter(bookmark_type="Patient")
-        .filter(object_id=selected_patient.id)
-        .first()
-    )
+    bm = Bookmark.get_for_object(selected_patient, "Patient", request.user)
+    Bookmark.attach_for_user(file_attachment, "Attachment", request.user)
 
     # Prepare delete modal context
     warning_list = [
@@ -708,7 +707,11 @@ def search_results(request):
             patient = _bht_results[0] if _bht_results else None
             if patient:
                 messages.success(request, f"Found patient with BHT: {search_text}")
-                return render(request, "patients/view.html", {"patient": patient, "pgn": pagn})
+                return render(request, "patients/view.html", {
+                    "patient": patient,
+                    "pgn": pagn,
+                    "bookmark": Bookmark.get_for_object(patient, "Patient", request.user),
+                })
             else:
                 messages.warning(request, f"No patient found with BHT: {search_text}")
                 return render(request, "patients/search_notfound.html", {"pgn": pagn})
@@ -726,7 +729,11 @@ def search_results(request):
             patient = _phn_results[0] if _phn_results else None
             if patient:
                 messages.success(request, f"Found patient with PHN: {search_text}")
-                return render(request, "patients/view.html", {"patient": patient, "pgn": pagn})
+                return render(request, "patients/view.html", {
+                    "patient": patient,
+                    "pgn": pagn,
+                    "bookmark": Bookmark.get_for_object(patient, "Patient", request.user),
+                })
             else:
                 messages.warning(request, f"No patient found with PHN: {search_text}")
                 return render(request, "patients/search_notfound.html", {"pgn": pagn})
@@ -744,7 +751,11 @@ def search_results(request):
             patient = _nnc_results[0] if _nnc_results else None
             if patient:
                 messages.success(request, f"Found patient with clinic number: {search_text}")
-                return render(request, "patients/view.html", {"patient": patient, "pgn": pagn})
+                return render(request, "patients/view.html", {
+                    "patient": patient,
+                    "pgn": pagn,
+                    "bookmark": Bookmark.get_for_object(patient, "Patient", request.user),
+                })
             else:
                 messages.warning(request, f"No patient found with clinic number: {search_text}")
                 return render(request, "patients/search_notfound.html", {"pgn": pagn})
@@ -763,13 +774,15 @@ def search_results(request):
 
             if patients.count() == 1:
                 messages.success(request, f"Found 1 patient with baby name: {search_text}")
+                patient = patients.first()
                 return render(
                     request,
                     "patients/view.html",
                     {
-                        "patient": patients.first(),
+                        "patient": patient,
                         "patients_page_obj": None,
                         "pgn": pagn,
+                        "bookmark": Bookmark.get_for_object(patient, "Patient", request.user),
                     },
                 )
             else:
@@ -802,13 +815,15 @@ def search_results(request):
 
             if patients.count() == 1:
                 messages.success(request, f"Found 1 patient with mother name: {search_text}")
+                patient = patients.first()
                 return render(
                     request,
                     "patients/view.html",
                     {
-                        "patient": patients.first(),
+                        "patient": patient,
                         "patients_page_obj": None,
                         "pgn": pagn,
+                        "bookmark": Bookmark.get_for_object(patient, "Patient", request.user),
                     },
                 )
             else:
@@ -984,10 +999,7 @@ def assessment_view(request, pk):
         ).get(id=pk)
 
         # Check for existing bookmark
-        bookmark = Bookmark.objects.filter(
-            bookmark_type="GMA",
-            object_id=assessment.id
-        ).first()
+        bookmark = Bookmark.get_for_object(assessment, "GMA", request.user)
         
         context = {
             'assessment': assessment,
@@ -1022,10 +1034,7 @@ def assessment_view_by_fileid(request, file_id):
         ).get(video_file=file_id)
         
         # Check for existing bookmark
-        bookmark = Bookmark.objects.filter(
-            bookmark_type="GMA",
-            object_id=assessment.id
-        ).first()
+        bookmark = Bookmark.get_for_object(assessment, "GMA", request.user)
         
         context = {
             'assessment': assessment,
@@ -1278,6 +1287,7 @@ def assessment_manager(request, filter_type='all'):
     assessment_list = assessment_list.order_by("-id")
     paginator = Paginator(assessment_list, 10)
     paginated_assmnt_list = paginator.get_page(request.GET.get("page"))
+    Bookmark.attach_for_user(paginated_assmnt_list, "GMA", request.user)
 
     context = {
         "assessment_page_obj": paginated_assmnt_list,
@@ -1310,6 +1320,7 @@ def assessment_manager_by_patients(request, pk):
     paginator = Paginator(assessment_list, 10)
     page_number = request.GET.get("page")
     paginated_assmnt_list = paginator.get_page(page_number)
+    Bookmark.attach_for_user(paginated_assmnt_list, "GMA", request.user)
 
     context = {
         "patient": patient,
@@ -1339,9 +1350,9 @@ def help_article(request, pk):
 @ratelimit(key='user_or_ip', rate='10/m', block=True)
 def bookmark_manager(request):
     try:
-        # Get all bookmarks
-        var_bookmarks_list = Bookmark.objects.select_related('owner', 'last_edit_by').filter(
-            **institution_scope(request, 'owner__institution')
+        # Get the bookmarks this user may see
+        var_bookmarks_list = visible_bookmarks(request).select_related(
+            'owner', 'last_edit_by'
         ).order_by("-id")
         
         # Search and filter functionality
@@ -1415,6 +1426,8 @@ def bookmark_manager(request):
         
         return render(request, "bookmark/manager.html", context)
         
+    except PermissionDenied:
+        raise
     except Exception as e:
         messages.error(request, f"Error loading bookmark records: {str(e)}")
         return render(request, "bookmark/manager.html", {
@@ -1479,6 +1492,8 @@ def bookmark_add(request, item_id, bookmark_type):
                         object_id=item_id,
                         description=description,
                         owner=request.user,
+                        added_by=request.user,
+                        last_edit_by=request.user,
                     )
 
                     messages.success(request, "New bookmark created successfully.")
@@ -1561,11 +1576,7 @@ def bookmark_add(request, item_id, bookmark_type):
 
 @login_required(login_url="user-login")
 def bookmark_view(request, pk):
-    # F4: guard matches bookmark_delete — institution_scope() returns {} when institution is
-    # None, which would expose all-institution data. Block explicitly instead.
-    if not getattr(request, 'institution', None) and not request.user.is_superuser:
-        return HttpResponseForbidden()
-    bookmark = get_object_or_404(Bookmark, id=pk, **institution_scope(request, 'owner__institution'))
+    bookmark = get_object_or_404(visible_bookmarks(request), id=pk)
     # Existence check must go through bookmarked_object_exists (routes by
     # bookmark.bookmark_type via Bookmark.MODEL_MAPPING) rather than assuming
     # object_id is always a Patient pk — that assumption 404'd every non-Patient
@@ -1598,11 +1609,6 @@ def bookmark_delete(request, pk):
     Accepts: DELETE method with JSON payload {password: str}
     Returns: JSON {success: bool, message: str, redirect_url: str}
     """
-    # Guard: if institution context is absent, deny access rather than silently returning unscoped results.
-    # institution_scope() returns {} when institution is None, which would expose all-institution data.
-    if not getattr(request, 'institution', None) and not request.user.is_superuser:
-        return HttpResponseForbidden()
-
     from ndas.custom_codes.delete_helpers import (
         has_delete_permission,
         validate_can_delete,
@@ -1611,8 +1617,8 @@ def bookmark_delete(request, pk):
     )
 
     try:
-        # 1. Retrieve bookmark
-        bookmark = get_object_or_404(Bookmark, id=pk, **institution_scope(request, 'owner__institution'))
+        # 1. Retrieve bookmark (404 for one this user may not see)
+        bookmark = get_object_or_404(visible_bookmarks(request), id=pk)
 
         # 2. Check permissions
         if not has_delete_permission(request.user, bookmark):
@@ -1716,7 +1722,14 @@ def bookmark_manager_user(request, username):
         )
         return HttpResponseForbidden()
     user = get_object_or_404(CustomUser, username=username)
-    var_patients_list = Bookmark.objects.filter(owner=user).order_by("-id")
+    if user == request.user:
+        # Own bookmarks need no institution context.
+        var_patients_list = Bookmark.get_by_user(user)
+    else:
+        var_patients_list = visible_bookmarks(request).filter(owner=user).select_related(
+            'owner', 'last_edit_by'
+        )
+    var_patients_list = var_patients_list.order_by("-id")
     paginator = Paginator(var_patients_list, 10)
     page_number = request.GET.get("page")
     bookmark_list = paginator.get_page(page_number)
@@ -1732,7 +1745,7 @@ def bookmark_manager_user(request, username):
 def bookmark_edit(request, pk):
     try:
         # Bookmarks are owner-scoped, not institution-scoped (see the ownership check below) --
-        # no institution_scope() guard needed here, unlike bookmark_view/bookmark_delete.
+        # no visible_bookmarks() lookup needed here, unlike bookmark_view/bookmark_delete.
         selected_bm = Bookmark.objects.select_related('owner', 'added_by', 'last_edit_by').get(id=pk)
     except Bookmark.DoesNotExist:
         messages.error(request, "Bookmark not found.")
@@ -1821,8 +1834,8 @@ def attachment_manager(request):
     if type_filter and type_filter != "all":
         if type_filter == "bookmarked":
             # Special case for bookmarked filter
-            bookmarked_attachment_ids = Bookmark.objects.filter(
-                bookmark_type="Attachment"
+            bookmarked_attachment_ids = Bookmark.get_by_user(
+                request.user, "Attachment"
             ).values_list('object_id', flat=True)
             queryset = queryset.filter(id__in=bookmarked_attachment_ids)
         else:
@@ -1862,8 +1875,8 @@ def attachment_manager(request):
 
     # Apply bookmarked filter
     if bookmarked_filter:
-        bookmarked_attachment_ids = Bookmark.objects.filter(
-            bookmark_type="Attachment"
+        bookmarked_attachment_ids = Bookmark.get_by_user(
+            request.user, "Attachment"
         ).values_list('object_id', flat=True)
         queryset = queryset.filter(id__in=bookmarked_attachment_ids)
 
@@ -1877,6 +1890,7 @@ def attachment_manager(request):
     except Exception as e:
         logger.error(f"Pagination error: {str(e)}")
         page_obj = paginator.get_page(1)
+    Bookmark.attach_for_user(page_obj, "Attachment", request.user)
 
     # Get unique uploaders for filter dropdown scoped to the active institution
     uploaders = (
@@ -1940,8 +1954,8 @@ def attachment_manager_patient(request, pid):
     if type_filter and type_filter != "all":
         if type_filter == "bookmarked":
             # Special case for bookmarked filter
-            bookmarked_attachment_ids = Bookmark.objects.filter(
-                bookmark_type="Attachment"
+            bookmarked_attachment_ids = Bookmark.get_by_user(
+                request.user, "Attachment"
             ).values_list('object_id', flat=True)
             queryset = queryset.filter(id__in=bookmarked_attachment_ids)
         else:
@@ -1981,8 +1995,8 @@ def attachment_manager_patient(request, pid):
 
     # Apply bookmarked filter
     if bookmarked_filter:
-        bookmarked_attachment_ids = Bookmark.objects.filter(
-            bookmark_type="Attachment"
+        bookmarked_attachment_ids = Bookmark.get_by_user(
+            request.user, "Attachment"
         ).values_list('object_id', flat=True)
         queryset = queryset.filter(id__in=bookmarked_attachment_ids)
 
@@ -1996,6 +2010,7 @@ def attachment_manager_patient(request, pid):
     except Exception as e:
         logger.error(f"Pagination error: {str(e)}")
         page_obj = paginator.get_page(1)
+    Bookmark.attach_for_user(page_obj, "Attachment", request.user)
 
     # Get unique uploaders for filter dropdown (users who have uploaded attachments for this patient)
     uploaders = (
@@ -2130,6 +2145,7 @@ def attachment_view(request, pk):
     except Attachment.DoesNotExist:
         messages.error(request, "Attachment not found.")
         return redirect("manage-patients")
+    Bookmark.attach_for_user([sa], "Attachment", request.user)
     return render(
         request, "attachment/view.html", {"patient": sa.patient, "attachment": sa}
     )
@@ -2446,9 +2462,10 @@ def cdic_assessment_view(request, cdic_id):
     except CDICRecord.DoesNotExist:
         messages.error(request, "CDIC record not found.")
         return redirect("cdic-assessment-manager")
-    return render(
-        request, "cdic_record/view.html", {"CDICRecord": selected_cdic_record}
-    )
+    return render(request, "cdic_record/view.html", {
+        "CDICRecord": selected_cdic_record,
+        "bookmark": Bookmark.get_for_object(selected_cdic_record, "CDICR", request.user),
+    })
 
 
 @login_required(login_url="user-login")
@@ -2538,6 +2555,7 @@ def cdic_assessment_manager(request):
         paginator = Paginator(var_cdic_list, 15)
         page_number = request.GET.get("page")
         cdic_record_list = paginator.get_page(page_number)
+        Bookmark.attach_for_user(cdic_record_list, "CDICR", request.user)
         
         context = {
             "cdic_record_list": cdic_record_list,
@@ -2636,6 +2654,7 @@ def cdic_assessment_manager_by_patients(request, pid):
         paginator = Paginator(var_cdic_list, 15)
         page_number = request.GET.get("page")
         cdic_record_list = paginator.get_page(page_number)
+        Bookmark.attach_for_user(cdic_record_list, "CDICR", request.user)
         
         context = {
             "patient": sp,
@@ -2876,7 +2895,11 @@ def hine_assessment_view(request, hine_id):
     except HINEAssessment.DoesNotExist:
         messages.error(request, "HINE assessment record not found.")
         return redirect("hine-assessment-manager")
-    return render(request, "hine/view.html", {"patient": sh.patient, "HINERecord": sh})
+    return render(request, "hine/view.html", {
+        "patient": sh.patient,
+        "HINERecord": sh,
+        "bookmark": Bookmark.get_for_object(sh, "HINE", request.user),
+    })
 
 
 @login_required(login_url="user-login")
@@ -2949,6 +2972,7 @@ def hine_assessment_manager(request):
         paginator = Paginator(var_hine_list, 15)  # Increased page size
         page_number = request.GET.get("page")
         hine_record_list = paginator.get_page(page_number)
+        Bookmark.attach_for_user(hine_record_list, "HINE", request.user)
         
         context = {
             "patient": None,
@@ -3031,6 +3055,7 @@ def hine_assessment_manager_by_patients(request, pid):
         paginator = Paginator(var_hine_list, 15)
         page_number = request.GET.get("page")
         hine_record_list = paginator.get_page(page_number)
+        Bookmark.attach_for_user(hine_record_list, "HINE", request.user)
         
         context = {
             "patient": sp,
@@ -3261,7 +3286,10 @@ def da_assessment_view(request, da_id):
     except DevelopmentalAssessment.DoesNotExist:
         messages.error(request, "Developmental assessment record not found.")
         return redirect("da-assessment-manager")
-    return render(request, "develop_assemnt/view.html", {"DARecord": sdar})
+    return render(request, "develop_assemnt/view.html", {
+        "DARecord": sdar,
+        "bookmark": Bookmark.get_for_object(sdar, "DA", request.user),
+    })
 
 
 @login_required(login_url="user-login")
@@ -3364,6 +3392,7 @@ def da_assessment_manager(request):
         paginator = Paginator(var_da_list, 15)
         page_number = request.GET.get("page")
         da_record_list = paginator.get_page(page_number)
+        Bookmark.attach_for_user(da_record_list, "DA", request.user)
         
         context = {
             "patient": None,
@@ -3474,6 +3503,7 @@ def da_assessment_manager_by_patients(request, pid):
         paginator = Paginator(var_da_list, 15)
         page_number = request.GET.get("page")
         da_record_list = paginator.get_page(page_number)
+        Bookmark.attach_for_user(da_record_list, "DA", request.user)
         
         context = {
             "patient": sp,
@@ -3753,10 +3783,6 @@ def gpa_manager(request):
         logger.error(f"Pagination error in gpa_manager: {str(e)}")
         page_obj = paginator.get_page(1)
 
-    # Annotate with bookmark information for efficient display
-    for gpa in page_obj:
-        gpa.isBookmarked = gpa.is_bookmarked
-
     context = {
         "gpa_page_obj": page_obj,
         "count": count,
@@ -3800,10 +3826,6 @@ def gpa_manager_by_patient(request, pid):
     except Exception as e:
         logger.error(f"Pagination error in gpa_manager_by_patient: {str(e)}")
         page_obj = paginator.get_page(1)
-
-    # Annotate with bookmark information for efficient display
-    for gpa in page_obj:
-        gpa.isBookmarked = gpa.is_bookmarked
 
     context = {
         "gpa_page_obj": page_obj,

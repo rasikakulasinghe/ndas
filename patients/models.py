@@ -59,17 +59,11 @@ class PatientQuerySet(models.QuerySet):
     Inheriting from QuerySet ensures with_status_annotations() is chainable.
     """
 
-    def with_status_annotations(self, user=None):
+    def with_status_annotations(self):
         """
         Annotate queryset with patient status booleans, eliminating N+1 queries
         in list views. Each property checks for the annotation first and falls back
         to direct DB queries for single-instance access.
-
-        Args:
-            user: Optional User instance. When provided, _is_bookmarked is scoped
-                  to that user (F9 fix). When None, _is_bookmarked reflects any user's
-                  bookmark — use only for superadmin/system views where user context
-                  is unavailable.
 
         Semantic note (F10):
             - _is_last_gma_normal / _is_last_hine_normal: "is the LATEST assessment normal?"
@@ -80,10 +74,6 @@ class PatientQuerySet(models.QuerySet):
         """
         # Lazy import to avoid circular: patients.models <-> video.models
         from video.models import Video
-
-        bookmark_filter = {'bookmark_type': 'Patient', 'object_id': OuterRef('pk')}
-        if user is not None:
-            bookmark_filter['added_by'] = user
 
         return self.annotate(
             # True = patient HAS videos (isNewPatient property negates this)
@@ -130,11 +120,6 @@ class PatientQuerySet(models.QuerySet):
                 ),
                 Value(True)  # Default: no assessment → treated as normal (matches property fallback)
             ),
-            # F9 FIX: Scoped to `user` when provided so isBookmarked reflects this user's
-            # bookmarks, not any user's bookmark.
-            _is_bookmarked=Exists(
-                Bookmark.objects.filter(**bookmark_filter)
-            ),
         )
 
 
@@ -147,9 +132,9 @@ class PatientManager(_InstitutionScopedManager):
     def get_queryset(self):
         return PatientQuerySet(self.model, using=self._db)
 
-    def with_status_annotations(self, user=None):
-        """Direct access: Patient.objects.with_status_annotations(user=request.user)"""
-        return self.get_queryset().with_status_annotations(user=user)
+    def with_status_annotations(self):
+        """Direct access: Patient.objects.with_status_annotations()"""
+        return self.get_queryset().with_status_annotations()
 
 
 class Patient(TimeStampedModel, UserTrackingMixin):
@@ -591,19 +576,6 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         """Check if all latest assessments are normal (backward compatibility)"""
         return self.isLastGMANormal and self.isLastHINENormal and self.isLastDANormal
 
-    @property
-    def isBookmarked(self):
-        """Check if patient is bookmarked. Uses annotation (bool) if pre-fetched, else returns Bookmark or None."""
-        annotated = getattr(self, '_is_bookmarked', None)
-        if annotated is not None:
-            return annotated
-        if not hasattr(self, "pk") or not self.pk:
-            return None
-        try:
-            return Bookmark.objects.get(bookmark_type="Patient", object_id=self.pk)
-        except Bookmark.DoesNotExist:
-            return None
-
     @cached_property
     def getGMAIndicationsList(self):
         """Get list of GMA indications. TODO: migrate to queryset annotation."""
@@ -977,20 +949,6 @@ class GMAssessment(TimeStampedModel, UserTrackingMixin):
         return "Unknown"
 
     @property
-    def is_bookmarked(self):
-        """Check if assessment is bookmarked - optimized version"""
-        if not self.pk:
-            return None
-
-        # Use select_related to avoid additional queries
-        try:
-            return Bookmark.objects.select_related("owner").get(
-                bookmark_type="GMA", object_id=self.pk
-            )
-        except Bookmark.DoesNotExist:
-            return None
-
-    @property
     def is_diagnosis_normal(self):
         """Check if diagnosis conclusion is normal"""
         return self.diagnosis_conclusion == "NORMAL"
@@ -1076,11 +1034,6 @@ class GMAssessment(TimeStampedModel, UserTrackingMixin):
     def isDiagnosisNormal(self):
         """Alias for is_diagnosis_normal (backward compatibility)"""
         return self.is_diagnosis_normal
-
-    @property
-    def isBookmarked(self):
-        """Alias for is_bookmarked (backward compatibility)"""
-        return self.is_bookmarked
 
     @property
     def getAssessmentAge(self):
@@ -1267,19 +1220,6 @@ class CDICRecord(TimeStampedModel, UserTrackingMixin):
 
     # Optimized properties with efficient database queries
     @property
-    def is_bookmarked(self):
-        """Check if CDIC record is bookmarked - optimized version"""
-        if not self.pk:
-            return None
-
-        try:
-            return Bookmark.objects.select_related("owner").get(
-                bookmark_type="CDICR", object_id=self.pk
-            )
-        except Bookmark.DoesNotExist:
-            return None
-
-    @property
     def days_since_assessment(self):
         """Calculate days since assessment was performed"""
         if not self.assessment_date:
@@ -1318,12 +1258,6 @@ class CDICRecord(TimeStampedModel, UserTrackingMixin):
         return (
             f"{age_delta.years} Years {age_delta.months} Months {age_delta.days} Days"
         )
-
-    # Backward compatibility alias for templates using camelCase
-    @property
-    def isBookmarked(self):
-        """Alias for is_bookmarked (backward compatibility)"""
-        return self.is_bookmarked
 
     # Class methods for efficient queries
     @classmethod
@@ -1537,19 +1471,6 @@ class GeneralPaediatricAssessment(TimeStampedModel, UserTrackingMixin):
             return None
         delta = self.next_assessment_date - timezone.now()
         return delta.days
-
-    @property
-    def is_bookmarked(self):
-        """Check if GPA record is bookmarked - optimized version"""
-        if not self.pk:
-            return None
-
-        try:
-            return Bookmark.objects.select_related("owner").get(
-                bookmark_type="GPA", object_id=self.pk
-            )
-        except Bookmark.DoesNotExist:
-            return None
 
     # Class methods for efficient queries
     @classmethod
@@ -1971,25 +1892,6 @@ class Attachment(TimeStampedModel, UserTrackingMixin):
         """Check if file can be previewed in browser"""
         return self.is_safe_to_view and self.attachment_type in ["image", "pdf"]
 
-    @property
-    def is_bookmarked(self):
-        """Check if attachment is bookmarked - optimized version"""
-        if not self.pk:
-            return None
-
-        try:
-            return Bookmark.objects.select_related("owner").get(
-                bookmark_type="Attachment", object_id=self.pk
-            )
-        except Bookmark.DoesNotExist:
-            return None
-
-    # Legacy property for backward compatibility
-    @property
-    def isBookmarked(self):
-        """Legacy property mapping to is_bookmarked"""
-        return self.is_bookmarked
-
     def can_be_accessed_by(self, user):
         """Check if user can access this attachment"""
         if not user or not user.is_authenticated:
@@ -2381,59 +2283,29 @@ class Bookmark(TimeStampedModel, UserTrackingMixin):
         return queryset.order_by("-created_at")
 
     @classmethod
-    def get_public_bookmarks(cls, bookmark_type=None):
-        """Get public bookmarks"""
-        queryset = cls.objects.filter(is_public=True).select_related(
-            "owner", "last_edit_by"
-        )
-
-        if bookmark_type:
-            queryset = queryset.filter(bookmark_type=bookmark_type)
-
-        return queryset.order_by("-created_at")
+    def get_for_object(cls, obj, bookmark_type, user):
+        """Return `user`'s own bookmark on `obj`, or None."""
+        return cls.get_by_user(user, bookmark_type).filter(object_id=obj.pk).first()
 
     @classmethod
-    def get_by_priority(cls, priority, user=None):
-        """Get bookmarks by priority level"""
-        queryset = cls.objects.filter(priority=priority).select_related(
-            "owner", "last_edit_by"
-        )
+    def attach_for_user(cls, objects, bookmark_type, user):
+        """
+        Set `user_bookmark` (`user`'s own Bookmark, or None) on every object.
 
-        if user:
-            queryset = queryset.filter(owner=user)
-
-        return queryset.order_by("-created_at")
-
-    @classmethod
-    def get_recent_bookmarks(cls, days=7, user=None):
-        """Get recently created bookmarks"""
-        from django.utils import timezone
-
-        cutoff_date = timezone.now() - timezone.timedelta(days=days)
-        queryset = cls.objects.filter(created_at__gte=cutoff_date).select_related(
-            "owner", "last_edit_by"
-        )
-
-        if user:
-            queryset = queryset.filter(owner=user)
-
-        return queryset.order_by("-created_at")
-
-    @classmethod
-    def search_bookmarks(cls, query, user=None):
-        """Search bookmarks by title, description, or tags"""
-        from django.db.models import Q
-
-        queryset = cls.objects.filter(
-            Q(title__icontains=query)
-            | Q(description__icontains=query)
-            | Q(tags__icontains=query)
-        ).select_related("owner", "last_edit_by")
-
-        if user:
-            queryset = queryset.filter(owner=user)
-
-        return queryset.order_by("-created_at")
+        Costs one query however many objects there are. Pass the evaluated page
+        or list the template iterates, not a queryset that will be re-evaluated.
+        """
+        objects = list(objects)
+        if not objects:
+            return
+        own = {}
+        # Newest first, so setdefault keeps the same one get_for_object returns.
+        for bookmark in cls.get_by_user(user, bookmark_type).filter(
+            object_id__in=[obj.pk for obj in objects]
+        ):
+            own.setdefault(bookmark.object_id, bookmark)
+        for obj in objects:
+            obj.user_bookmark = own.get(obj.pk)
 
     @classmethod
     def get_bookmark_stats(cls, user=None):
@@ -2645,20 +2517,6 @@ class HINEAssessment(TimeStampedModel, UserTrackingMixin):
         age_in_days = (self.date_of_assessment - self.patient.dob_tob).days
         months, days = divmod(age_in_days, 30)
         return f"{months} months and {days} days"
-
-    @property
-    def is_bookmarked(self):
-        """Check if this assessment is bookmarked"""
-        if not hasattr(self, "pk") or not self.pk:
-            return False
-        try:
-            from .models import Bookmark  # Avoid circular import
-
-            return Bookmark.objects.filter(
-                bookmark_type="HINE", object_id=self.pk
-            ).exists()
-        except ImportError:
-            return False
 
     @property
     def is_normal(self):
@@ -2920,20 +2778,6 @@ class DevelopmentalAssessment(TimeStampedModel, UserTrackingMixin):
         return True
 
     @property
-    def is_bookmarked(self):
-        """Check if this assessment is bookmarked"""
-        if not hasattr(self, "pk") or not self.pk:
-            return False
-        try:
-            from .models import Bookmark  # Avoid circular import
-
-            return Bookmark.objects.filter(
-                bookmark_type="DA", object_id=self.pk
-            ).exists()
-        except ImportError:
-            return False
-
-    @property
     def developmental_summary(self):
         """Get a summary of developmental domains"""
         domains = []
@@ -2953,11 +2797,6 @@ class DevelopmentalAssessment(TimeStampedModel, UserTrackingMixin):
     def isNormal(self):
         """Alias for is_normal (backward compatibility)"""
         return self.is_normal
-
-    @property
-    def isBookmarked(self):
-        """Alias for is_bookmarked (backward compatibility)"""
-        return self.is_bookmarked
 
     @property
     def getAssessmentAgeInMonths(self):

@@ -34,7 +34,8 @@ def has_delete_permission(user: User, entity: Any) -> bool:
           'added_by' — checked before the generic added_by branch so a staff
           user who merely added_by a bookmark they don't own is not granted
           delete rights by falling through to the generic check.
-        - Non-staff users cannot delete anything
+          The owner may delete their own bookmark whether or not they are staff.
+        - Non-staff users cannot delete anything else
     """
     if not user or not user.is_authenticated:
         return False
@@ -44,11 +45,11 @@ def has_delete_permission(user: User, entity: Any) -> bool:
         return True
 
     # Bookmarks use an 'owner' field (not 'added_by') as their documented
-    # ownership field — staff may delete only bookmarks they own. Checked
+    # ownership field — any user may delete only bookmarks they own. Checked
     # first so this entity type never falls through to the generic
     # added_by branch below, which would use the wrong field for it.
     if entity.__class__.__name__ == 'Bookmark':
-        return bool(user.is_staff and getattr(entity, 'owner', None) == user)
+        return getattr(entity, 'owner', None) == user
 
     # Check if entity has an 'added_by' field
     if hasattr(entity, 'added_by'):

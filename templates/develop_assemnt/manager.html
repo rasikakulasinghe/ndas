@@ -162,7 +162,7 @@
                 </td>
 
                 <td class="align-middle py-3 px-3">
-                  {% if DARecord.isBookmarked %}
+                  {% if DARecord.user_bookmark %}
                   <span class="badge badge-warning px-2 py-1">
                     <i class="fas fa-star mr-1"></i>BOOKMARKED
                   </span>
@@ -255,8 +255,8 @@
                         <i class="fas fa-list mr-2"></i>All Patient Assessments
                       </a>
                       <div class="dropdown-divider"></div>
-                      {% if DARecord.isBookmarked %}
-                      <a class="dropdown-item" href="{% url 'bookmark-view' DARecord.isBookmarked.id %}">
+                      {% if DARecord.user_bookmark %}
+                      <a class="dropdown-item" href="{% url 'bookmark-view' DARecord.user_bookmark.id %}">
                         <i class="fas fa-bookmark mr-2"></i>View Bookmark
                       </a>
                       {% else %}

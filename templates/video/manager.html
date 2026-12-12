@@ -201,21 +201,13 @@
           </div>
 
           <!-- Bookmark Status -->
-          {% if video.is_bookmarked %}
+          {% if video.user_bookmark %}
             <div class="ml-2">
-              {% with bookmark=video.get_bookmark %}
-                {% if bookmark %}
-                  <a href="{% url 'bookmark-view' bookmark.id %}" class="text-decoration-none">
-                    <span data-toggle="tooltip" title="Bookmarked - Click to view">
-                      <i class="fas fa-bookmark"></i>
-                    </span>
-                  </a>
-                {% else %}
-                  <span class="badge badge-primary">
-                    <i class="fas fa-bookmark"></i>
-                  </span>
-                {% endif %}
-              {% endwith %}
+              <a href="{% url 'bookmark-view' video.user_bookmark.id %}" class="text-decoration-none">
+                <span data-toggle="tooltip" title="Bookmarked - Click to view">
+                  <i class="fas fa-bookmark"></i>
+                </span>
+              </a>
             </div>
           {% endif %}
         </div>
@@ -242,7 +234,7 @@
             {% else %}
               <span class="badge badge-success badge-sm">Assessed</span>
             {% endif %}
-            {% if video.is_bookmarked %}
+            {% if video.user_bookmark %}
               <span class="badge badge-primary badge-sm">
                 <i class="fas fa-bookmark"></i>
               </span>

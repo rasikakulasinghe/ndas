@@ -155,25 +155,25 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Add `nonce="{{ request.csp_nonce }}"` to the script tags, and move the handlers to `addEventListener` in nonced or static JS.
 - **Impact:** The patient-move execute button can never be enabled. The backup scope toggle, report delete, search dropdowns, error-page buttons and "Clear search" all fail silently.
 
-### ADV-17 · bug · Bookmarks created without `added_by`, but filters key on `added_by`
+### ~~ADV-17~~ · bug · Bookmarks created without `added_by`, but filters key on `added_by`
 - **Location:** `patients/views.py:1476-1482`; `video/views.py:126-128, 321-324`; `video/models.py:38-42, 384-388`; `patients/models.py:84-86`
 - **Problem:** `bookmark_add` sets only `owner`, but the per-user lookups filter on `added_by=user`.
 - **Fix:** Set `added_by` and `last_edit_by` on create, and switch the per-user filters to `owner=user`.
 - **Impact:** The video bookmark state and the "bookmarked only" filter are always empty.
 
-### ADV-18 · bug · Other users' bookmarks shown as the current user's
+### ~~ADV-18~~ · bug · Other users' bookmarks shown as the current user's
 - **Location:** `patients/views.py:248, 395-399, 987-990, 1025-1028`
 - **Problem:** `patient_manager` calls `getPatientList` without `user=request.user`. The patient and assessment views look up a bookmark without an owner filter.
 - **Fix:** `getPatientList(pts_type, institution=_inst, user=request.user)`; add `owner=request.user` to the bookmark lookups.
 - **Impact:** Users see another user's bookmark title and description.
 
-### ADV-19 · bug · `Bookmark.objects.get()` raises `MultipleObjectsReturned`
+### ~~ADV-19~~ · bug · `Bookmark.objects.get()` raises `MultipleObjectsReturned`
 - **Location:** `patients/models.py:603, 987-988, 1276-1277, 1548-1550, 1981-1982`; `patients/views.py:3747-3748, 3795-3796`
 - **Problem:** `isBookmarked`/`is_bookmarked` use `.get(bookmark_type=..., object_id=pk)`, but several users can bookmark the same object.
 - **Fix:** Use `.filter(..., owner=user).first()`, and annotate `Exists()` in list views.
 - **Impact:** A 500 on `gpa_manager` and other templates once two clinicians bookmark the same record, plus an N+1 query.
 
-### ADV-20 · security · Bookmark manager lists every user's bookmarks
+### ~~ADV-20~~ · security · Bookmark manager lists every user's bookmarks
 - **Location:** `patients/views.py:1340-1345`
 - **Problem:** All bookmarks in the institution are listed, including titles and descriptions, and `is_public` is ignored.
 - **Fix:** `.filter(Q(owner=request.user) | Q(is_public=True), **institution_scope(request, 'owner__institution'))`
@@ -371,7 +371,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Use `dateutil.relativedelta`.
 - **Impact:** Inaccurate developmental ages.
 
-### ADV-53 · edge-case · Only staff can delete bookmarks
+### ~~ADV-53~~ · edge-case · Only staff can delete bookmarks
 - **Location:** `ndas/custom_codes/delete_helpers.py:50-57`
 - **Problem:** Both the bookmark branch and the `added_by` branch require `is_staff`.
 - **Fix:** For Bookmark, `return entity.owner_id == user.id`. Decide the non-staff policy explicitly.
@@ -513,25 +513,25 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Return empty for inactive institutions, and add `@ratelimit`.
 - **Impact:** Clinician names at every institution can be enumerated.
 
-### EDGE-20 · bug · "Bookmarked" filter uses all users' bookmarks (see T5)
+### ~~EDGE-20~~ · bug · "Bookmarked" filter uses all users' bookmarks (see T5)
 - **Location:** `patients/views.py:1823-1826` (also 1864-1867, 1942-1945, 1983-1986)
 - **Problem:** The bookmark filter has no owner restriction.
 - **Fix:** `Bookmark.objects.filter(bookmark_type='Attachment', owner=request.user)`
 - **Impact:** The filter shows items other users bookmarked.
 
-### EDGE-21 · bug · Patient view shows another user's bookmark (see T5)
+### ~~EDGE-21~~ · bug · Patient view shows another user's bookmark (see T5)
 - **Location:** `patients/views.py:396-398` (also 987-990, 1025-1028)
 - **Problem:** No owner filter.
 - **Fix:** Add `owner=request.user`.
 - **Impact:** Another user's bookmark is shown as the current user's.
 
-### EDGE-22 · bug · Video bookmark state always empty (see T5)
+### ~~EDGE-22~~ · bug · Video bookmark state always empty (see T5)
 - **Location:** `video/views.py:126-128` (also 321-324; `video/models.py:38-41, 384-388`)
 - **Problem:** Bookmarks are created with `owner` only, and `added_by` is never set.
 - **Fix:** Filter by `owner=request.user`.
 - **Impact:** The bookmark state and filter are always empty.
 
-### EDGE-23 · bug · Non-staff users can't delete their own bookmarks (see T5)
+### ~~EDGE-23~~ · bug · Non-staff users can't delete their own bookmarks (see T5)
 - **Location:** `ndas/custom_codes/delete_helpers.py:51`
 - **Problem:** A non-staff user deletes their own bookmark.
 - **Fix:** `return getattr(entity, 'owner', None) == user`

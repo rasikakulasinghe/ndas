@@ -16,7 +16,7 @@ from django.db.models import Q
 from django.urls import reverse
 from django.core.exceptions import ValidationError
 
-from patients.models import Patient
+from patients.models import Bookmark, Patient
 from .models import Video
 from ndas.custom_codes.custom_methods import institution_scope
 from .forms import VideoForm
@@ -121,11 +121,7 @@ def video_view(request, video_id):
         return redirect("manage-patients")
 
     # Check for existing bookmark
-    from patients.models import Bookmark
-
-    bookmark = Bookmark.objects.filter(
-        object_id=video.id, bookmark_type="Video", added_by=request.user
-    ).first()
+    bookmark = Bookmark.get_for_object(video, "Video", request.user)
 
     # Check if video is new (not used in assessments)
     try:
@@ -317,10 +313,8 @@ def video_manager(request):
 
     # Apply bookmarked filter
     if bookmarked_filter:
-        from patients.models import Bookmark
-        bookmarked_video_ids = Bookmark.objects.filter(
-            bookmark_type="Video",
-            added_by=request.user
+        bookmarked_video_ids = Bookmark.get_by_user(
+            request.user, "Video"
         ).values_list('object_id', flat=True)
         queryset = queryset.filter(id__in=bookmarked_video_ids)
 
@@ -334,6 +328,7 @@ def video_manager(request):
     except Exception as e:
         logger.error(f"Pagination error: {str(e)}")
         page_obj = paginator.get_page(1)
+    Bookmark.attach_for_user(page_obj, "Video", request.user)
 
     # Get unique uploaders for filter dropdown (users who have uploaded videos)
     from users.models import CustomUser
@@ -390,6 +385,7 @@ def video_manager_new_only(request):
     paginator = Paginator(queryset, 25)
     page_number = request.GET.get("page", 1)
     page_obj = paginator.get_page(page_number)
+    Bookmark.attach_for_user(page_obj, "Video", request.user)
 
     # Get processing status choices for filter dropdown
     status_choices = PROCESSING_STATUS
@@ -447,6 +443,7 @@ def video_manager_by_patient(request, patient_id):
     paginator = Paginator(queryset, 25)
     page_number = request.GET.get("page", 1)
     page_obj = paginator.get_page(page_number)
+    Bookmark.attach_for_user(page_obj, "Video", request.user)
 
     # Get processing status choices for filter dropdown
     status_choices = PROCESSING_STATUS

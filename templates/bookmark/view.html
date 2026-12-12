@@ -173,6 +173,7 @@
                   </a>
                 </div>
                 <div class="col-sm-6 text-right">
+                  {% if bookmark.owner_id == request.user.id or request.user.is_superuser %}
                   {% delete_modal_id 'Bookmark' bookmark.id as modal_id %}
                   <a href="{% url 'bookmark-edit' bookmark.id %}" class="btn btn-success">
                     <i class="fas fa-edit"></i> Edit Bookmark
@@ -180,6 +181,7 @@
                   <button type="button" class="btn btn-danger delete-trigger-btn" data-modal-target="{{ modal_id }}">
                     <i class="fas fa-trash"></i> Delete
                   </button>
+                  {% endif %}
                 </div>
               </div>
             </div>
@@ -197,6 +199,6 @@ $(document).ready(function(){
 });
 </script>
 
-{% delete_modal bookmark %}
+{% if bookmark.owner_id == request.user.id or request.user.is_superuser %}{% delete_modal bookmark %}{% endif %}
 
 {% endblock main_content %}

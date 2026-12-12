@@ -158,8 +158,8 @@
               <tr>
                 <td class="align-middle">
                   <div class="font-weight-medium text-dark">
-                    {% if Assessment.isBookmarked %}
-                    <a href="{% url 'bookmark-view' Assessment.isBookmarked.id %}" 
+                    {% if Assessment.user_bookmark %}
+                    <a href="{% url 'bookmark-view' Assessment.user_bookmark.id %}" 
                       class="text-primary" 
                       data-toggle="tooltip" 
                       title="View bookmark for this assessment">
@@ -278,8 +278,8 @@
                       </a>
                       {% endif %}
                       <div class="dropdown-divider"></div>
-                      {% if Assessment.isBookmarked %}
-                      <a class="dropdown-item" href="{% url 'bookmark-view' Assessment.isBookmarked.id %}">
+                      {% if Assessment.user_bookmark %}
+                      <a class="dropdown-item" href="{% url 'bookmark-view' Assessment.user_bookmark.id %}">
                         <i class="fas fa-bookmark mr-2"></i>View Bookmark
                       </a>
                       {% else %}

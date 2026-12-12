@@ -30,19 +30,6 @@ class VideoQuerySet(models.QuerySet):
             )
         )
 
-    def with_bookmark_status(self, user):
-        """Annotate videos with bookmark status for specific user"""
-        from patients.models import Bookmark
-        return self.annotate(
-            user_bookmarked=models.Exists(
-                Bookmark.objects.filter(
-                    bookmark_type="Video",
-                    object_id=models.OuterRef('pk'),
-                    added_by=user
-                )
-            )
-        )
-
     def new_videos_only(self):
         """Return only videos not used in assessments"""
         from patients.models import GMAssessment
@@ -64,9 +51,6 @@ class VideoManager(models.Manager):
 
     def with_assessment_status(self):
         return self.get_queryset().with_assessment_status()
-
-    def with_bookmark_status(self, user):
-        return self.get_queryset().with_bookmark_status(user)
 
     def new_videos_only(self):
         return self.get_queryset().new_videos_only()
@@ -370,25 +354,8 @@ class Video(TimeStampedModel, UserTrackingMixin):
     
     # FIX 1.1: Removed N+1 query methods - use annotations from VideoQuerySet instead
     # Use Video.objects.with_assessment_status() and check 'is_assessed' annotation
-    # Use Video.objects.with_bookmark_status(user) and check 'user_bookmarked' annotation
     # These methods caused N+1 queries when iterating over video lists
 
-    def get_bookmark_for_user(self, user):
-        """
-        Get the bookmark object for specific user if it exists.
-        Note: This still performs a query, but it's explicit and only used
-        in detail views, not list views.
-        """
-        from patients.models import Bookmark
-        try:
-            return Bookmark.objects.select_related("added_by").get(
-                bookmark_type="Video",
-                object_id=self.pk,
-                added_by=user
-            )
-        except Bookmark.DoesNotExist:
-            return None
-    
     # Utility methods
     @property
     def file_extension(self):

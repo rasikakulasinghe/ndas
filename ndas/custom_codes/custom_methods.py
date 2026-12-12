@@ -52,6 +52,26 @@ def institution_scope(request, field='patient__institution'):
     return {field: inst} if inst is not None else {}
 
 
+def visible_bookmarks(request):
+    """Bookmarks this request's user may list or open.
+
+    Own bookmarks always. Another user's only if it is public and its owner is
+    in the active institution; a superuser also sees private ones there (and
+    everything when no institution is active).
+    """
+    from patients.models import Bookmark
+
+    scope = institution_scope(request, 'owner__institution')
+    own = Q(owner=request.user)
+    if request.user.is_superuser:
+        return Bookmark.objects.filter(own | Q(**scope)) if scope else Bookmark.objects.all()
+    if not scope:
+        # Must be explicit: an empty scope would otherwise expose public
+        # bookmarks from every institution.
+        return Bookmark.objects.filter(own)
+    return Bookmark.objects.filter(own | Q(is_public=True, **scope))
+
+
 def get_gma_diagnosis_data(institution=None):
     from patients.models import GMAssessment, Patient
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
@@ -605,7 +625,7 @@ def calculate_age_string(start_date, end_date, format_type="detailed"):
         return f"{years} year{'s' if years != 1 else ''} and {months} month{'s' if months != 1 else ''}"
 
 
-def getPatientList(pts_type, institution=None, user=None):
+def getPatientList(pts_type, institution=None):
     """
     Get filtered patient queryset based on patient status type.
 
@@ -634,7 +654,7 @@ def getPatientList(pts_type, institution=None, user=None):
         >>> all_patients = getPatientList(PtStatus.ALL, institution=request.institution)
         >>> diagnosed = getPatientList(PtStatus.DIAGNOSED)
     """
-    from patients.models import Patient, CDICRecord, Bookmark, GMAssessment, HINEAssessment
+    from patients.models import Patient, CDICRecord, GMAssessment, HINEAssessment
 
     # Optimized queryset with select_related and prefetch_related to reduce N+1 queries
     var_ptl = Patient.objects.for_institution(institution).select_related(
@@ -645,8 +665,7 @@ def getPatientList(pts_type, institution=None, user=None):
     )
 
     # Add status annotations that model properties will use (eliminates N+1 in list views).
-    # F9: pass user so _is_bookmarked reflects this user's bookmarks only.
-    var_ptl = var_ptl.with_status_annotations(user=user)
+    var_ptl = var_ptl.with_status_annotations()
 
     from video.models import Video
 
