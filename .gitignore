@@ -27,3 +27,7 @@ nul
 .bmad-loop/cache/
 .bmad-loop/policy.toml
 _bmad/render/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
