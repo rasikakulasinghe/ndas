@@ -5,7 +5,9 @@ import os, math
 from django.utils.timezone import localtime, now
 from django.utils import timezone
 from django.utils.text import slugify
-from django.core.exceptions import ImproperlyConfigured, PermissionDenied
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
+from django.core.validators import validate_ipv46_address
 from .ndas_enums import PtStatus
 from .validators import sanitize_filename
 import logging
@@ -181,14 +183,33 @@ def getCurrentDateTime():
     # return datetime.now()
     return localtime(now())
 
-# get IP address
+UNKNOWN_IP_ADDRESS = '0.0.0.0'
+
+
 def get_ip_address(request):
-    user_ip_address = request.META.get('HTTP_X_FORWARDED_FOR')
-    if user_ip_address:
-        ip = user_ip_address.split(',')[0]
-    else:
-        ip = request.META.get('REMOTE_ADDR')
-    return ip
+    """
+    Return the client IP for audit rows and rate limits; always a valid address.
+
+    Reads settings.CLIENT_IP_META_KEY, then REMOTE_ADDR. A value that is not a
+    single IP address (such as a comma-separated list) is skipped. With no
+    usable address it returns UNKNOWN_IP_ADDRESS rather than None, because the
+    audit columns are NOT NULL and logging must not break login or logout.
+    """
+    for key in (settings.CLIENT_IP_META_KEY, 'REMOTE_ADDR'):
+        ip = (request.META.get(key) or '').strip()
+        try:
+            validate_ipv46_address(ip)
+        except ValidationError:
+            continue
+        return ip
+
+    logger.warning(
+        "No valid client IP address in %s or REMOTE_ADDR; using %s. Behind a "
+        "proxy or unix socket, set CLIENT_IP_META_KEY to a header the proxy "
+        "overwrites.",
+        settings.CLIENT_IP_META_KEY, UNKNOWN_IP_ADDRESS,
+    )
+    return UNKNOWN_IP_ADDRESS
 
 # get device details
 def getFullDeviceDetails(request):

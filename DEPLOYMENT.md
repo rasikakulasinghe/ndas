@@ -556,7 +556,21 @@ SECURE_SSL_REDIRECT=True
 SECURE_PROXY_SSL_HEADER=True
 SESSION_COOKIE_SECURE=True
 CSRF_COOKIE_SECURE=True
+
+CLIENT_IP_META_KEY=HTTP_X_REAL_IP
 ```
+
+`CLIENT_IP_META_KEY` names where the app reads the client IP for the audit
+logs and rate limits. Gunicorn listens on a unix socket here, so `REMOTE_ADDR`
+is empty and the address has to come from the `X-Real-IP` header that the
+Nginx config in 2.6 sets. Without this setting every client is recorded as
+`0.0.0.0` and shares one rate limit, so a few logins block everyone.
+
+Name only a header that your proxy **overwrites** on every request
+(`proxy_set_header X-Real-IP $remote_addr;`). Never use
+`HTTP_X_FORWARDED_FOR`: Nginx appends to the value the client sent, so the
+app ignores it when it holds a list. Leave the setting out if clients connect
+to the app directly, with no proxy.
 
 ### 2.4 Setup Database and Static Files
 

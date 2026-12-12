@@ -62,7 +62,6 @@ python-magic-bin==0.4.14; sys_platform == "win32"
 pytz==2022.7.1
 PyYAML==6.0.2
 reportlab==4.4.3
-requests==2.30.0
 setuptools==80.9.0
 six==1.16.0
 sqlparse==0.5.5

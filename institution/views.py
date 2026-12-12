@@ -23,23 +23,11 @@ from django_ratelimit.decorators import ratelimit
 
 from institution.models import Institution, InstitutionSwitchLog
 from ndas.custom_codes.choice import UserType, SubscriptionStatus
+from ndas.custom_codes.custom_methods import get_ip_address
 from ndas.custom_codes.error_handlers import handle_view_errors
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
-
-
-def _get_client_ip(request):
-    """
-    Return the real client IP address, respecting X-Forwarded-For in proxy/LB setups.
-    Takes the leftmost IP in X-Forwarded-For (the original client), falling back to
-    REMOTE_ADDR. Strips whitespace to guard against header injection.
-    """
-    forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
-    if forwarded_for:
-        # X-Forwarded-For: client, proxy1, proxy2 — take the leftmost (real client)
-        return forwarded_for.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR')
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -115,7 +103,7 @@ def institution_switch(request, institution_id):
             user=request.user,
             institution=institution,
             previous_institution_id=previous_id,
-            ip_address=_get_client_ip(request),  # F3: use real client IP, not proxy IP
+            ip_address=get_ip_address(request),
         )
     except Exception as e:
         logger.error("Failed to write InstitutionSwitchLog: %s", e)

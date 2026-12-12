@@ -11,7 +11,7 @@ from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 
-from institution.models import Institution
+from institution.models import Institution, InstitutionSwitchLog
 from ndas.custom_codes.choice import UserType
 
 User = get_user_model()
@@ -61,6 +61,23 @@ class ContextSwitchingTest(TestCase):
         response = self.client.post(self.switch_url)
         self.assertEqual(response.status_code, 302)
         self.assertEqual(self.client.session.get('active_institution_id'), self.institution.pk)
+
+    def test_switch_log_ignores_forged_forwarded_for(self):
+        """T4 (ADV-11): the audit row stores the connection address."""
+        self.client.force_login(self.superadmin)
+        self.client.post(self.switch_url, REMOTE_ADDR='203.0.113.9',
+                         HTTP_X_FORWARDED_FOR='6.6.6.6')
+        log = InstitutionSwitchLog.objects.get(user=self.superadmin)
+        self.assertEqual(log.ip_address, '203.0.113.9')
+
+    def test_switch_works_without_any_client_address(self):
+        """T4 (EDGE-07): an unknown address still switches and is logged."""
+        self.client.force_login(self.superadmin)
+        response = self.client.post(self.switch_url, REMOTE_ADDR='')
+        self.assertRedirects(response, reverse('manage-patients'), fetch_redirect_response=False)
+        self.assertEqual(self.client.session.get('active_institution_id'), self.institution.pk)
+        log = InstitutionSwitchLog.objects.get(user=self.superadmin)
+        self.assertEqual(log.ip_address, '0.0.0.0')
 
     def test_switch_redirects_to_patient_list(self):
         """After switch, redirects to manage-patients."""

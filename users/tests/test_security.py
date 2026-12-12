@@ -4,14 +4,16 @@ Security tests for users app.
 Covers: AC 3-7 (Fix #3 cross-institution user views, Fix #4 activity log scoping).
 """
 import json
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from institution.models import Institution
-from users.models import UserActivityLog
+from users.models import UserActivityLog, UserSession
 
 User = get_user_model()
 
@@ -493,7 +495,6 @@ class TerminateSessionTest(UserSecurityBase):
         self.other_session = self._track(self.other_client, self.staff_a)
 
     def _track(self, client, user):
-        from users.models import UserSession
         return UserSession.objects.create(
             user=user,
             session_key=client.session.session_key,
@@ -590,3 +591,93 @@ class TerminateSessionTest(UserSecurityBase):
 @override_settings(SESSION_ENGINE='django.contrib.sessions.backends.cache')
 class TerminateSessionCacheEngineTest(TerminateSessionTest):
     """Same behaviour on the production session engine."""
+
+
+@STATIC_OVERRIDE
+class ClientIpAuditTest(UserSecurityBase):
+    """T4 (ADV-10, ADV-11, EDGE-06, EDGE-07): audit rows and rate limits use
+    an IP the client cannot choose, and logging makes no outbound request."""
+
+    def setUp(self):
+        super().setUp()
+        # Counters live in the process-wide cache, so clear them both ways.
+        cache.clear()
+        self.addCleanup(cache.clear)
+        # Pin the rate-limit window so it cannot roll over in mid-test.
+        window = patch('django_ratelimit.core._get_window', return_value=0)
+        window.start()
+        self.addCleanup(window.stop)
+
+    def _login(self, password='StaffPass123!', **extra):
+        return self.client.post(
+            reverse('user-login'),
+            {'username': 'staff_a', 'password': password}, **extra,
+        )
+
+    def _logged_ips(self, status):
+        return list(UserActivityLog.objects.filter(login_status=status)
+                    .values_list('ip_address', flat=True))
+
+    def test_forged_forwarded_for_is_not_recorded(self):
+        meta = {'REMOTE_ADDR': '203.0.113.9', 'HTTP_X_FORWARDED_FOR': '6.6.6.6'}
+        self.assertEqual(self._login(password='wrong', **meta).status_code, 200)
+        self.assertRedirects(self._login(**meta), reverse('home'),
+                             fetch_redirect_response=False)
+
+        self.assertEqual(self._logged_ips(UserActivityLog.LOGIN_FAILED), ['203.0.113.9'])
+        self.assertEqual(self._logged_ips(UserActivityLog.LOGIN_SUCCESS), ['203.0.113.9'])
+        self.assertEqual(UserSession.objects.get(user=self.staff_a).ip_address, '203.0.113.9')
+
+    @override_settings(RATELIMIT_ENABLE=True)
+    def test_login_and_logout_work_without_any_client_address(self):
+        """Unix socket with no trusted header: REMOTE_ADDR is empty."""
+        self.assertRedirects(self._login(REMOTE_ADDR=''), reverse('home'),
+                             fetch_redirect_response=False)
+        response = self.client.get(reverse('user-logout'), REMOTE_ADDR='')
+        self.assertRedirects(response, reverse('user-login'), fetch_redirect_response=False)
+
+        self.assertEqual(self._logged_ips(UserActivityLog.LOGIN_SUCCESS), ['0.0.0.0'])
+        logout_ips = self._logged_ips(UserActivityLog.LOGOUT)
+        self.assertTrue(logout_ips)
+        self.assertEqual(set(logout_ips), {'0.0.0.0'})
+
+    def test_login_and_logout_make_no_outbound_request(self):
+        # A public address: the old lookup skipped private ones.
+        meta = {'REMOTE_ADDR': '8.8.8.8'}
+        with patch('socket.getaddrinfo', side_effect=OSError('blocked')) as resolve, \
+                patch('socket.socket.connect', side_effect=OSError('blocked')) as connect:
+            self._login(password='wrong', **meta)
+            self._login(**meta)
+            self.client.get(reverse('user-logout'), **meta)
+        resolve.assert_not_called()
+        connect.assert_not_called()
+        for status in (UserActivityLog.LOGIN_FAILED, UserActivityLog.LOGIN_SUCCESS,
+                       UserActivityLog.LOGOUT):
+            self.assertTrue(self._logged_ips(status), status)
+
+    @override_settings(RATELIMIT_ENABLE=True, CLIENT_IP_META_KEY='HTTP_X_REAL_IP')
+    def test_login_limit_is_per_client_behind_a_proxy(self):
+        """All requests share the proxy's REMOTE_ADDR; only X-Real-IP differs."""
+        def attempt(username, ip):
+            return self.client.post(
+                reverse('user-login'), {'username': username, 'password': 'StaffPass123!'},
+                REMOTE_ADDR='10.0.0.1', HTTP_X_REAL_IP=ip,
+            )
+
+        # Distinct usernames keep the per-username limit out of the way.
+        statuses = [attempt(f'nobody{n}', '198.51.100.7').status_code for n in range(4)]
+        self.assertEqual(statuses, [200, 200, 200, 403])
+        self.assertRedirects(attempt('staff_a', '198.51.100.8'), reverse('home'),
+                             fetch_redirect_response=False)
+
+    @override_settings(RATELIMIT_ENABLE=True)
+    def test_forged_header_does_not_evade_login_limit(self):
+        statuses = [
+            self.client.post(
+                reverse('user-login'), {'username': f'nobody{n}', 'password': 'x'},
+                REMOTE_ADDR='203.0.113.9', HTTP_X_FORWARDED_FOR=f'6.6.6.{n}',
+                HTTP_X_REAL_IP=f'6.6.6.{n}',
+            ).status_code
+            for n in range(4)
+        ]
+        self.assertEqual(statuses, [200, 200, 200, 403])

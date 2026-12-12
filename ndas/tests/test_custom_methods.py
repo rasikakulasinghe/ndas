@@ -13,16 +13,64 @@ DX_NORMAL. The fix combines the Q objects with `|` (excluding anyone
 abnormal in *any* of GMA/HINE/DA, per De Morgan's law) — `&` would only
 exclude patients abnormal in all three simultaneously.
 """
-from django.test import TestCase
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
-from ndas.custom_codes.custom_methods import escape_excel_formula, escape_excel_row, getPatientList
+from ndas.custom_codes.custom_methods import (
+    escape_excel_formula, escape_excel_row, get_ip_address, getPatientList,
+)
 from ndas.custom_codes.ndas_enums import PtStatus
 from patients.models import Patient, GMAssessment
 from video.models import Video
 
 User = get_user_model()
+
+
+class GetIpAddressTest(SimpleTestCase):
+    """T4 (ADV-11, EDGE-07): the client must not be able to choose its IP."""
+
+    def _ip(self, **meta):
+        return get_ip_address(RequestFactory().get('/', **meta))
+
+    def test_forged_headers_ignored_by_default(self):
+        self.assertEqual(
+            self._ip(REMOTE_ADDR='203.0.113.9', HTTP_X_FORWARDED_FOR='6.6.6.6',
+                     HTTP_X_REAL_IP='6.6.6.6'),
+            '203.0.113.9',
+        )
+
+    @override_settings(CLIENT_IP_META_KEY='HTTP_X_REAL_IP')
+    def test_trusted_header_is_used(self):
+        self.assertEqual(
+            self._ip(REMOTE_ADDR='203.0.113.9', HTTP_X_REAL_IP=' 198.51.100.7 '),
+            '198.51.100.7',
+        )
+
+    @override_settings(CLIENT_IP_META_KEY='HTTP_X_REAL_IP')
+    def test_missing_or_invalid_trusted_header_falls_back(self):
+        self.assertEqual(self._ip(REMOTE_ADDR='203.0.113.9'), '203.0.113.9')
+        for value in ('../x', ''):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    self._ip(REMOTE_ADDR='203.0.113.9', HTTP_X_REAL_IP=value),
+                    '203.0.113.9',
+                )
+
+    @override_settings(CLIENT_IP_META_KEY='HTTP_X_FORWARDED_FOR')
+    def test_list_in_trusted_header_falls_back(self):
+        self.assertEqual(
+            self._ip(REMOTE_ADDR='203.0.113.9', HTTP_X_FORWARDED_FOR='6.6.6.6, 1.2.3.4'),
+            '203.0.113.9',
+        )
+
+    def test_no_usable_address_warns_and_returns_sentinel(self):
+        with self.assertLogs('ndas.custom_codes.custom_methods', 'WARNING') as logs:
+            self.assertEqual(self._ip(REMOTE_ADDR=''), '0.0.0.0')
+        self.assertIn('CLIENT_IP_META_KEY', logs.output[0])
+
+    def test_ipv6(self):
+        self.assertEqual(self._ip(REMOTE_ADDR='2001:db8::1'), '2001:db8::1')
 
 
 class EscapeExcelFormulaTest(TestCase):

@@ -486,6 +486,12 @@ RATELIMIT_USE_CACHE = 'default'
 RATELIMIT_ENABLE = config('RATELIMIT_ENABLE', default=True, cast=bool)
 RATELIMIT_VIEW = 'ndas.views.handler_rate_limited'
 
+# Client IP used for audit rows and rate-limit keys (see get_ip_address).
+# Name only a header your proxy overwrites (e.g. HTTP_X_REAL_IP): any other
+# header can be set by the client, who could then choose their own IP.
+CLIENT_IP_META_KEY = config('CLIENT_IP_META_KEY', default='REMOTE_ADDR')
+RATELIMIT_IP_META_KEY = 'ndas.custom_codes.custom_methods.get_ip_address'
+
 # Performance Optimizations
 USE_ETAGS = True
 USE_L10N = True

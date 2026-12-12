@@ -2,7 +2,6 @@
 Utility functions for user management, email verification, and activity tracking.
 """
 
-import requests
 from django.core.mail import send_mail
 from django.template.loader import render_to_string
 from django.utils.html import strip_tags
@@ -43,10 +42,6 @@ def get_enhanced_device_details(request):
         'is_bot': ua.is_bot,
     }
     
-    # Add geolocation if available
-    location_info = get_geolocation_from_ip(ip_address)
-    device_info.update(location_info)
-    
     return device_info
 
 
@@ -64,59 +59,6 @@ def _get_device_type(ua):
         return 'Bot'
     else:
         return 'Unknown'
-
-
-def get_geolocation_from_ip(ip_address):
-    """
-    Get geolocation information from IP address.
-    This is a basic implementation - for production, consider using a proper service.
-    """
-    location_info = {
-        'country': '',
-        'city': '',
-        'latitude': None,
-        'longitude': None,
-    }
-    
-    # Skip private/local IP addresses
-    if _is_private_ip(ip_address):
-        return location_info
-    
-    try:
-        # Using a free geolocation service (consider using a paid service for production)
-        response = requests.get(
-            f'http://ip-api.com/json/{ip_address}',
-            timeout=5
-        )
-        
-        if response.status_code == 200:
-            data = response.json()
-            if data.get('status') == 'success':
-                location_info.update({
-                    'country': data.get('country', ''),
-                    'city': data.get('city', ''),
-                    'latitude': data.get('lat'),
-                    'longitude': data.get('lon'),
-                })
-    except Exception as e:
-        logger.warning(f"Failed to get geolocation for IP {ip_address}: {e}")
-    
-    return location_info
-
-
-def _is_private_ip(ip_address):
-    """
-    Check if IP address is private/local.
-    """
-    private_ranges = [
-        '127.',  # localhost
-        '10.',   # private class A
-        '172.',  # private class B (simplified check)
-        '192.168.',  # private class C
-        '::1',   # IPv6 localhost
-    ]
-    
-    return any(ip_address.startswith(prefix) for prefix in private_ranges)
 
 
 def log_user_activity(request, user=None, login_status=UserActivityLog.LOGIN_SUCCESS, 
@@ -144,10 +86,6 @@ def log_user_activity(request, user=None, login_status=UserActivityLog.LOGIN_SUC
         is_touch_capable=device_info['is_touch_capable'],
         is_pc=device_info['is_pc'],
         is_bot=device_info['is_bot'],
-        country=device_info['country'],
-        city=device_info['city'],
-        latitude=device_info['latitude'],
-        longitude=device_info['longitude'],
         session_key=request.session.session_key or '',
         failed_login_reason=failed_reason,
         data_retention_date=timezone.now() + timezone.timedelta(days=90),  # GDPR compliance

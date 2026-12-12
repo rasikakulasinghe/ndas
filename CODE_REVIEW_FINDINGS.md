@@ -113,13 +113,13 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Append the middleware to the end of `MIDDLEWARE` without reordering the existing security stack.
 - **Impact:** Rate-limited users see "permission denied" (the JS maps 403 to "no permission"), never the 429 page.
 
-### ADV-10 · security · IP rate limits key on the proxy IP
+### ~~ADV-10~~ · security · IP rate limits key on the proxy IP
 - **Location:** `users/views.py:70-74`; `ndas/settings.py` (no `RATELIMIT_IP_META_KEY`)
 - **Problem:** The login limit of 3/m by IP (and every `key='ip'` or `'user_or_ip'` limit) uses `REMOTE_ADDR`. Behind Nginx, that's the proxy IP for every client.
 - **Fix:** Set `RATELIMIT_IP_META_KEY` to a trusted header that Nginx overwrites (e.g. `HTTP_X_REAL_IP`).
 - **Impact:** Three logins per minute site-wide lock out every user: a trivial DoS.
 
-### ADV-11 · security · Client-controlled `X-Forwarded-For` trusted for audit IPs
+### ~~ADV-11~~ · security · Client-controlled `X-Forwarded-For` trusted for audit IPs
 - **Location:** `ndas/custom_codes/custom_methods.py:165-171`; `institution/views.py:32-42`
 - **Problem:** The left-most `X-Forwarded-For` value, which the client controls, feeds `UserActivityLog`, login alerts and `InstitutionSwitchLog`.
 - **Fix:** Use the right-most hop appended by the trusted proxy, or a proxy-set `X-Real-IP`. Fall back to `REMOTE_ADDR`.
@@ -429,19 +429,19 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Remove the explicit call.
 - **Impact:** Two LOGOUT rows and two geolocation calls per logout.
 
-### EDGE-06 · performance · Synchronous geolocation lookup on every auth event
+### ~~EDGE-06~~ · performance · Synchronous geolocation lookup on every auth event
 - **Location:** `users/utils.py:87-90`
 - **Problem:** Every login, failed login and logout calls ip-api.com synchronously, over HTTP, with the `X-Forwarded-For` IP.
 - **Fix:** Use `REMOTE_ADDR` or a trusted proxy header, validate with `ipaddress.ip_address()`, and look it up asynchronously or not at all.
 - **Impact:** Up to 5 seconds of login latency; a spoofed header can inject a URL path; PHI-adjacent IPs go to a third party in plaintext.
 
-### EDGE-07 · security · Forged `X-Forwarded-For` (see T4)
+### ~~EDGE-07~~ · security · Forged `X-Forwarded-For` (see T4)
 - **Location:** `ndas/custom_codes/custom_methods.py:166-168`
 - **Problem:** The client sends a forged header.
 - **Fix:** Trust it only when a trusted proxy is configured, and validate with `ipaddress`.
 - **Impact:** Attacker-chosen IPs in the audit logs; invalid strings break `GenericIPAddressField` writes.
 
-### EDGE-08 · bug · Private-IP check crashes on None and misclassifies 172.x
+### ~~EDGE-08~~ · bug · Private-IP check crashes on None and misclassifies 172.x
 - **Location:** `users/utils.py:111-119`
 - **Problem:** `ip_address` is None, or the address is in public 172.x space.
 - **Fix:** `if not ip_address: return True; return ipaddress.ip_address(ip_address).is_private`
