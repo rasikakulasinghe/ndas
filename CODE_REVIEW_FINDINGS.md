@@ -221,7 +221,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** `value=patient.gender`
 - **Impact:** The superadmin per-institution export raises `AttributeError` for any institution with a patient.
 
-### ADV-28 · security · Per-institution export skips formula escaping
+### ~~ADV-28~~ · security · Per-institution export skips formula escaping
 - **Location:** `reports/utils/excel_generator.py:931, 956, 962, 1020, 1050`
 - **Problem:** Values are written with `ws.cell(value=...)`, bypassing `escape_excel_formula`.
 - **Fix:** `value=escape_excel_formula(patient.baby_name)`, and the same for BHT, NNC and institution names.
@@ -775,7 +775,7 @@ Each GAP finding asks for one test. `gap_shape`, `consumer` and `evidence` come 
 - **Test to add:** POST `reports:generate` as institution A staff, follow to download, and assert an xlsx with only institution A's patient rows. A second client gets 403.
 - **Impact:** If the key format or the institution scoping regressed, tests that seed the cache by hand would still pass.
 
-### GAP-09 · missing-adoption-gap · Per-institution export doesn't escape formulas (see T8)
+### ~~GAP-09~~ · missing-adoption-gap · Per-institution export doesn't escape formulas (see T8)
 - **Location:** `reports/utils/excel_generator.py:930-933, 956`
 - **Test to add:** In `institution/tests/test_superadmin_reports.py`, create a patient with `baby_name='=HYPERLINK(...)'` and `nnc_no='-2+3'`, and assert the cells start with `'=`. Then fix the code with `escape_excel_formula`.
 - **Impact:** Formula injection. The existing tests cover only `generate()` and the problem-list export.

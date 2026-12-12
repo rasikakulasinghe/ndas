@@ -123,3 +123,6 @@
 - source_plan: `_bmad-output/plan-adv-27-export-crash.md`
   summary: Escape baby_name, bht, nnc_no and institution names in the per-institution Excel export (ADV-28, GAP-09)
   evidence: per_institution_aggregate() writes them with ws.cell(value=...) and no escape_excel_formula(); until ADV-27 was fixed the export crashed before saving any patient row, so this is now reachable.
+- source_plan: `_bmad-output/plan-adv-28-export-formula-escaping.md`
+  summary: Sanitize and de-duplicate sheet names in the network Excel export (ADV-29)
+  evidence: `cross_institution_aggregate()` passes `inst.name[:31]` to `create_sheet()`; openpyxl raises ValueError on any of `[]:*?/\`, so one institution with such a name blocks the export for all.

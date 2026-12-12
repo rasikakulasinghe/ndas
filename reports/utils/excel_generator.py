@@ -15,7 +15,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill
 from openpyxl.utils import get_column_letter
 
-from ndas.custom_codes.custom_methods import escape_excel_row
+from ndas.custom_codes.custom_methods import escape_excel_formula, escape_excel_row
 from patients.models import (
     Patient, GMAssessment, HINEAssessment,
     DevelopmentalAssessment, CDICRecord, GeneralPaediatricAssessment
@@ -924,15 +924,17 @@ class ExcelReportGenerator:
         for col_num, header in enumerate(patient_headers, 1):
             cell = ws_patients.cell(row=1, column=col_num, value=header)
             cell.font = Font(bold=True)
-        for row_num, patient in enumerate(patients_qs, 2):
-            ws_patients.cell(row=row_num, column=1, value=patient.id)
-            ws_patients.cell(row=row_num, column=2, value=patient.baby_name)
-            ws_patients.cell(row=row_num, column=3, value=patient.bht)
-            ws_patients.cell(row=row_num, column=4, value=patient.nnc_no)
-            ws_patients.cell(row=row_num, column=5, value=patient.gender)
-            ws_patients.cell(row=row_num, column=6, value=str(patient.dob_tob) if patient.dob_tob else None)
-            ws_patients.cell(row=row_num, column=7, value=patient.pog_wks)
-            ws_patients.cell(row=row_num, column=8, value=self.make_naive(patient.created_at))
+        for patient in patients_qs:
+            ws_patients.append(self.sanitize_row([
+                patient.id,
+                patient.baby_name,
+                patient.bht,
+                patient.nnc_no,
+                patient.gender,
+                str(patient.dob_tob) if patient.dob_tob else None,
+                patient.pog_wks,
+                self.make_naive(patient.created_at),
+            ]))
 
         # ── Assessment sheets (scoped to this institution's patients) ───────
         patient_ids = patients_qs.values_list('id', flat=True)
@@ -949,10 +951,12 @@ class ExcelReportGenerator:
             ws.cell(row=1, column=1, value='Patient ID').font = Font(bold=True)
             ws.cell(row=1, column=2, value='Patient Name').font = Font(bold=True)
             ws.cell(row=1, column=3, value='Created At').font = Font(bold=True)
-            for row_num, rec in enumerate(qs, 2):
-                ws.cell(row=row_num, column=1, value=rec.patient_id)
-                ws.cell(row=row_num, column=2, value=rec.patient.baby_name)
-                ws.cell(row=row_num, column=3, value=self.make_naive(rec.created_at))
+            for rec in qs:
+                ws.append(self.sanitize_row([
+                    rec.patient_id,
+                    rec.patient.baby_name,
+                    self.make_naive(rec.created_at),
+                ]))
 
         # ── Summary sheet (first) ─────────────────────────────────────────
         ws_summary = self.workbook.create_sheet("Summary", 0)
@@ -1006,7 +1010,7 @@ class ExcelReportGenerator:
             user_count=Count('users', distinct=True),
         ).order_by('name')
 
-        for row_num, inst in enumerate(institutions, 2):
+        for inst in institutions:
             patient_ids = Patient.objects.filter(institution=inst).values_list('id', flat=True)
             gma  = GMAssessment.objects.filter(patient_id__in=patient_ids).count()
             hine = HINEAssessment.objects.filter(patient_id__in=patient_ids).count()
@@ -1014,17 +1018,15 @@ class ExcelReportGenerator:
             gpa  = GeneralPaediatricAssessment.objects.filter(patient_id__in=patient_ids).count()
             da   = DevelopmentalAssessment.objects.filter(patient_id__in=patient_ids).count()
 
-            ws.cell(row=row_num, column=1, value=inst.name)
-            ws.cell(row=row_num, column=2, value=inst.slug)
-            ws.cell(row=row_num, column=3, value=inst.subscription_status)
-            ws.cell(row=row_num, column=4, value=inst.is_active)
-            ws.cell(row=row_num, column=5, value=inst.patient_count)
-            ws.cell(row=row_num, column=6, value=inst.user_count)
-            ws.cell(row=row_num, column=7, value=gma)
-            ws.cell(row=row_num, column=8, value=hine)
-            ws.cell(row=row_num, column=9, value=cdic)
-            ws.cell(row=row_num, column=10, value=gpa)
-            ws.cell(row=row_num, column=11, value=da)
+            ws.append(self.sanitize_row([
+                inst.name,
+                inst.slug,
+                inst.subscription_status,
+                inst.is_active,
+                inst.patient_count,
+                inst.user_count,
+                gma, hine, cdic, gpa, da,
+            ]))
 
         # Grand totals row (bold)
         last_data_row = ws.max_row
@@ -1047,7 +1049,9 @@ class ExcelReportGenerator:
             sheet_name = inst.name[:31]
             ws_inst = self.workbook.create_sheet(sheet_name)
 
-            ws_inst.cell(row=1, column=1, value=f'{inst.name} — Summary').font = Font(bold=True, size=12)
+            ws_inst.cell(
+                row=1, column=1, value=escape_excel_formula(f'{inst.name} — Summary')
+            ).font = Font(bold=True, size=12)
             ws_inst.cell(row=2, column=1, value=f'Subscription: {inst.get_subscription_status_display()}')
             ws_inst.cell(row=3, column=1, value=f'Slug: {inst.slug}')
 

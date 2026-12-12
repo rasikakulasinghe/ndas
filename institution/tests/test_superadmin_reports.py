@@ -21,7 +21,7 @@ from openpyxl import load_workbook
 
 from institution.models import Institution
 from ndas.custom_codes.choice import UserType, SubscriptionStatus
-from patients.models import Patient
+from patients.models import CDICRecord, Patient
 
 User = get_user_model()
 
@@ -43,6 +43,8 @@ def make_admin(username='admin', institution=None):
         user_type=UserType.ADMIN, institution=institution,
     )
 
+
+FORMULA = '=HYPERLINK("http://evil.example/","x")'
 
 STATIC_OVERRIDE = override_settings(
     STORAGES={"staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}},
@@ -191,6 +193,35 @@ class PerInstitutionExcelTest(TestCase):
         self.assertEqual(row['Name'], 'Export Baby')
         self.assertEqual(row['Gender'], 'Female')
 
+    def test_per_institution_export_escapes_formulas(self):
+        """ADV-28: user-entered text must not reach a cell as a live formula."""
+        from reports.utils.excel_generator import ExcelReportGenerator
+        patient = Patient.objects.create(
+            bht='+1+1', baby_name=FORMULA, nnc_no='-2+3', mother_name='Export Mother',
+            gender='Female', dob_tob=timezone.now() - timezone.timedelta(days=30),
+            mo_delivery='Normal vaginal delivery (NVD)', pog_wks=38, pog_days=0,
+            birth_weight=3000, ofc=34, tp_mobile='0771234567',
+            institution=self.institution, added_by=self.superadmin,
+            last_edit_by=self.superadmin,
+        )
+        CDICRecord.objects.create(
+            patient=patient, assessment_date=timezone.now(),
+            added_by=self.superadmin, last_edit_by=self.superadmin,
+        )
+
+        output_path, _ = ExcelReportGenerator().per_institution_aggregate(self.institution)
+
+        wb = load_workbook(output_path)
+        self.addCleanup(wb.close)
+        rows = list(wb['Patients'].iter_rows(values_only=True))
+        row = dict(zip(rows[0], rows[1]))
+        self.assertEqual(row['ID'], patient.id)
+        self.assertEqual(row['Name'], "'" + FORMULA)
+        self.assertEqual(row['BHT'], "'+1+1")
+        self.assertEqual(row['NNC'], "'-2+3")
+        self.assertEqual(wb['CDIC']['B2'].value, "'" + FORMULA)
+        self.assertEqual(wb['CDIC']['B2'].data_type, 's')
+
 
 @STATIC_OVERRIDE
 class CrossInstitutionExcelTest(TestCase):
@@ -276,6 +307,25 @@ class CrossInstitutionExcelTest(TestCase):
         finally:
             if os.path.exists(output_path):
                 os.unlink(output_path)
+
+    def test_cross_institution_export_escapes_formulas(self):
+        """ADV-28: institution text is escaped; the sheet's own totals stay live."""
+        from reports.utils.excel_generator import ExcelReportGenerator
+        # '=' sorts before the letters, so this is the first data row and sheet.
+        Institution.objects.create(name='=1+1', slug='-evil')
+        output_path, _ = ExcelReportGenerator().cross_institution_aggregate()
+        self.addCleanup(os.unlink, output_path)
+
+        wb = load_workbook(output_path)
+        self.addCleanup(wb.close)
+        ws = wb['Network Summary']
+        self.assertEqual(ws['A2'].value, "'=1+1")
+        self.assertEqual(ws['B2'].value, "'-evil")
+        self.assertEqual(wb.worksheets[1]['A1'].value, "'=1+1 — Summary")
+        totals = next(r for r in ws.iter_rows() if r[0].value == 'NETWORK TOTAL')
+        last_row = Institution.objects.count() + 1
+        self.assertEqual(totals[4].value, f'=SUM(E2:E{last_row})')
+        self.assertEqual(totals[4].data_type, 'f')
 
 
 @STATIC_OVERRIDE
