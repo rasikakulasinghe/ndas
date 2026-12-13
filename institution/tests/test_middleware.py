@@ -445,11 +445,24 @@ class InstitutionAccessDenialTest(TestCase):
 
     def test_login_logout_and_password_reset_stay_reachable(self):
         user = _make_clinician('still_reachable', self.deactivated)
-        for name in ('user-login', 'reset-password', 'user-logout'):
+        # Each page answers as its own view does, not as the middleware's
+        # logout-and-redirect: login sends an authenticated user home, the reset
+        # form renders, and logout ends the session itself.
+        expected = {
+            'user-login': (302, reverse('home')),
+            'reset-password': (200, None),
+            'user-logout': (302, reverse('user-login')),
+        }
+        for name, (status, location) in expected.items():
             with self.subTest(page=name):
                 self.client.force_login(user)
                 with self.assertNoLogs(self.LOGGER, 'WARNING'):
-                    self.client.get(reverse(name))
+                    response = self.client.get(reverse(name))
+                self.assertEqual(response.status_code, status)
+                if location is not None:
+                    self.assertEqual(response['Location'], location)
+                if name != 'user-logout':
+                    self.assertIn('_auth_user_id', self.client.session)
 
     def _login(self, username):
         """Log in through the form; return the page the user ends up on."""

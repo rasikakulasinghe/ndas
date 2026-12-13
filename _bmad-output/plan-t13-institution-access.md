@@ -3,14 +3,14 @@ title: 'T13: deny access for deactivated and missing institutions'
 type: bugfix
 ticket: ''
 created: '2026-12-12'
-status: in-progress
+status: built
 baseline_revision: 'ce15413445ca4df4ab1dda2f2a229a686bb1b09e'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 context: []
 ---
@@ -81,6 +81,14 @@ context: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+| # | Finding | Verdict | Route | Evidence |
+|---|---------|---------|-------|----------|
+| 1 | `test_login_logout_and_password_reset_stay_reachable` asserts nothing about the response | low | patch | Confirmed: only `assertNoLogs` wrapped each GET. Patched to assert login 302→`/`, reset 200, logout 302→login, and the session surviving login/reset; 57 tests pass. Static-URL reachability stays untested (exempt prefix, not a new code path). |
+| 2 | View-level no-institution guards (backup delete/download, referral inbox/initiation/patient tab, `admin_user_add`, `CustomUser.objects.none()` branch) lost their regression tests | low | reject | Real, but the plan directed these tests to expect the middleware block, and with the flag on the middleware denies these users before any of the guards run, so the guards cannot be reached in either phase. Re-covering them means new tests that bypass the middleware, which is more than a direct correction. Worth re-covering when the deferred EDGE-14 work rewrites those guards. |
+| 3 | `test_inbox.py` `assertNotContains` runs on the login page and can never fail | false | reject | `assertRedirects(response, reverse('user-login'))` on the same `follow=True` response proves the first hop was a redirect, so the inbox never rendered, and `_auth_user_id` is gone. The no-data-exposed property is still asserted. |
+| 4 | `protected_media_view` docstring says shared images are served to any logged-in user, while M6 dropped `no_institution` | false | reject | The same docstring (institution/views.py ~973) states "Users with a deactivated or no institution get 403 for every path", an explicit exception to the earlier bullet. |
+| 5 | `tests/test_integration.py` fixture changes never ran | false | reject | Pre-existing: the module cannot be imported at the baseline either; repairing it is already deferred (GAP-05 entry in deferred-work.md). |
 
 ## Verification
 
