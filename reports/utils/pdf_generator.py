@@ -9,6 +9,7 @@ import os
 import uuid
 from datetime import datetime
 from io import BytesIO
+from xml.sax.saxutils import escape
 
 from reportlab.lib.pagesizes import A4, letter
 from reportlab.lib.units import inch, cm
@@ -245,7 +246,7 @@ class PatientPDFGenerator(BasePDFGenerator):
 
         # Title
         story.append(Paragraph(
-            f"Patient Report: {patient.baby_name or 'N/A'}",
+            f"Patient Report: {escape(patient.baby_name or 'N/A')}",
             self.styles['CustomTitle']
         ))
         story.append(Spacer(1, 0.2 * inch))
@@ -351,8 +352,8 @@ class GMAssessmentPDFGenerator(BasePDFGenerator):
 
         # Patient Info
         patient = assessment.patient
-        story.append(Paragraph(f"Patient: {patient.baby_name or 'N/A'}", self.styles['Normal']))
-        story.append(Paragraph(f"BHT: {patient.bht or 'N/A'}", self.styles['Normal']))
+        story.append(Paragraph(f"Patient: {escape(patient.baby_name or 'N/A')}", self.styles['Normal']))
+        story.append(Paragraph(f"BHT: {escape(patient.bht or 'N/A')}", self.styles['Normal']))
         story.append(Spacer(1, 0.2 * inch))
 
         # Assessment Details
@@ -392,9 +393,9 @@ class GMAssessmentPDFGenerator(BasePDFGenerator):
             story.append(Paragraph("Diagnosis Details", self.styles['CustomHeading']))
             if diagnosis_list:
                 for dx in diagnosis_list:
-                    story.append(Paragraph(f"• {dx.title}", self.styles['Normal']))
+                    story.append(Paragraph(f"• {escape(dx.title)}", self.styles['Normal']))
             if assessment.diagnosis_other:
-                story.append(Paragraph(f"Other: {assessment.diagnosis_other}", self.styles['Normal']))
+                story.append(Paragraph(f"Other: {escape(assessment.diagnosis_other)}", self.styles['Normal']))
             story.append(Spacer(1, 0.2 * inch))
 
         # Follow-up information
@@ -451,8 +452,8 @@ class HINEAssessmentPDFGenerator(BasePDFGenerator):
 
         # Patient Info
         patient = assessment.patient
-        story.append(Paragraph(f"Patient: {patient.baby_name or 'N/A'}", self.styles['Normal']))
-        story.append(Paragraph(f"BHT: {patient.bht or 'N/A'}", self.styles['Normal']))
+        story.append(Paragraph(f"Patient: {escape(patient.baby_name or 'N/A')}", self.styles['Normal']))
+        story.append(Paragraph(f"BHT: {escape(patient.bht or 'N/A')}", self.styles['Normal']))
         story.append(Spacer(1, 0.2 * inch))
 
         # Assessment Details
@@ -511,8 +512,8 @@ class DAAssessmentPDFGenerator(BasePDFGenerator):
 
         # Patient Info
         patient = assessment.patient
-        story.append(Paragraph(f"Patient: {patient.baby_name or 'N/A'}", self.styles['Normal']))
-        story.append(Paragraph(f"BHT: {patient.bht or 'N/A'}", self.styles['Normal']))
+        story.append(Paragraph(f"Patient: {escape(patient.baby_name or 'N/A')}", self.styles['Normal']))
+        story.append(Paragraph(f"BHT: {escape(patient.bht or 'N/A')}", self.styles['Normal']))
         story.append(Spacer(1, 0.2 * inch))
 
         # Assessment Details
@@ -590,8 +591,8 @@ class CDICAssessmentPDFGenerator(BasePDFGenerator):
 
         # Patient Info
         patient = assessment.patient
-        story.append(Paragraph(f"Patient: {patient.baby_name or 'N/A'}", self.styles['Normal']))
-        story.append(Paragraph(f"BHT: {patient.bht or 'N/A'}", self.styles['Normal']))
+        story.append(Paragraph(f"Patient: {escape(patient.baby_name or 'N/A')}", self.styles['Normal']))
+        story.append(Paragraph(f"BHT: {escape(patient.bht or 'N/A')}", self.styles['Normal']))
         story.append(Spacer(1, 0.2 * inch))
 
         # Assessment Details
@@ -687,8 +688,8 @@ class GPAAssessmentPDFGenerator(BasePDFGenerator):
 
         # Patient Info
         patient = assessment.patient
-        story.append(Paragraph(f"Patient: {patient.baby_name or 'N/A'}", self.styles['Normal']))
-        story.append(Paragraph(f"BHT: {patient.bht or 'N/A'}", self.styles['Normal']))
+        story.append(Paragraph(f"Patient: {escape(patient.baby_name or 'N/A')}", self.styles['Normal']))
+        story.append(Paragraph(f"BHT: {escape(patient.bht or 'N/A')}", self.styles['Normal']))
         story.append(Spacer(1, 0.2 * inch))
 
         # Assessment Header

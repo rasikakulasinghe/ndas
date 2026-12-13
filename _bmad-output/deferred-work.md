@@ -129,3 +129,6 @@
 - source_plan: `_bmad-output/plan-t13-institution-access.md`
   summary: EDGE-14 -- Convert direct `getattr(request, 'institution', None)` reads in views to `get_scoped_institution`
   evidence: Split from T13 on 2026-12-12 by user decision; about 45 sites, and the helper raises PermissionDenied for users with an institution when MULTI_INSTITUTION_ENABLED=False, so Phase 1 needs handling first.
+- source_plan: `_bmad-output/plan-t10-pdf-free-text-escaping.md`
+  summary: Wrap long free text in the PDF report tables, which currently runs off the page
+  evidence: `reports/utils/pdf_generator.py` passes comments, management plan and the GPA clinical fields to `Table` as plain strings; ReportLab does not wrap those, only breaks them at newlines. Wrapping them in `Paragraph` needs the same `escape()`.
