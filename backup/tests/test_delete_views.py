@@ -134,14 +134,14 @@ class BackupDeleteAccessTest(BackupDeleteViewTestBase):
         self.assertTrue(any(self.user_a.username in line for line in logs.output))
         self.assertTrue(BackupJob.objects.filter(pk=job.pk).exists())
 
-    def test_admin_with_no_institution_context_denied_json_403_and_logged(self):
+    def test_admin_with_no_institution_logged_out_and_logged(self):
         job = self._make_job_with_archive()
         client = self._admin_client(self.admin_no_inst)
-        with self.assertLogs(SECURITY_LOGGER, level='WARNING') as logs:
+        with self.assertLogs('institution.middleware', level='WARNING') as logs:
             response = self._delete(client, job)
-        self.assertEqual(response.status_code, 403)
-        self.assertFalse(response.json()['success'])
+        self.assertRedirects(response, reverse('user-login'), fetch_redirect_response=False)
         self.assertTrue(any(self.admin_no_inst.username in line for line in logs.output))
+        self.assertTrue(BackupJob.objects.filter(pk=job.pk).exists())
 
     def test_get_method_not_allowed(self):
         job = self._make_job_with_archive()

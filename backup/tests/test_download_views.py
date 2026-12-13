@@ -148,12 +148,13 @@ class BackupDownloadAccessTest(BackupDownloadViewTestBase):
         self.assertEqual(response.content, b'')
         self.assertTrue(any(self.user_a.username in line for line in logs.output))
 
-    def test_admin_with_no_institution_context_redirected_home_and_logged(self):
+    def test_admin_with_no_institution_logged_out_and_logged(self):
         job = self._make_job_with_archive()
         client = self._admin_client(self.admin_no_inst)
-        with self.assertLogs(SECURITY_LOGGER, level='WARNING') as logs:
+        with self.assertLogs('institution.middleware', level='WARNING') as logs:
             response = client.get(self._download_url(job))
-        self.assertRedirects(response, reverse('home'), fetch_redirect_response=False)
+        self.assertRedirects(response, reverse('user-login'), fetch_redirect_response=False)
+        self.assertEqual(response.content, b'')
         self.assertTrue(any(self.admin_no_inst.username in line for line in logs.output))
 
     def test_post_is_405(self):

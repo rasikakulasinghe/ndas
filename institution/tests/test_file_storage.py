@@ -412,6 +412,10 @@ class MediaDenyByDefaultTest(TestCase):
         )
         self.clinician_a = self._make_user('1', institution=self.institution_a)
         self.no_institution = self._make_user('2')
+        self.deactivated = self._make_user('4', institution=Institution.objects.create(
+            name='Hospital C', slug='hospital-c', is_active=False,
+            subscription_status=SubscriptionStatus.ACTIVE,
+        ))
         self.superadmin = self._make_user(
             '3', user_type=UserType.SUPERADMIN, is_superuser=True,
         )
@@ -529,7 +533,7 @@ class MediaDenyByDefaultTest(TestCase):
 
     def test_shared_images_are_served(self):
         """M6."""
-        for user in (self.clinician_a, self.no_institution, self.superadmin):
+        for user in (self.clinician_a, self.superadmin):
             self._assert_access(
                 user,
                 [
@@ -554,7 +558,30 @@ class MediaDenyByDefaultTest(TestCase):
         ]
         self._assert_access(self.clinician_a, own, True)
         self._assert_access(self.clinician_a, other, False)
-        for user in (self.no_institution, self.superadmin):
-            self._assert_access(user, own + other, True)
+        self._assert_access(self.superadmin, own + other, True)
         for user in (self.clinician_a, self.no_institution, self.superadmin):
             self._assert_access(user, ['pending/videos/orphan.mp4'], False)
+
+    def test_users_without_an_active_institution_get_no_file(self):
+        """T13 E3: 403 for every path, and the session survives."""
+        for user in (self.no_institution, self.deactivated):
+            self._assert_access(
+                user,
+                [
+                    'hospital-a/videos/f.mp4', 'hospital-c/logo/l.png',
+                    'pending/videos/a.mp4', 'pending/videos/none.mp4',
+                    'pending/attachments/a.pdf', 'videos/2025/a.mp4',
+                    'profile_pictures/2025/08/p.jpg', 'institution_logos/i.png',
+                ],
+                False,
+            )
+            self.assertEqual(self.client.session['_auth_user_id'], str(user.pk))
+
+    @override_settings(MULTI_INSTITUTION_ENABLED=False)
+    def test_phase1_media_access_is_unchanged(self):
+        """T13 E5."""
+        for user in (self.no_institution, self.deactivated):
+            self._assert_access(user, ['profile_pictures/2025/08/p.jpg'], True)
+        self._assert_access(
+            self.no_institution, ['pending/videos/a.mp4', 'pending/videos/none.mp4'], True,
+        )

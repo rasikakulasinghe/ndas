@@ -25,8 +25,35 @@ EXEMPT_URLS = [
     '/static/',
     '/media/',
     '/admin/',
-    '/institution/',  # Institution management URLs don't need a pre-existing context
+    '/institution/',  # No context needed, but institution access is still checked (see process_request)
 ]
+
+NO_INSTITUTION_MESSAGE = (
+    'Your account is not assigned to an institution. Please contact an administrator.'
+)
+DEACTIVATED_INSTITUTION_MESSAGE = (
+    'Your institution has been deactivated. Please contact an administrator.'
+)
+
+
+def get_access_denial_message(user):
+    """
+    Return why `user` may not use the system, or None if access is allowed.
+
+    A non-superuser needs an active institution. Always None when
+    MULTI_INSTITUTION_ENABLED=False.
+    """
+    from ndas.custom_codes.choice import UserType
+
+    if not getattr(settings, 'MULTI_INSTITUTION_ENABLED', False):
+        return None
+    if user.is_superuser or user.user_type == UserType.SUPERADMIN:
+        return None
+    if user.institution is None:
+        return NO_INSTITUTION_MESSAGE
+    if not user.institution.is_active:
+        return DEACTIVATED_INSTITUTION_MESSAGE
+    return None
 
 
 class InstitutionContextMiddleware(MiddlewareMixin):
@@ -44,6 +71,9 @@ class InstitutionContextMiddleware(MiddlewareMixin):
 
         if not hasattr(request, 'user') or not request.user.is_authenticated:
             return None
+
+        if request.path.startswith('/institution/'):
+            return self._check_institution_access(request)
 
         if any(request.path.startswith(url) for url in EXEMPT_URLS):
             return None
@@ -94,14 +124,31 @@ class InstitutionContextMiddleware(MiddlewareMixin):
         return None
 
     def _resolve_user_context(self, request):
-        institution = getattr(request.user, 'institution', None)
-        if institution is None:
-            # Transitional state: institution not yet assigned (pre-Story-1.6 data migration).
-            # Permit access so existing users are not locked out during migration.
-            request.institution = None
-            return None
-        request.institution = institution
+        denied = self._check_institution_access(request)
+        if denied is not None:
+            return denied
+        # None only for an is_superuser account whose user_type is not SUPERADMIN.
+        request.institution = request.user.institution
         return self._check_subscription(request)
+
+    def _check_institution_access(self, request):
+        """Log out a user whose institution is missing or deactivated."""
+        denial_message = get_access_denial_message(request.user)
+        if denial_message is None:
+            return None
+
+        from django.contrib.auth import logout as auth_logout
+        institution = request.user.institution
+        logger.warning(
+            "Blocked access without an active institution: user=%s, institution=%s",
+            request.user.username,
+            institution.slug if institution else None,
+        )
+        auth_logout(request)
+        # Discard pending messages, so a blocked login does not also report success.
+        list(messages.get_messages(request))
+        messages.error(request, denial_message)
+        return redirect(reverse('user-login'))
 
     def _check_subscription(self, request):
         """Enforce per-institution subscription for ADMIN/USER (Phase 2 mode)."""

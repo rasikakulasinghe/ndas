@@ -19,6 +19,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from institution.models import Institution
 from ndas.custom_codes.delete_helpers import has_delete_permission
 from patients.models import (
     Attachment,
@@ -55,17 +56,22 @@ class TrackingFieldsTestBase(TestCase):
     def setUp(self):
         cache.clear()  # rate-limit counters live in the cache
         self.client = Client()
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.creator = User.objects.create_user(
             username="tf_creator",
             password="Testpass1!",
             email="tf_creator@example.com",
             is_staff=True,
+            institution=self.institution,
         )
         self.editor = User.objects.create_user(
             username="tf_editor",
             password="Testpass1!",
             email="tf_editor@example.com",
             is_staff=True,
+            institution=self.institution,
         )
         self.patient = Patient.objects.create(
             bht="TF-BHT-001",
@@ -81,6 +87,7 @@ class TrackingFieldsTestBase(TestCase):
             tp_mobile="0711234588",
             added_by=self.creator,
             last_edit_by=self.creator,
+            institution=self.institution,
         )
 
 

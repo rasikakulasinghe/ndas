@@ -13,6 +13,7 @@ import json
 from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.contrib.auth import get_user_model
+from institution.models import Institution
 
 STATIC_OVERRIDE = override_settings(
     STORAGES={"staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}}
@@ -31,6 +32,9 @@ class UserTestBase(TestCase):
     def setUp(self):
         self.client = Client()
 
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.superuser = User.objects.create_superuser(
             username='admin',
             password=self.PASSWORD,
@@ -41,11 +45,13 @@ class UserTestBase(TestCase):
             password=self.PASSWORD,
             email='staff@test.com',
             is_staff=True,
+            institution=self.institution,
         )
         self.regular_user = User.objects.create_user(
             username='regular',
             password=self.PASSWORD,
             email='regular@test.com',
+            institution=self.institution,
         )
 
         # CustomUser.save() now syncs user_type=SUPERADMIN for every
@@ -185,6 +191,7 @@ class AdminUserManagementTest(UserTestBase):
             username='to_delete',
             password='TempPass123!',
             email='delete@test.com',
+            institution=self.institution,
         )
         url = reverse('admin-user-delete', kwargs={'pk': target.pk})
         # admin_user_delete requires DELETE method with JSON password payload
@@ -271,8 +278,7 @@ class AdminUserListInstitutionFilterTest(UserTestBase):
         self.assertNotIn('institution', response.context['form'].fields)
 
     def test_institution_query_param_ignored_for_non_superuser_staff(self):
-        # staff_user has no institution assigned, so admin_user_list scopes
-        # them to CustomUser.objects.none(); passing ?institution must not
+        # staff_user is at neither institution; passing ?institution must not
         # error and must not leak cross-institution users.
         self.client.force_login(self.staff_user)
         response = self.client.get(reverse('admin-user-list'), {'institution': self.inst_a.pk})
@@ -280,6 +286,16 @@ class AdminUserListInstitutionFilterTest(UserTestBase):
         page_users = list(response.context['page_obj'])
         self.assertNotIn(self.user_a, page_users)
         self.assertNotIn(self.user_b, page_users)
+
+    def test_staff_without_institution_is_logged_out_and_sees_no_users(self):
+        User.objects.filter(pk=self.staff_user.pk).update(institution=None)
+        self.client.force_login(self.staff_user)
+        response = self.client.get(
+            reverse('admin-user-list'), {'institution': self.inst_a.pk}, follow=True,
+        )
+        self.assertRedirects(response, reverse('user-login'))
+        self.assertNotContains(response, self.user_a.username)
+        self.assertNotContains(response, self.user_b.username)
 
 
 # ---------------------------------------------------------------------------
@@ -423,20 +439,21 @@ class AdminUserAddEditInstitutionScopingTest(UserTestBase):
 
     @override_settings(MULTI_INSTITUTION_ENABLED=True)
     def test_staff_admin_with_no_institution_blocked_under_phase2(self):
-        # UserTestBase.staff_user has no institution assigned.
+        User.objects.filter(pk=self.staff_user.pk).update(institution=None)
         self.client.force_login(self.staff_user)
         data = self._valid_add_post_data(username='blocked_user', email='blocked_user@test.com')
-        response = self.client.post(reverse('admin-user-add'), data)
-        self.assertEqual(response.status_code, 200)
+        response = self.client.post(reverse('admin-user-add'), data, follow=True)
+        self.assertRedirects(response, reverse('user-login'))
         self.assertFalse(User.objects.filter(username='blocked_user').exists())
         msgs = [str(m) for m in response.context['messages']]
         self.assertTrue(any('institution' in m.lower() for m in msgs), msg=msgs)
 
     @override_settings(MULTI_INSTITUTION_ENABLED=False)
     def test_staff_admin_add_under_phase1_creates_with_none_institution(self):
-        # UserTestBase.staff_user has no institution assigned; under Phase 1
+        # staff_user has no institution assigned here; under Phase 1
         # request.institution is never resolved for anyone, so this must not
         # be blocked and must match pre-spec behavior (institution=None).
+        User.objects.filter(pk=self.staff_user.pk).update(institution=None)
         self.client.force_login(self.staff_user)
         data = self._valid_add_post_data(username='phase1_user', email='phase1_user@test.com')
         response = self.client.post(reverse('admin-user-add'), data)

@@ -9,6 +9,7 @@ from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 from django.utils import timezone
+from institution.models import Institution
 from patients.models import Patient, GMAssessment
 from video.models import Video
 from ndas.custom_codes.ndas_enums import PtStatus
@@ -31,12 +32,16 @@ class PatientManagerTestCase(TestCase):
         """Set up test data with various patient states."""
         self.client = Client()
 
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         # Create test user
         self.user = User.objects.create_user(
             username='testuser',
             password='testpass123',
             email='test@example.com',
-            is_staff=True
+            is_staff=True,
+            institution=self.institution
         )
         self.client.force_login(self.user)
 
@@ -54,7 +59,8 @@ class PatientManagerTestCase(TestCase):
             ofc=33,
             mo_delivery='Normal vaginal delivery (NVD)',
             tp_mobile='0711234561',
-            added_by=self.user
+            added_by=self.user,
+            institution=self.institution
         )
 
         # Patient 2: Has assessment (diagnosed normal via GMA)
@@ -70,7 +76,8 @@ class PatientManagerTestCase(TestCase):
             ofc=34,
             mo_delivery='Normal vaginal delivery (NVD)',
             tp_mobile='0711234562',
-            added_by=self.user
+            added_by=self.user,
+            institution=self.institution
         )
 
         # Patient 3: Has assessment (diagnosed abnormal via GMA)
@@ -86,7 +93,8 @@ class PatientManagerTestCase(TestCase):
             ofc=32,
             mo_delivery='Normal vaginal delivery (NVD)',
             tp_mobile='0711234563',
-            added_by=self.user
+            added_by=self.user,
+            institution=self.institution
         )
 
         # Patient 4: Diagnosis pending (has assessment but no diagnosis)
@@ -102,7 +110,8 @@ class PatientManagerTestCase(TestCase):
             ofc=35,
             mo_delivery='Normal vaginal delivery (NVD)',
             tp_mobile='0711234564',
-            added_by=self.user
+            added_by=self.user,
+            institution=self.institution
         )
         # Create a Video fixture for patient_dx_pending (bypass file validation).
         # recorded_on must be >= patient.dob_tob (both set to timezone.now() so dates match).
@@ -141,7 +150,8 @@ class PatientManagerTestCase(TestCase):
             mo_delivery='Normal vaginal delivery (NVD)',
             tp_mobile='0711234565',
             apgar_5=5,  # Low APGAR score
-            added_by=self.user
+            added_by=self.user,
+            institution=self.institution
         )
 
         # Create additional patients for pagination testing (10-15 more)
@@ -158,7 +168,8 @@ class PatientManagerTestCase(TestCase):
                 ofc=33,
                 mo_delivery='Normal vaginal delivery (NVD)',
                 tp_mobile=f'071123456{i}',
-                added_by=self.user
+                added_by=self.user,
+                institution=self.institution
             )
 
     def test_patient_manager_all_filter(self):
@@ -344,12 +355,16 @@ class DashboardTestCase(TestCase):
         """Set up test data."""
         self.client = Client()
 
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         # Create test user
         self.user = User.objects.create_user(
             username='testuser',
             password='testpass123',
             email='test@example.com',
-            is_staff=True
+            is_staff=True,
+            institution=self.institution
         )
         self.client.force_login(self.user)
 
@@ -367,7 +382,8 @@ class DashboardTestCase(TestCase):
                 ofc=33,
                 mo_delivery='Normal vaginal delivery (NVD)',
                 tp_mobile=f'07112345{i:02d}',
-                added_by=self.user
+                added_by=self.user,
+                institution=self.institution
             )
 
     def test_dashboard_loads_successfully(self):
@@ -525,11 +541,15 @@ class PatientViewContextTest(TestCase):
 
     def setUp(self):
         self.client = Client()
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.user = User.objects.create_user(
             username='viewtestuser',
             password='testpass123',
             email='viewtest@example.com',
-            is_staff=True
+            is_staff=True,
+            institution=self.institution
         )
         self.client.force_login(self.user)
 
@@ -545,7 +565,8 @@ class PatientViewContextTest(TestCase):
             ofc=33,
             mo_delivery='Normal vaginal delivery (NVD)',
             tp_mobile='0711234599',
-            added_by=self.user
+            added_by=self.user,
+            institution=self.institution
         )
 
     def test_gm_last_assessment_is_not_callable_when_no_assessments(self):
@@ -661,11 +682,15 @@ class BirthWeightViewValidationTest(TestCase):
 
     def setUp(self):
         self.client = Client()
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.user = User.objects.create_user(
             username='bwtestuser',
             password='testpass123',
             email='bwtest@example.com',
             is_staff=True,
+            institution=self.institution,
         )
         self.client.force_login(self.user)
         self.url = reverse('add-patient')
@@ -869,11 +894,15 @@ class PatientManagerGMAssessmentFilterTest(TestCase):
 
     def setUp(self):
         self.client = Client()
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.user = User.objects.create_user(
             username='gmafilteruser',
             password='testpass123',
             email='gmafilter@example.com',
             is_staff=True,
+            institution=self.institution,
         )
         self.client.force_login(self.user)
 
@@ -890,6 +919,7 @@ class PatientManagerGMAssessmentFilterTest(TestCase):
             mo_delivery='Normal vaginal delivery (NVD)',
             tp_mobile='0711234571',
             added_by=self.user,
+            institution=self.institution,
         )
         video_abnormal = Video.objects.create(
             patient=self.patient_abnormal,
@@ -918,6 +948,7 @@ class PatientManagerGMAssessmentFilterTest(TestCase):
             mo_delivery='Normal vaginal delivery (NVD)',
             tp_mobile='0711234572',
             added_by=self.user,
+            institution=self.institution,
         )
         video_normal = Video.objects.create(
             patient=self.patient_normal,
@@ -946,6 +977,7 @@ class PatientManagerGMAssessmentFilterTest(TestCase):
             mo_delivery='Normal vaginal delivery (NVD)',
             tp_mobile='0711234573',
             added_by=self.user,
+            institution=self.institution,
         )
 
     def test_diagnosed_filter_returns_200_and_includes_gma_patients(self):

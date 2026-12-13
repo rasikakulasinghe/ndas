@@ -19,6 +19,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 
+from institution.models import Institution
 from patients.models import Patient
 from video.models import Video
 
@@ -44,6 +45,9 @@ class VideoTestBase(TestCase):
     def setUp(self):
         self.client = Client()
 
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.superuser = User.objects.create_superuser(
             username='admin',
             password=self.PASSWORD,
@@ -54,12 +58,14 @@ class VideoTestBase(TestCase):
             password=self.PASSWORD,
             email='staff@test.com',
             is_staff=True,
+            institution=self.institution,
         )
         self.other_staff = User.objects.create_user(
             username='other_staff',
             password='OtherPass123!',
             email='other@test.com',
             is_staff=True,
+            institution=self.institution,
         )
 
         self.patient = Patient.objects.create(
@@ -75,6 +81,7 @@ class VideoTestBase(TestCase):
             ofc=34,
             tp_mobile='0771234567',
             added_by=self.staff_user,
+            institution=self.institution,
         )
 
         # Create a Video record directly (bypass file validation for unit tests)
@@ -187,6 +194,7 @@ class VideoDetailViewTest(VideoTestBase):
             username='non_owner',
             password=self.PASSWORD,
             email='nonowner@test.com',
+            institution=self.institution,
         )
         self.client.force_login(non_owner)
         url = reverse('video:view', kwargs={'video_id': self.video.pk})
@@ -229,6 +237,7 @@ class VideoEditViewTest(VideoTestBase):
             username='non_owner_edit',
             password=self.PASSWORD,
             email='nonowner_edit@test.com',
+            institution=self.institution,
         )
         self.client.force_login(non_owner)
         url = reverse('video:edit', kwargs={'video_id': self.video.pk})

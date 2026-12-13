@@ -305,7 +305,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Filter `institution__is_active=True`, add a rate limit, and paginate.
 - **Impact:** Staff enumeration across the network, and slow inbox pages.
 
-### ADV-42 · security · Deactivated institution keeps access
+### ~~ADV-42~~ · security · Deactivated institution keeps access
 - **Location:** `institution/middleware.py:96-104`
 - **Problem:** `institution.is_active` isn't checked for ADMIN/USER accounts.
 - **Fix:** If the institution isn't active, log the user out and redirect.
@@ -465,13 +465,13 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** `auth_logout(request); request.session['expired_username'] = username`
 - **Impact:** The expired page never shows the username.
 
-### EDGE-12 · security · Inactive institution not checked (see T13)
+### ~~EDGE-12~~ · security · Inactive institution not checked (see T13)
 - **Location:** `institution/middleware.py:97-104`
 - **Problem:** The user's institution has `is_active=False`.
 - **Fix:** `if not institution.is_active: auth_logout(request); return redirect('subscription-info')`
 - **Impact:** Users of a deactivated institution keep full read and write access.
 
-### EDGE-13 · security · `institution=None` user sees all institutions (see T13)
+### ~~EDGE-13~~ · security · `institution=None` user sees all institutions (see T13)
 - **Location:** `institution/middleware.py:98-102`
 - **Problem:** A non-superuser USER or ADMIN has `institution=None` in Phase 2.
 - **Fix:** If the institution is None and the user isn't a superuser, redirect or set a deny flag.

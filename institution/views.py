@@ -21,6 +21,7 @@ from django.views.decorators.http import require_GET, require_POST, require_http
 from django.views.static import serve as django_serve_static
 from django_ratelimit.decorators import ratelimit
 
+from institution.middleware import get_access_denial_message
 from institution.models import Institution, InstitutionSwitchLog
 from ndas.custom_codes.choice import UserType, SubscriptionStatus
 from ndas.custom_codes.custom_methods import get_ip_address
@@ -945,8 +946,9 @@ def _can_access_media(user, institution, path):
 
     # 'pending/' (uploaded before the patient had an institution) and
     # pre-partition uploads carry no institution in the path, so the owning
-    # record decides. Scoped like the record lists: a superadmin or a user
-    # without an institution sees every record.
+    # record decides. Scoped like the record lists: a superadmin sees every
+    # record, and so does a user without an institution, who gets here only
+    # with MULTI_INSTITUTION_ENABLED=False or as a superuser.
     scope = {}
     if not is_superadmin and institution is not None:
         scope['patient__institution'] = institution
@@ -968,6 +970,8 @@ def protected_media_view(request, path):
     - Anything else (pending/ and pre-partition uploads): users who can see
       the Video or Attachment record that holds exactly this name.
 
+    Users with a deactivated or no institution get 403 for every path.
+
     Everything else gets 403 without touching the file. Generated reports are
     not stored under MEDIA_ROOT at all (see reports/utils/storage.py).
 
@@ -982,7 +986,11 @@ def protected_media_view(request, path):
     # request.institution is not populated here: InstitutionContextMiddleware
     # exempts '/media/' from context resolution (to avoid running the
     # subscription check, which can log the user out, on asset requests like
-    # <img> tags). Fall back to the user's own institution directly.
+    # <img> tags). So the institution access check runs here, as a 403 that keeps
+    # the session, and the user's own institution is read directly.
+    if get_access_denial_message(request.user) is not None:
+        return HttpResponseForbidden("Access denied: your account has no active institution.")
+
     _inst = getattr(request, 'institution', None) or getattr(request.user, 'institution', None)
 
     if not _can_access_media(request.user, _inst, path):

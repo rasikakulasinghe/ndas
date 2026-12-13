@@ -574,6 +574,7 @@ class UnknownUploadLoggingTest(IsolatedBaseDirMixin, TestCase):
             user_type=UserType.ADMIN, institution=None,
         )
         self.inst = Institution.objects.create(name='AU Hosp', slug='au-hosp', created_by=self.sa)
+        User.objects.filter(pk=self.admin_user.pk).update(institution=self.inst)
         self.foreign = RestoreUpload.objects.create(
             uploaded_by=self.other, original_filename='f.zip', status=RestoreUploadStatus.VALIDATED,
         )

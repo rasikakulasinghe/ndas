@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 import os
 import tempfile
 
+from institution.models import Institution
 from patients.models import Patient, GMAssessment, Video, Attachment
 from users.models import Subscription
 
@@ -30,6 +31,9 @@ class PatientWorkflowIntegrationTest(TransactionTestCase):
         """Set up test environment and user."""
         self.client = Client()
 
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         # Create test user with full permissions
         self.user = User.objects.create_user(
             username='testdoctor',
@@ -195,7 +199,8 @@ class PatientWorkflowIntegrationTest(TransactionTestCase):
             pog_wks=38,
             pog_days=0,
             birth_weight=3000,
-            added_by=self.user
+            added_by=self.user,
+            institution=self.institution
         )
 
         patient2 = Patient.objects.create(
@@ -208,7 +213,8 @@ class PatientWorkflowIntegrationTest(TransactionTestCase):
             pog_days=5,
             birth_weight=2800,
             dx_conclution='dx_normal',
-            added_by=self.user
+            added_by=self.user,
+            institution=self.institution
         )
 
         # Test search by baby name
@@ -259,7 +265,8 @@ class PatientWorkflowIntegrationTest(TransactionTestCase):
             pog_wks=38,
             pog_days=0,
             birth_weight=3000,
-            added_by=self.user
+            added_by=self.user,
+            institution=self.institution
         )
 
         # Create test attachment file
@@ -305,12 +312,16 @@ class AuthenticationIntegrationTest(TestCase):
         """Set up test environment."""
         self.client = Client()
 
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         # Create test user
         self.user = User.objects.create_user(
             username='testuser',
             password='testpass123',
             email='test@example.com',
-            is_staff=True
+            is_staff=True,
+            institution=self.institution
         )
 
         # Create global subscription (active)
@@ -402,6 +413,9 @@ class DataConsistencyIntegrationTest(TestCase):
         """Set up test environment."""
         self.client = Client()
 
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.user = User.objects.create_user(
             username='testuser',
             password='testpass123',
@@ -473,7 +487,8 @@ class DataConsistencyIntegrationTest(TestCase):
             pog_wks=38,
             pog_days=0,
             birth_weight=3000,
-            added_by=self.user
+            added_by=self.user,
+            institution=self.institution
         )
 
         # Create video

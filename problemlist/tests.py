@@ -2,6 +2,7 @@ from django.test import TestCase, Client
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
+from institution.models import Institution
 from problemlist.models import Problem, ProblemAction
 from patients.models import Patient
 
@@ -145,10 +146,14 @@ class ProblemViewTest(TestCase):
     def setUp(self):
         """Set up test client, user, and data"""
         self.client = Client()
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.user = User.objects.create_user(
             username='testuser',
             password='testpass123',
-            is_staff=True
+            is_staff=True,
+            institution=self.institution
         )
         self.patient = Patient.objects.create(
             baby_name='Test Baby',
@@ -161,7 +166,8 @@ class ProblemViewTest(TestCase):
             ofc=34.0,
             tp_mobile='0771234567',
             pog_wks=38,
-            pog_days=0
+            pog_days=0,
+            institution=self.institution
         )
         self.client.login(username='testuser', password='testpass123')
 
@@ -275,10 +281,14 @@ class ProblemFormValidationTest(TestCase):
 
     def setUp(self):
         """Set up test data"""
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.user = User.objects.create_user(
             username='testuser',
             password='testpass123',
-            is_staff=True
+            is_staff=True,
+            institution=self.institution
         )
         self.patient = Patient.objects.create(
             baby_name='Test Baby',
@@ -291,7 +301,8 @@ class ProblemFormValidationTest(TestCase):
             ofc=34.0,
             tp_mobile='0771234567',
             pog_wks=38,
-            pog_days=0
+            pog_days=0,
+            institution=self.institution
         )
         self.client = Client()
         self.client.login(username='testuser', password='testpass123')
@@ -337,10 +348,14 @@ class ProblemAnalysisViewTest(TestCase):
     def setUp(self):
         """Set up test data"""
         self.client = Client()
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.user = User.objects.create_user(
             username='testuser',
             password='testpass123',
-            is_staff=True
+            is_staff=True,
+            institution=self.institution
         )
         self.patient1 = Patient.objects.create(
             baby_name='Patient One',
@@ -353,7 +368,8 @@ class ProblemAnalysisViewTest(TestCase):
             ofc=34.0,
             tp_mobile='0771234567',
             pog_wks=38,
-            pog_days=0
+            pog_days=0,
+            institution=self.institution
         )
         self.patient2 = Patient.objects.create(
             baby_name='Patient Two',
@@ -366,7 +382,8 @@ class ProblemAnalysisViewTest(TestCase):
             ofc=33.0,
             tp_mobile='0779876543',
             pog_wks=37,
-            pog_days=5
+            pog_days=5,
+            institution=self.institution
         )
         # Create various problems for filtering
         Problem.objects.create(
@@ -444,10 +461,14 @@ class ProblemXSSPreventionTest(TestCase):
 
     def setUp(self):
         """Set up test user and patient"""
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.user = User.objects.create_user(
             username='testuser',
             password='testpass123',
-            is_staff=True
+            is_staff=True,
+            institution=self.institution
         )
         self.patient = Patient.objects.create(
             baby_name='Test Baby',
@@ -460,7 +481,8 @@ class ProblemXSSPreventionTest(TestCase):
             ofc=34.0,
             tp_mobile='0771234567',
             pog_wks=38,
-            pog_days=0
+            pog_days=0,
+            institution=self.institution
         )
         self.client.login(username='testuser', password='testpass123')
 
@@ -629,10 +651,14 @@ class ProblemAnalysisExportFormulaInjectionTest(TestCase):
     """
 
     def setUp(self):
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.user = User.objects.create_user(
             username='formula_export_user',
             password='testpass123',
             is_staff=True,
+            institution=self.institution,
         )
         self.patient = Patient.objects.create(
             baby_name='Formula Export Baby',
@@ -646,6 +672,7 @@ class ProblemAnalysisExportFormulaInjectionTest(TestCase):
             tp_mobile='0771234567',
             pog_wks=38,
             pog_days=0,
+            institution=self.institution,
         )
         Problem.objects.create(
             patient=self.patient,
@@ -692,15 +719,20 @@ class ProblemTrackingFieldsTest(TestCase):
 
     def setUp(self):
         self.client = Client()
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.creator = User.objects.create_user(
             username='tracking_creator',
             password='testpass123',
-            is_staff=True
+            is_staff=True,
+            institution=self.institution
         )
         self.user = User.objects.create_user(
             username='tracking_user',
             password='testpass123',
-            is_staff=True
+            is_staff=True,
+            institution=self.institution
         )
         self.patient = Patient.objects.create(
             baby_name='Tracking Baby',
@@ -716,6 +748,7 @@ class ProblemTrackingFieldsTest(TestCase):
             pog_days=0,
             added_by=self.creator,
             last_edit_by=self.creator,
+            institution=self.institution,
         )
         self.problem = Problem.objects.create(
             patient=self.patient,

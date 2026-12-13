@@ -104,11 +104,10 @@ class InboxEmptyStateTest(InboxTestBase):
 
 @STATIC_OVERRIDE
 class InboxNoInstitutionContextTest(InboxTestBase):
-    def test_no_institution_context_returns_empty_inbox_not_500(self):
+    def test_user_without_institution_is_logged_out_and_sees_no_referral(self):
         """
-        Security regression: a user with no resolvable institution context
-        (request.institution is None) must get a safe empty inbox via
-        for_institution_or_none() — never an unfiltered queryset or a crash —
+        Security regression: InstitutionContextMiddleware logs out a user with
+        no institution before the view runs, so they never see referral data,
         even when they are a referral participant.
         """
         no_inst_user = User.objects.create_user(
@@ -128,9 +127,10 @@ class InboxNoInstitutionContextTest(InboxTestBase):
         )
         client = Client()
         client.force_login(no_inst_user)
-        response = client.get(self.inbox_url)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context['thread_count'], 0)
+        response = client.get(self.inbox_url, follow=True)
+        self.assertRedirects(response, reverse('user-login'))
+        self.assertNotContains(response, 'Inbox Test Patient')
+        self.assertNotIn('_auth_user_id', client.session)
 
 
 @STATIC_OVERRIDE

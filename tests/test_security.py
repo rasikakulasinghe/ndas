@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.contrib.auth import get_user_model
 from unittest.mock import patch
 import time
+from institution.models import Institution
 
 User = get_user_model()
 
@@ -20,10 +21,14 @@ class CSRFProtectionTestCase(TestCase):
     def setUp(self):
         """Set up test client and user."""
         self.client = Client(enforce_csrf_checks=True)
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.user = User.objects.create_user(
             username='testuser',
             password='testpass123',
-            email='test@example.com'
+            email='test@example.com',
+            institution=self.institution
         )
 
     def test_login_requires_csrf_token(self):
@@ -77,10 +82,14 @@ class SecurityHeadersTestCase(TestCase):
     def setUp(self):
         """Set up test client."""
         self.client = Client()
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.user = User.objects.create_user(
             username='testuser',
             password='testpass123',
-            email='test@example.com'
+            email='test@example.com',
+            institution=self.institution
         )
 
     def test_csp_headers_in_production(self):
@@ -147,10 +156,14 @@ class AuthenticationSecurityTestCase(TestCase):
     def setUp(self):
         """Set up test client and user."""
         self.client = Client()
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.user = User.objects.create_user(
             username='testuser',
             password='testpass123',
-            email='test@example.com'
+            email='test@example.com',
+            institution=self.institution
         )
 
     def test_no_username_enumeration_timing_attack(self):
@@ -209,10 +222,14 @@ class RateLimitingTestCase(TestCase):
     def setUp(self):
         """Set up test client."""
         self.client = Client()
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.user = User.objects.create_user(
             username='testuser',
             password='testpass123',
-            email='test@example.com'
+            email='test@example.com',
+            institution=self.institution
         )
 
     @override_settings(RATELIMIT_ENABLE=True)
@@ -339,10 +356,14 @@ class MiddlewareSecurityTestCase(TestCase):
     def setUp(self):
         """Set up test client and user."""
         self.client = Client()
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.user = User.objects.create_user(
             username='testuser',
             password='testpass123',
-            email='test@example.com'
+            email='test@example.com',
+            institution=self.institution
         )
 
     def test_user_activity_middleware_tracks_requests(self):

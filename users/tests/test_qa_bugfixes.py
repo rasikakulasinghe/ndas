@@ -103,6 +103,7 @@ class AdminRequiredPhase2AccessTest(TestCase):
         open it to a plain USER."""
         plain = User.objects.create_user(
             username='plain_qa1', password='Pass123456!', email='plain_qa1@test.com',
+            institution=Institution.objects.create(name='Inst QA1', slug='inst-qa1'),
         )
         self.client.force_login(plain)
 

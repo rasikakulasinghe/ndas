@@ -3,8 +3,8 @@ title: 'T13: deny access for deactivated and missing institutions'
 type: bugfix
 ticket: ''
 created: '2026-12-12'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: 'ce15413445ca4df4ab1dda2f2a229a686bb1b09e'
 route: full
 route_source: auto
 risk: high
@@ -59,19 +59,24 @@ context: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `institution/middleware.py` -- deny missing and deactivated institutions before the subscription check, and apply the same access check (not the subscription check) to non-superadmins on `/institution/` -- closes ADV-42, EDGE-12, EDGE-13
-- [ ] `institution/views.py` -- refuse media to the same users with 403 -- `/media/` stays exempt so image requests do not end sessions
-- [ ] `institution/tests/test_middleware.py`, `institution/tests/test_file_storage.py` -- cover every matrix row
-- [ ] `patients/`, `users/`, `video/`, `problemlist/`, `reports/`, `referral/`, `tests/` test fixtures -- give non-superusers (and the patients they open) an institution; never weaken an assertion to pass
-- [ ] `referral/tests/test_inbox.py` (~110), `test_initiation.py` (~141), `test_patient_tab.py` (~156), `users/tests/test_crud.py` (~274, ~426) -- these assert behavior for unassigned users; update them to expect the block, keeping the no-data-exposed assertion
-- [ ] `AGENTS.md` -- add a pitfall: with the flag on, non-superuser test users need an active institution
-- [ ] `CODE_REVIEW_FINDINGS.md` -- strike ADV-42, EDGE-12 and EDGE-13; leave EDGE-14 open
+- [x] `institution/middleware.py` -- deny missing and deactivated institutions before the subscription check, and apply the same access check (not the subscription check) to non-superadmins on `/institution/` -- closes ADV-42, EDGE-12, EDGE-13
+- [x] `institution/views.py` -- refuse media to the same users with 403 -- `/media/` stays exempt so image requests do not end sessions
+- [x] `institution/tests/test_middleware.py`, `institution/tests/test_file_storage.py` -- cover every matrix row
+- [x] `patients/`, `users/`, `video/`, `problemlist/`, `reports/`, `referral/`, `tests/` test fixtures -- give non-superusers (and the patients they open) an institution; never weaken an assertion to pass
+- [x] `referral/tests/test_inbox.py` (~110), `test_initiation.py` (~141), `test_patient_tab.py` (~156), `users/tests/test_crud.py` (~274, ~426) -- these assert behavior for unassigned users; update them to expect the block, keeping the no-data-exposed assertion
+- [x] `AGENTS.md` -- add a pitfall: with the flag on, non-superuser test users need an active institution
+- [x] `CODE_REVIEW_FINDINGS.md` -- strike ADV-42, EDGE-12 and EDGE-13; leave EDGE-14 open
 
 **Acceptance Criteria:**
 - WHEN a superadmin reactivates an institution, the system shall let its users log in and work again with no other step.
 - WHEN a superadmin assigns an institution to a blocked user, the system shall let that user log in and work.
 
 ## Implementation Notes
+
+- `get_access_denial_message(user)` in `institution/middleware.py` is the single rule; the middleware and `protected_media_view` both use it.
+- On denial, pending messages are discarded, so a blocked login does not also show "You have successfully logged in!".
+- `backup/` tests were not in the task list, but three used an unassigned ADMIN and needed the same update.
+- `tests/test_integration.py` cannot be imported at the baseline (`Video` from `patients.models`), so its fixture update is untested.
 
 ## Plan Change Log
 

@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 
+from institution.models import Institution
 from patients.models import Patient, HINEAssessment
 
 User = get_user_model()
@@ -32,6 +33,9 @@ class PatientTestBase(TestCase):
     def setUp(self):
         self.client = Client()
 
+        self.institution = Institution.objects.create(
+            name='Test Hospital', slug='test-hospital',
+        )
         self.superuser = User.objects.create_superuser(
             username='admin',
             password=self.PASSWORD,
@@ -42,12 +46,14 @@ class PatientTestBase(TestCase):
             password=self.PASSWORD,
             email='staff@test.com',
             is_staff=True,
+            institution=self.institution,
         )
         self.other_staff = User.objects.create_user(
             username='other_staff',
             password='OtherPass123!',
             email='other@test.com',
             is_staff=True,
+            institution=self.institution,
         )
 
         # Patient owned by staff_user
@@ -64,6 +70,7 @@ class PatientTestBase(TestCase):
             ofc=34,
             tp_mobile='0771234567',
             added_by=self.staff_user,
+            institution=self.institution,
         )
 
     def _patient_form_data(self, bht='BHT-CRUD-NEW'):

@@ -755,7 +755,19 @@ class BookmarkVisibilityTest(BookmarkOwnershipTestBase):
                         controls(self.client.get(url), bookmark), (shown,) * 3
                     )
 
+    def test_user_without_institution_is_logged_out(self):
+        loner = self._user('own_loner')
+        own = self._bookmark(loner)
+        for url in (reverse('bookmark-manager'), self._link(own), self._link(self.public)):
+            with self.subTest(url=url):
+                self._login(loner)
+                self.assertRedirects(
+                    self.client.get(url), reverse('user-login'), fetch_redirect_response=False,
+                )
+
+    @override_settings(MULTI_INSTITUTION_ENABLED=False)
     def test_user_without_institution_reaches_only_own_bookmarks(self):
+        """Phase 1 only: with the flag on, such a user cannot get this far."""
         loner = self._user('own_loner')
         own = self._bookmark(loner)
         self._login(loner)
