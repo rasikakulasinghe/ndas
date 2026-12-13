@@ -355,12 +355,23 @@ class ExcelReportGenerator:
         # Get field header map
         field_header_map = self.get_field_header_map()
 
-        # Default to all fields if none selected
-        if selected_fields is None or len(selected_fields) == 0:
+        # Allow-list: only known fields can be exported. An unknown name (from
+        # a crafted POST) would otherwise reach the row builder unchecked and
+        # export data the anonymizer never sees (ADV-30, EDGE-34).
+        # The report builder form posts the model field name `mo_delivery`.
+        field_aliases = {'mo_delivery': 'mode_of_delivery'}
+        selected_fields = list(dict.fromkeys(
+            field_aliases.get(field, field) for field in (selected_fields or [])
+            if isinstance(field, str)
+            and field_aliases.get(field, field) in field_header_map
+        ))
+
+        # Default to all fields if none (valid) selected
+        if not selected_fields:
             selected_fields = list(field_header_map.keys())
 
         # Build headers based on selected fields
-        headers = [field_header_map.get(field, field) for field in selected_fields]
+        headers = [field_header_map[field] for field in selected_fields]
         ws.append(headers)
 
         # Style header
@@ -413,9 +424,6 @@ class ExcelReportGenerator:
                     value = self.make_naive(patient.created_at)
                 elif field == 'updated_at':
                     value = self.make_naive(patient.updated_at)
-                else:
-                    # Try to get attribute dynamically
-                    value = getattr(patient, field, '')
 
                 # Apply anonymization if enabled
                 if anonymize:

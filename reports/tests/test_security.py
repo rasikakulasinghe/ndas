@@ -435,6 +435,73 @@ class ExcelFormulaInjectionTest(TestCase):
 
 
 @STATIC_OVERRIDE
+class ExcelPatientFieldAllowListTest(TestCase):
+    """ADV-30 / EDGE-34: only known patient fields may be exported."""
+
+    def setUp(self):
+        self.inst = Institution.objects.create(name='Allow List Hospital', slug='allow-list-hosp')
+        self.patient = Patient.objects.create(
+            bht='BHT-ALLOW-001',
+            baby_name='Real Baby Name',
+            mother_name='Real Mother Name',
+            gender='Male',
+            dob_tob=timezone.now() - timezone.timedelta(days=10),
+            mo_delivery='Normal vaginal delivery (NVD)',
+            pog_wks=38, pog_days=0, birth_weight=3000, ofc=34,
+            tp_mobile='0771234567',
+            institution=self.inst,
+        )
+        self._tmp_dir = tempfile.mkdtemp(prefix='ndas_excel_allow_list_test_')
+        self.addCleanup(lambda: shutil.rmtree(self._tmp_dir, ignore_errors=True))
+
+    def _export(self, patient_fields):
+        from openpyxl import load_workbook
+        from reports.utils.excel_generator import ExcelReportGenerator
+
+        output_path = os.path.join(self._tmp_dir, f'{uuid.uuid4()}.xlsx')
+        ExcelReportGenerator().generate(
+            output_path=output_path,
+            parameters={
+                'patients': True,
+                'anonymize_data': True,
+                'patient_fields': patient_fields,
+            },
+            institution=self.inst,
+        )
+        ws = load_workbook(output_path)['Patients']
+        return [c.value for c in ws[1]], [c.value for c in ws[2]]
+
+    def test_unknown_fields_are_dropped(self):
+        headers, row = self._export(['baby_name', 'tp_mobile', '__str__', 'institution'])
+        self.assertEqual(headers, ['Baby Name'])
+        self.assertEqual(row, [f'PATIENT_{self.patient.id:03d}'])
+        self.assertNotIn('0771234567', row)
+
+    def test_builder_form_field_names_are_all_exported(self):
+        """Every value builder.html posts (including `mo_delivery`) keeps its column."""
+        import re
+        from django.conf import settings
+
+        template = os.path.join(settings.BASE_DIR, 'reports', 'templates', 'reports', 'builder.html')
+        with open(template, encoding='utf-8') as fh:
+            posted = re.findall(r'name="patient_fields"\s+value="([^"]+)"', fh.read())
+        self.assertIn('mo_delivery', posted)
+
+        headers, row = self._export(posted)
+        self.assertEqual(len(headers), len(posted))
+        self.assertIn('Mode of Delivery', headers)
+        self.assertEqual(row[headers.index('Mode of Delivery')], 'Normal vaginal delivery (NVD)')
+
+    def test_only_unknown_fields_falls_back_to_default_columns(self):
+        from reports.utils.excel_generator import ExcelReportGenerator
+
+        headers, row = self._export(['tp_mobile', '__str__'])
+        self.assertEqual(headers, list(ExcelReportGenerator().get_field_header_map().values()))
+        self.assertNotIn('0771234567', row)
+        self.assertNotIn('Real Baby Name', row)
+
+
+@STATIC_OVERRIDE
 class PrivateReportStorageTest(ReportSecurityBase):
     """ADV-02: generated files go to PRIVATE_REPORTS_ROOT, never MEDIA_ROOT."""
 
