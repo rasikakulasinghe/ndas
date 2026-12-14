@@ -527,11 +527,13 @@ def superadmin_patient_move(request, patient_id):
 
     Step 1 (GET):         Show impact preview + destination selector
     Step 2 (POST confirm): Show name-confirmation form
-    Step 3 (POST execute): Execute atomic move
+    Step 3 (POST execute): Execute atomic move, including the patient's files
 
-    SUPERADMIN only.
+    SUPERADMIN only. The destination must be an active institution other than
+    the patient's own.
     """
     from patients.models import Patient as PatientModel
+    from institution.media_move import PatientMediaMove
     from institution.models import PatientMoveLog
 
     user_type = getattr(request.user, 'user_type', None)
@@ -559,10 +561,23 @@ def superadmin_patient_move(request, patient_id):
             'step': 'preview',
         })
 
+    if step not in ('confirm', 'execute'):
+        return redirect('manage-patients')
+
+    destination_id = request.POST.get('destination_institution_id', '')
+    destination = (
+        all_institutions.filter(pk=destination_id).first()
+        if destination_id.isdecimal() else None
+    )
+    if destination is None:
+        messages.error(
+            request,
+            "Choose an active institution other than the patient's current one."
+        )
+        return redirect('institution:superadmin-patient-move', patient_id=patient.id)
+
     # ── Step: confirm (POST, step=confirm) ───────────────────────────────
     if step == 'confirm':
-        destination_id = request.POST.get('destination_institution_id', '')
-        destination = get_object_or_404(Institution, pk=destination_id)
         impact = _get_move_impact(patient)
         return render(request, 'institution/superadmin_patient_move.html', {
             'patient': patient,
@@ -574,9 +589,7 @@ def superadmin_patient_move(request, patient_id):
 
     # ── Step: execute (POST, step=execute) ───────────────────────────────
     if step == 'execute':
-        destination_id = request.POST.get('destination_institution_id', '')
         institution_name_confirm = request.POST.get('institution_name_confirm', '').strip()
-        destination = get_object_or_404(Institution, pk=destination_id)
 
         if institution_name_confirm != destination.name:
             messages.error(
@@ -595,29 +608,40 @@ def superadmin_patient_move(request, patient_id):
             })
 
         # ── Atomic move ────────────────────────────────────────────────
-        with transaction.atomic():
-            patient.institution = destination
-            patient.save(update_fields=['institution', 'updated_at'])
+        media_move = PatientMediaMove(patient, destination)
+        try:
+            with transaction.atomic():
+                # Registered first, so it runs before any other commit hook
+                transaction.on_commit(media_move.remove_originals)
 
-            # Create audit log record scoped to SOURCE institution
-            PatientMoveLog.objects.create(
-                patient=patient,
-                from_institution=source_institution,
-                to_institution=destination,
-                moved_by=request.user,
-                notes=f"Patient moved by SUPERADMIN '{request.user.username}'"
-            )
-            # Create audit log record scoped to DESTINATION institution
-            PatientMoveLog.objects.create(
-                patient=patient,
-                from_institution=source_institution,
-                to_institution=destination,
-                moved_by=request.user,
-                notes=f"Patient received from '{source_institution.name if source_institution else '?'}' by SUPERADMIN '{request.user.username}'"
-            )
+                patient.institution = destination
+                patient.save(update_fields=['institution', 'updated_at'])
 
-            # ── Notification stub (Story 5.1 prerequisite) ──────────────
-            # TODO (Story 5.1): Create Notification records for both institution admins
+                # Re-home the files: media access is decided by the slug in the path
+                media_move.apply()
+
+                # Create audit log record scoped to SOURCE institution
+                PatientMoveLog.objects.create(
+                    patient=patient,
+                    from_institution=source_institution,
+                    to_institution=destination,
+                    moved_by=request.user,
+                    notes=f"Patient moved by SUPERADMIN '{request.user.username}'"
+                )
+                # Create audit log record scoped to DESTINATION institution
+                PatientMoveLog.objects.create(
+                    patient=patient,
+                    from_institution=source_institution,
+                    to_institution=destination,
+                    moved_by=request.user,
+                    notes=f"Patient received from '{source_institution.name if source_institution else '?'}' by SUPERADMIN '{request.user.username}'"
+                )
+
+                # ── Notification stub (Story 5.1 prerequisite) ──────────────
+                # TODO (Story 5.1): Create Notification records for both institution admins
+        except BaseException:
+            media_move.undo()
+            raise
 
         logger.info(
             "SUPERADMIN '%s' moved patient %d from '%s' to '%s'",
@@ -629,10 +653,19 @@ def superadmin_patient_move(request, patient_id):
             request,
             f"Patient '{patient.baby_name}' successfully moved to '{destination.name}'."
         )
+        if media_move.missing:
+            messages.warning(
+                request,
+                f"{len(media_move.missing)} file(s) of this patient are missing on disk "
+                f"and were not moved: {', '.join(media_move.missing)}"
+            )
+        if media_move.not_removed:
+            messages.warning(
+                request,
+                "These original files could not be removed and may still be reachable "
+                f"by the previous institution: {', '.join(media_move.not_removed)}"
+            )
         return redirect('view-patient', pk=patient.id)
-
-    # Fallback
-    return redirect('manage-patients')
 
 
 # ─────────────────────────────────────────────────────────────────────────────

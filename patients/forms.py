@@ -1,5 +1,6 @@
 from django import forms
 from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import UploadedFile
 from django.utils.translation import gettext_lazy as _
 from django.utils import timezone
 import re
@@ -740,7 +741,8 @@ class AttachmentkForm(forms.ModelForm):
         attachment = self.cleaned_data.get("attachment")
         # Only sanitize if a new file is being uploaded
         # When editing without uploading a new file, this will return the existing file reference
-        if attachment and hasattr(attachment, 'read'):
+        # isinstance, not hasattr(attachment, 'read'): that opens the stored file
+        if isinstance(attachment, UploadedFile):
             # Sanitize the filename to prevent directory traversal and other attacks
             if hasattr(attachment, 'name'):
                 attachment.name = sanitize_filename(attachment.name)

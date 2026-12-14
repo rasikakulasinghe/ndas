@@ -16,6 +16,7 @@ from patients.models import (
     GeneralPaediatricAssessment,
 )
 from video.models import Video
+from institution.media_move import rehome_if_moved
 from users.models import CustomUser
 from users.views import userViewByUsername
 from patients.forms import (
@@ -2108,6 +2109,8 @@ def attachment_add(request, pid):
             )
 
             temp_file.save()
+            # The patient may have been moved while the file was uploading
+            rehome_if_moved(temp_file)
 
             return JsonResponse(
                 {
@@ -2192,6 +2195,9 @@ def attachment_edit(request, pk):
                             except (FileNotFoundError, OSError, Exception):
                                 # Old file doesn't exist or can't be deleted - not critical
                                 pass
+
+                        # The patient may have been moved while the file was uploading
+                        rehome_if_moved(updated_attachment)
 
                         messages.success(
                             request, "Attachment file and details updated successfully."

@@ -16,6 +16,7 @@ from django.db.models import Q
 from django.urls import reverse
 from django.core.exceptions import ValidationError
 
+from institution.media_move import rehome_if_moved
 from patients.models import Bookmark, Patient
 from .models import Video
 from ndas.custom_codes.custom_methods import institution_scope
@@ -52,6 +53,8 @@ def video_add(request, patient_id):
                         raise ValueError('recording_date_before_dob')
 
                 video.save()
+                # The patient may have been moved while the file was uploading
+                rehome_if_moved(video)
 
                 logger.info(f"Video uploaded successfully: {video.id} by user {request.user.id}")
 
@@ -174,7 +177,16 @@ def video_edit(request, video_id):
                         form.add_error('recorded_on', 'Recording date cannot be before patient birth date.')
                         raise ValueError('recording_date_before_dob')
                 
-                updated_video.save()
+                if 'video_file' in request.FILES:
+                    updated_video.save()
+                    rehome_if_moved(updated_video)
+                else:
+                    # A patient move renames the file: a full save would write
+                    # back the name loaded before the move
+                    updated_video.save(update_fields=[
+                        field.name for field in Video._meta.concrete_fields
+                        if not field.primary_key and field.name not in ('video_file', 'patient')
+                    ])
 
                 logger.info(f"Video updated successfully: {video.id} by user {request.user.id}")
                 messages.success(request, "Video information updated successfully.")

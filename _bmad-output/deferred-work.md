@@ -138,3 +138,12 @@
 - source_plan: `_bmad-output/plan-t17-referral-integrity.md`
   summary: Give `notify_referral_received` its own savepoint
   evidence: It runs on `ReferralSent.objects.create()` inside `referral_initiate`'s `atomic()` block; a failed notification insert is swallowed but leaves the transaction unusable, so the whole referral is lost.
+- source_plan: `_bmad-output/plan-t19-patient-move.md`
+  summary: Repair the files of patients moved between institutions before T19
+  evidence: Earlier moves changed only `patient.institution`, so their videos and attachments are still under the old institution's slug: the new institution gets 403, the old one can still fetch them, and the new one's backups omit them. `PatientMoveLog` lists the affected patients; `institution/media_move.py::PatientMediaMove` can re-home them from a management command.
+- source_plan: `_bmad-output/plan-t19-patient-move.md`
+  summary: Stop a patient edit that overlaps a move from writing the old institution back
+  evidence: A patient edit loaded before a move and saved after it saves the whole row, including the old `institution`. The patient returns to the source institution while the files stay under the destination slug, so the source gets 403 on them.
+- source_plan: `_bmad-output/plan-t19-patient-move.md`
+  summary: Delete (or track) the files superseded when a video or attachment is replaced
+  evidence: `video_edit` never deletes the replaced file, and `attachment_edit` reads `old_file` after form validation has already put the new upload on the instance. No record names the old file, so a patient move leaves it under the source slug, where source users can still fetch it.

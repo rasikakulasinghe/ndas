@@ -616,11 +616,10 @@ def validate_attachment_file(value):
     to avoid FileNotFoundError when files are stored on different servers.
     """
     from django.db.models.fields.files import FieldFile
-    from django.core.files.uploadedfile import UploadedFile
 
-    # Skip validation for existing files (not being changed)
-    # Only validate new uploads (InMemoryUploadedFile, TemporaryUploadedFile)
-    if isinstance(value, FieldFile) and not isinstance(value.file, UploadedFile):
+    # Skip validation for existing files (not being changed). Do not touch
+    # value.file here: it opens the stored file, which may have been moved
+    if isinstance(value, FieldFile) and value._committed:
         # This is an existing file that's not being replaced, skip validation
         return
 
