@@ -287,13 +287,13 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** `inst = resolve_institution(request)`; return `HttpResponse('')` when it's None.
 - **Impact:** A 500 on the navbar bell, polled every 60 seconds on every page.
 
-### ADV-39 · edge-case · Reply can reopen a closed referral
+### ~~ADV-39~~ · edge-case · Reply can reopen a closed referral
 - **Location:** `referral/views.py:369-397`
 - **Problem:** The status is checked, then later updated unconditionally, so a concurrent close is undone.
 - **Fix:** Inside `transaction.atomic()`, run `.filter(...).exclude(status=CLOSED).update(...)`, and skip the message if 0 rows were updated.
 - **Impact:** A closed referral flips back to REPLIED.
 
-### ADV-40 · bug · Incoming referrals matched to patients by name
+### ~~ADV-40~~ · bug · Incoming referrals matched to patients by name
 - **Location:** `referral/views.py:515-518`
 - **Problem:** The match is `patient_name == patient.baby_name`, and names like "Baby of X" are common.
 - **Fix:** Store a receiving-side patient link or the source identifiers.
@@ -489,19 +489,19 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** `inst = getattr(request, 'institution', None)`
 - **Impact:** A 500 on every 60-second bell poll.
 
-### EDGE-16 · bug · Reply race, or the sender marks their own referral replied (see T17)
+### ~~EDGE-16~~ · bug · Reply race, or the sender marks their own referral replied (see T17)
 - **Location:** `referral/views.py:394-397`
 - **Problem:** A reply races with close, or the sender posts a message.
 - **Fix:** `.exclude(status=CLOSED).update(...)`, and set REPLIED only when the replier is on the receiving side.
 - **Impact:** A closed referral reopens, and the sender's own note marks it replied.
 
-### EDGE-17 · bug · Wrong notification recipient (see T17)
+### ~~EDGE-17~~ · bug · Wrong notification recipient (see T17)
 - **Location:** `referral/signals.py:73-78`
 - **Problem:** A sending-institution ADMIN (not `from_clinician`) replies.
 - **Fix:** `is_sender_side = instance.sender_institution_id == sent.from_institution_id`, then pick the recipient based on that.
 - **Impact:** The notification goes to a colleague, and the receiving clinician is never notified.
 
-### EDGE-18 · bug · Received referrals matched by `patient_name` (see T17)
+### ~~EDGE-18~~ · bug · Received referrals matched by `patient_name` (see T17)
 - **Location:** `referral/views.py:515-518`
 - **Problem:** Names are blank or duplicated.
 - **Fix:** Store a patient or referral key on `ReferralReceived`, and skip the match when `baby_name` is empty.
@@ -796,7 +796,7 @@ Each GAP finding asks for one test. `gap_shape`, `consumer` and `evidence` come 
 - **Test to change:** Add `refresh_from_db()` and `assertTrue(user.check_password('NewSecurePass456!'))`.
 - **Impact:** The test passes even if `form.save()` were removed, so `update_session_auth_hash` would go untested.
 
-### GAP-13 · regression-gap · Referral close authorization never reached (see T17)
+### ~~GAP-13~~ · regression-gap · Referral close authorization never reached (see T17)
 - **Location:** `referral/views.py:441-450`
 - **Consumer:** `referral/views.py:411` (`referral_close`)
 - **Test to add:** In `referral/tests/test_lifecycle.py` `ClosureTest`, a USER colleague at institution A (not the sender) POSTs close: 403, and the status isn't CLOSED. An ADMIN at institution A can close.

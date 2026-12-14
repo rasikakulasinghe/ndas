@@ -132,3 +132,9 @@
 - source_plan: `_bmad-output/plan-t10-pdf-free-text-escaping.md`
   summary: Wrap long free text in the PDF report tables, which currently runs off the page
   evidence: `reports/utils/pdf_generator.py` passes comments, management plan and the GPA clinical fields to `Table` as plain strings; ReportLab does not wrap those, only breaks them at newlines. Wrapping them in `Paragraph` needs the same `escape()`.
+- source_plan: `_bmad-output/plan-t17-referral-integrity.md`
+  summary: Show the "referral is closed" message when an HTMX reply is rejected
+  evidence: The reply form in `templates/referral/thread_panel.html` uses `hx-swap="innerHTML"`; htmx does not swap 4xx responses and no override exists, so the user sees nothing. Not checked in a browser.
+- source_plan: `_bmad-output/plan-t17-referral-integrity.md`
+  summary: Give `notify_referral_received` its own savepoint
+  evidence: It runs on `ReferralSent.objects.create()` inside `referral_initiate`'s `atomic()` block; a failed notification insert is swallowed but leaves the transaction unusable, so the whole referral is lost.

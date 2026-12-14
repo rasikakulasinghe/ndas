@@ -7,6 +7,7 @@ All Notification.objects.create() calls live here — never in view files.
 Handlers use try/except with logging so a signal failure never breaks a referral action.
 """
 import logging
+from django.db import transaction
 from django.db.models.signals import post_save
 from django.dispatch import receiver, Signal
 from django.urls import reverse
@@ -69,24 +70,28 @@ def notify_referral_replied(sender, instance, created, **kwargs):
             )
             return
 
-        # Recipient = whoever did NOT send this message
-        if instance.sender_id == sent.from_clinician_id:
+        # Recipient = the OTHER side's clinician. Decide sides by institution: the
+        # sender may be an institution ADMIN rather than the assigned clinician.
+        if instance.sender_institution_id == sent.from_institution_id:
             recipient = sent.to_clinician
             recipient_institution = sent.to_institution
         else:
             recipient = sent.from_clinician
             recipient_institution = sent.from_institution
 
-        Notification.objects.create(
-            recipient=recipient,
-            notification_type=NotificationType.REFERRAL_REPLIED,
-            title=f'Reply from {instance.sender_institution.name}',
-            body=instance.body[:200],
-            link=reverse('referral:referral-thread-panel', kwargs={'referral_uuid': instance.referral_uuid}),
-            institution=recipient_institution,
-            added_by=instance.sender,
-            last_edit_by=instance.sender,
-        )
+        # Savepoint: the reply view saves the message inside a transaction, and a
+        # failed notification insert must not roll the reply back with it.
+        with transaction.atomic():
+            Notification.objects.create(
+                recipient=recipient,
+                notification_type=NotificationType.REFERRAL_REPLIED,
+                title=f'Reply from {instance.sender_institution.name}',
+                body=instance.body[:200],
+                link=reverse('referral:referral-thread-panel', kwargs={'referral_uuid': instance.referral_uuid}),
+                institution=recipient_institution,
+                added_by=instance.sender,
+                last_edit_by=instance.sender,
+            )
         logger.info(
             'REFERRAL_REPLIED notification → %s (referral %s)',
             recipient.username, instance.referral_uuid,

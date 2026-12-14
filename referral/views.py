@@ -339,12 +339,15 @@ def referral_reply(request, referral_uuid):
     """
     Submit a clinical opinion reply to a referral thread (FR62, FR64).
 
-    Creates ReferralMessage, updates status to REPLIED on both ReferralSent + ReferralReceived.
+    Creates ReferralMessage. A reply from the receiving side also sets status to REPLIED
+    on both ReferralSent + ReferralReceived.
     Rejects if thread is CLOSED (AC #5).
     """
     from referral.models import ReferralSent, ReferralReceived, ReferralMessage
     from referral.forms import ReferralReplyForm
     from ndas.custom_codes.choice import ReferralStatus
+    from django.db import transaction as db_transaction
+    from django.http import HttpResponse
 
     institution = resolve_institution(request)
 
@@ -360,41 +363,52 @@ def referral_reply(request, referral_uuid):
 
     thread_exists = sent is not None or received is not None
     if not thread_exists or not _is_thread_participant(request.user, sent, received, institution):
-        from django.http import HttpResponse
         return HttpResponse('<p class="text-danger p-3">Referral not found.</p>', status=404)
 
     current_record = sent or received
 
+    closed_response = HttpResponse(
+        '<div class="alert alert-danger m-2">This referral is closed. No further replies are permitted.</div>',
+        status=403,
+    )
+
     # AC #5: Reject reply to CLOSED thread
     if current_record.status == ReferralStatus.CLOSED:
-        from django.http import HttpResponse
-        return HttpResponse(
-            '<div class="alert alert-danger m-2">This referral is closed. No further replies are permitted.</div>',
-            status=403,
-        )
+        return closed_response
 
     form = ReferralReplyForm(request.POST)
     if form.is_valid():
         body = form.cleaned_data['body']
 
-        ReferralMessage.objects.create(
-            referral_uuid=referral_uuid,
-            sender=request.user,
-            sender_institution=institution,
-            body=body,
-            message_type=ReferralMessage.OPINION,
-            added_by=request.user,
-            last_edit_by=request.user,
-        )
-
-        # Update status to REPLIED at BOTH institutions (intentional cross-institution write — NFR22)
         # H1: include updated_at explicitly — queryset .update() bypasses auto_now=True
         from django.utils import timezone as tz
-        now = tz.now()
-        ReferralSent.objects.filter(referral_uuid=referral_uuid).update(
-            status=ReferralStatus.REPLIED, updated_at=now)
-        ReferralReceived.objects.filter(referral_uuid=referral_uuid).update(
-            status=ReferralStatus.REPLIED, updated_at=now)
+        changes = {'updated_at': tz.now(), 'last_edit_by': request.user}
+        # Only a reply from the receiving side marks the referral as replied
+        if received is not None:
+            changes['status'] = ReferralStatus.REPLIED
+
+        with db_transaction.atomic():
+            # Write BOTH institutions' records first (intentional cross-institution
+            # write — NFR22). Excluding CLOSED means a close that landed since the
+            # read above wins, and a close arriving now waits for this transaction.
+            rows = sum(
+                model.objects.filter(referral_uuid=referral_uuid)
+                .exclude(status=ReferralStatus.CLOSED)
+                .update(**changes)
+                for model in (ReferralSent, ReferralReceived)
+            )
+            if not rows:
+                return closed_response
+
+            ReferralMessage.objects.create(
+                referral_uuid=referral_uuid,
+                sender=request.user,
+                sender_institution=institution,
+                body=body,
+                message_type=ReferralMessage.OPINION,
+                added_by=request.user,
+                last_edit_by=request.user,
+            )
 
         logger.info(
             "Clinician '%s' replied to referral %s",
@@ -457,10 +471,16 @@ def referral_close(request, referral_uuid):
     from django.utils import timezone as tz
     now = tz.now()
     with db_transaction.atomic():
-        ReferralSent.objects.filter(referral_uuid=referral_uuid).update(
-            status=ReferralStatus.CLOSED, updated_at=now)
-        ReferralReceived.objects.filter(referral_uuid=referral_uuid).update(
-            status=ReferralStatus.CLOSED, updated_at=now)
+        rows = sum(
+            model.objects.filter(referral_uuid=referral_uuid)
+            .exclude(status=ReferralStatus.CLOSED)
+            .update(status=ReferralStatus.CLOSED, updated_at=now, last_edit_by=request.user)
+            for model in (ReferralSent, ReferralReceived)
+        )
+
+    # Another request closed it since the read above — it sent the notifications
+    if not rows:
+        return _thread_panel_response(request, referral_uuid)
 
     logger.info(
         "Clinician '%s' (inst: %s) closed referral %s",
@@ -510,11 +530,12 @@ def patient_referrals_tab(request, patient_id):
         .order_by('-created_at')
     )
 
-    # Incoming referrals received by this institution for this patient
-    # (patient_name match — ReferralReceived has no direct patient FK)
+    # Incoming referrals received by this institution about this same record, i.e.
+    # a patient later moved here. ReferralReceived has no patient FK, and names are
+    # not unique, so match only on the snapshot's patient_id.
     received_referrals = (
         ReferralReceived.objects
-        .filter(to_institution=institution, patient_name=patient.baby_name or '')
+        .filter(to_institution=institution, snapshot_data__patient_id=patient.id)
         .select_related('from_institution', 'to_institution', 'to_clinician')
         .order_by('-created_at')
     )
