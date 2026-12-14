@@ -1,34 +1,46 @@
-venv
-media
-staticfiles/
-backups/
-restore_uploads/
-private_reports/
-test_db.sqlite3
+# Ignore rules do not affect files that git already tracks.
 
-# Secrets - never commit
+# Python
+__pycache__/
+*.py[cod]
+/venv/
+
+# Test and coverage output
+.coverage
+.coverage.*
+htmlcov/
+
+# Secrets - never commit (the *.example templates stay tracked)
 .env
+.env.*
+!.env*.example
+!.env.README.md
 .env_backups/
 
-# Playwright
-node_modules/
-/test-results/
-/playwright-report/
-/blob-report/
-/playwright/.cache/
+# Databases - may hold patient data
+*.sqlite3*
+/db backup/
 
+# Runtime data - uploads, reports, backups, collected static files, logs
+/media/
+/private_reports/
+/backups/
+/restore_uploads/
+/staticfiles/
+/logs/
+*.log
 
-#Ignore vscode AI rules
-.github\instructions\codacy.instructions.md
-logs/security.log
-logs/django.log
-logs/django.log
-nul
+# Server-specific WSGI entry point (copy from passenger_wsgi.py.example)
+/passenger_wsgi.py
+
+# Local AI tool state and settings
+.claude/settings.local.json
+.claude/settings*Backup*
 .bmad-loop/runs/
 .bmad-loop/cache/
 .bmad-loop/policy.toml
-_bmad/render/
 
-# Python bytecode
-__pycache__/
-*.py[cod]
+# OS artifacts ("nul" appears when a Windows NUL redirect runs in a POSIX shell)
+nul
+.DS_Store
+Thumbs.db
