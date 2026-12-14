@@ -99,7 +99,7 @@
                                     </a>
                                     <button type="button"
                                             class="btn btn-danger"
-                                            onclick="deleteReport('{{ report.file_id }}')"
+                                            data-report-id="{{ report.file_id }}"
                                             title="Delete Report">
                                         <i class="fas fa-trash"></i>
                                     </button>
@@ -132,7 +132,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ request.csp_nonce }}">
 function deleteReport(fileId) {
     if (confirm('Are you sure you want to delete this report? This action cannot be undone.')) {
         fetch(`/reports/delete/${fileId}/`, {
@@ -154,5 +154,11 @@ function deleteReport(fileId) {
         });
     }
 }
+
+document.querySelectorAll('[data-report-id]').forEach(function (button) {
+    button.addEventListener('click', function () {
+        deleteReport(button.dataset.reportId);
+    });
+});
 </script>
 {% endblock %}

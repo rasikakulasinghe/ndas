@@ -73,24 +73,21 @@
               <label>Backup Scope</label>
               <div class="form-check">
                 <input class="form-check-input" type="radio" name="mode" id="ndas_scope_single"
-                       value="single" {% if scope_form.mode.value == 'single' or not scope_form.mode.value %}checked{% endif %}
-                       onchange="ndasToggleBackupScope()">
+                       value="single" {% if scope_form.mode.value == 'single' or not scope_form.mode.value %}checked{% endif %}>
                 <label class="form-check-label" for="ndas_scope_single">
                   This institution only ({{ institution.name }})
                 </label>
               </div>
               <div class="form-check">
                 <input class="form-check-input" type="radio" name="mode" id="ndas_scope_multi"
-                       value="multi" {% if scope_form.mode.value == 'multi' %}checked{% endif %}
-                       onchange="ndasToggleBackupScope()">
+                       value="multi" {% if scope_form.mode.value == 'multi' %}checked{% endif %}>
                 <label class="form-check-label" for="ndas_scope_multi">
                   Selected institutions
                 </label>
               </div>
               <div class="form-check">
                 <input class="form-check-input" type="radio" name="mode" id="ndas_scope_system"
-                       value="system" {% if scope_form.mode.value == 'system' %}checked{% endif %}
-                       onchange="ndasToggleBackupScope()">
+                       value="system" {% if scope_form.mode.value == 'system' %}checked{% endif %}>
                 <label class="form-check-label" for="ndas_scope_system">
                   Entire system (all institutions)
                 </label>
@@ -111,12 +108,15 @@
             </button>
           </form>
           {% if is_superadmin %}
-          <script>
+          <script nonce="{{ request.csp_nonce }}">
             function ndasToggleBackupScope() {
               var multiSelected = document.getElementById('ndas_scope_multi').checked;
               document.getElementById('ndas_scope_multi_institutions').style.display = multiSelected ? '' : 'none';
             }
-            // Run once on page load (not only on the radios' onchange) so a
+            document.querySelectorAll('input[name="mode"]').forEach(function (radio) {
+              radio.addEventListener('change', ndasToggleBackupScope);
+            });
+            // Run once on page load (not only when a radio changes) so a
             // re-rendered form (e.g. after a validation error) with
             // mode=multi already checked shows the institutions panel
             // immediately, without requiring a manual click first.

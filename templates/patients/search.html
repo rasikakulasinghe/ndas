@@ -15,14 +15,14 @@
 <form action="{% url 'search-results'%}" method="POST">
 {% csrf_token %}
 
-          <select class="form-control form-select" name="combo_record_type" onchange="CRT(this)" required>
+          <select class="form-control form-select" name="combo_record_type" required>
             <option value="">Click here to select record type...</option>
             <option value="rtype_pt">Patient</option>
             <option value="rtype_user">User</option>
           </select>
           </br>
 
-          <div style="display:none;" id="combo_pt_param_type" ><select class="form-control form-select"name="combo_pt_param_type" onchange="CPPT(this)" >
+          <div style="display:none;" id="combo_pt_param_type" ><select class="form-control form-select"name="combo_pt_param_type" >
             <option value="">Click here to select patients parameters...</option>
             <option value="pts_bht">BHT</option>
             <option value="pts_phn">PHN</option>
@@ -48,7 +48,7 @@
 </form>
 
     <!-- JavaScript -->
-    <script type="text/javascript">
+    <script type="text/javascript" nonce="{{ request.csp_nonce }}">
 
       function CRT(select){
         if(select.value=="rtype_pt"){
@@ -63,7 +63,7 @@
       }
 
       function CPPT(select){
-        if(select.value!="0"){
+        if(select.value!=""){
           document.getElementById('search_text').style.display = "block";
         } else {
           document.getElementById('search_text').style.display = "none";
@@ -104,6 +104,13 @@
         document.getElementById('combo_users').style.display = "none";
         document.getElementById('search_text').style.display = "none";
       }
+
+      document.querySelector('select[name="combo_record_type"]').addEventListener('change', function(){
+        CRT(this);
+      });
+      document.querySelector('select[name="combo_pt_param_type"]').addEventListener('change', function(){
+        CPPT(this);
+      });
       
       </script>
 

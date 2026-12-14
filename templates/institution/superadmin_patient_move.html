@@ -203,7 +203,7 @@
 
 {% block extra_js %}
 {% if step == 'confirm' %}
-<script>
+<script nonce="{{ request.csp_nonce }}">
 (function(){
   var input = document.getElementById('institution_name_confirm');
   var btn = document.getElementById('execute-btn');

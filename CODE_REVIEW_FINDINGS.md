@@ -149,7 +149,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Add `@ratelimit(key='user', rate='5/m', method='DELETE')` and `@ratelimit(key='ip', rate='10/m', method='DELETE')`. Give `bookmark_add` `@require_http_methods(['GET','POST'])` and a rate limit.
 - **Impact:** An unthrottled password-guessing oracle, and expensive hashing becomes a DoS vector.
 
-### ADV-16 · bug · Inline scripts and handlers blocked by CSP
+### ~~ADV-16~~ · bug · Inline scripts and handlers blocked by CSP
 - **Location:** `templates/institution/superadmin_patient_move.html:189, 206`; `backup/templates/backup/create.html:77-93, 114`; `reports/templates/reports/history.html:102, 135`; `templates/patients/search.html:18, 25, 51`; `templates/src/advance_search.html:49, 77, 166`; `templates/404.html:57`; `templates/500.html:46`; `static/js/manager.js:134`
 - **Problem:** Inline `<script>` tags without a nonce, inline `on*=` handlers and `javascript:` URLs are all blocked by `CSP_SCRIPT_SRC`.
 - **Fix:** Add `nonce="{{ request.csp_nonce }}"` to the script tags, and move the handlers to `addEventListener` in nonced or static JS.

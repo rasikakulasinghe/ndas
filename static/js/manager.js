@@ -136,11 +136,17 @@ document.addEventListener('DOMContentLoaded', function() {
                                 <i class="fas fa-search fa-3x text-muted mb-4"></i>
                                 <h4 class="text-muted mb-3">No Results Found</h4>
                                 <p class="text-muted mb-4">Try adjusting your search terms or clear the search to see all patients.</p>
-                                <button class="btn btn-primary" onclick="document.getElementById('searchInput').value=''; document.querySelector('.search-empty-state').remove(); document.querySelector('.table-responsive').style.display=''; document.querySelectorAll('#patientsTable tbody tr').forEach(r => r.style.display='');">
+                                <button type="button" class="btn btn-primary">
                                     <i class="fas fa-times mr-2"></i>Clear Search
                                 </button>
                             </div>
                         `;
+                        searchEmpty.querySelector('button').addEventListener('click', function() {
+                            document.getElementById('searchInput').value = '';
+                            searchEmpty.remove();
+                            document.querySelector('.table-responsive').style.display = '';
+                            document.querySelectorAll('#patientsTable tbody tr').forEach(r => r.style.display = '');
+                        });
                         if (tableContainer) {
                             tableContainer.parentNode.insertBefore(searchEmpty, tableContainer.nextSibling);
                         }
