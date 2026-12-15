@@ -2324,16 +2324,23 @@ def attachment_delete(request, pk):
         _att_name = attachment_name
         _patient_name = patient.baby_name
 
-        # 6. Delete file from storage
-        if attachment.attachment:
-            try:
-                attachment.attachment.delete(save=False)
-            except Exception as e:
-                logger.warning(f"Failed to delete attachment file: {e}")
+        # 6. Remember the file; it is removed only after the row delete commits
+        file_field = attachment.attachment
+        file_name = file_field.name if file_field else None
+        file_storage = file_field.storage if file_field else None
 
-        # 7. Perform deletion — audit log deferred to post-commit
+        def _remove_attachment_file():
+            if not file_name:
+                return
+            try:
+                file_storage.delete(file_name)
+            except Exception as e:
+                logger.warning(f"Failed to delete attachment file {file_name}: {e}")
+
+        # 7. Perform deletion — file removal and audit log deferred to post-commit
         with transaction.atomic():
             attachment.delete()
+            transaction.on_commit(_remove_attachment_file)
             transaction.on_commit(lambda: logger.info(
                 f"Deletion successful: user={_uname}, "
                 f"entity=Attachment, name={_att_name}, id={pk}, "

@@ -153,3 +153,6 @@
 - source_plan: `_bmad-output/plan-t12-per-institution-identifiers.md`
   summary: Scope the backup restore's patient identifier preflight (`backup/restore_apply.py`, `PATIENT_IDENTIFIER_FIELDS`) per institution
   evidence: It checks `bht`/`nnc_no`/`ptc_no`/`pc_no`/`pin` against all patients and within the whole archive, so after T12 it can reject a valid restore where two institutions share a number.
+- source_plan: `_bmad-output/plan-t24-delete-row-before-file.md`
+  summary: Fix `VideoDeleteViewTest` superuser cases (and failing `patients.tests.test_views` dashboard, birth-weight and patient-delete tests), which fail with 302 or errors
+  evidence: Seen during the T24 run; the superuser test client is redirected (probably the institution middleware). Not compared against the baseline commit.

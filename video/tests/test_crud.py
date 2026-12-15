@@ -303,6 +303,30 @@ class VideoDeleteViewTest(VideoTestBase):
         self.assertTrue(data.get('success'), msg=data)
         self.assertFalse(Video.objects.filter(pk=self.video.pk).exists())
 
+    def test_file_removed_only_after_row_delete_commits(self):
+        from unittest import mock
+        from django.core.files.storage import FileSystemStorage
+        with mock.patch.object(FileSystemStorage, 'delete') as storage_delete:
+            with self.captureOnCommitCallbacks(execute=False) as callbacks:
+                response = self._delete_request(self.video.pk, self.PASSWORD, self.staff_user)
+            self.assertTrue(json.loads(response.content).get('success'))
+            self.assertFalse(Video.objects.filter(pk=self.video.pk).exists())
+            storage_delete.assert_not_called()  # nothing removed before commit
+            for callback in callbacks:
+                callback()
+            storage_delete.assert_any_call('videos/test_video_001.mp4')
+
+    def test_file_kept_when_row_delete_fails(self):
+        from unittest import mock
+        from django.core.files.storage import FileSystemStorage
+        with mock.patch.object(FileSystemStorage, 'delete') as storage_delete, \
+                mock.patch.object(Video, 'delete', side_effect=RuntimeError('db down')):
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self._delete_request(self.video.pk, self.PASSWORD, self.staff_user)
+            self.assertEqual(response.status_code, 500)
+            storage_delete.assert_not_called()
+        self.assertTrue(Video.objects.filter(pk=self.video.pk).exists())
+
     def test_non_owner_cannot_delete(self):
         response = self._delete_request(self.video.pk, 'OtherPass123!', self.other_staff)
         self.assertEqual(response.status_code, 403)

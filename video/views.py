@@ -12,6 +12,7 @@ from django.http import JsonResponse, HttpResponseForbidden, Http404
 from django.core.paginator import Paginator
 from django.views.decorators.http import require_http_methods
 from django.utils import timezone
+from django.db import transaction
 from django.db.models import Q
 from django.urls import reverse
 from django.core.exceptions import ValidationError
@@ -594,15 +595,24 @@ def video_delete(request, video_id):
         video_name = get_entity_display_name(video)
         video_title = video.title or 'Unknown'
 
-        # 6. Delete the video file from storage
-        if video.video_file:
+        # 6. Delete the row first; remove the stored file only after commit,
+        # so a failed delete never leaves a row pointing at a missing file.
+        file_field = video.video_file
+        file_name = file_field.name if file_field else None
+        file_storage = file_field.storage if file_field else None
+
+        def _remove_video_file():
+            if not file_name:
+                return
             try:
-                video.video_file.delete(save=False)
+                file_storage.delete(file_name)
             except Exception as e:
-                logger.warning(f"Failed to delete video file: {e}")
+                logger.warning(f"Failed to delete video file {file_name}: {e}")
 
         # 7. Perform deletion
-        video.delete()
+        with transaction.atomic():
+            video.delete()
+            transaction.on_commit(_remove_video_file)
 
         # 8. Audit log
         logger.info(
