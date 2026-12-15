@@ -195,7 +195,7 @@ def report_builder(request):
             logger.error(f'Report generation error: {str(e)}', exc_info=True)
 
             context = {
-                'error': f'Error generating report: {str(e)}',
+                'error': 'Error generating report. Please try again or contact support.',
                 'start_date': start_date.isoformat() if start_date else '',
                 'end_date': end_date.isoformat() if end_date else ''
             }

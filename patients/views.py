@@ -1430,7 +1430,8 @@ def bookmark_manager(request):
     except PermissionDenied:
         raise
     except Exception as e:
-        messages.error(request, f"Error loading bookmark records: {str(e)}")
+        logger.exception("Error loading bookmark records")
+        messages.error(request, "Error loading bookmark records. Please try again or contact support.")
         return render(request, "bookmark/manager.html", {
             "bookmark_page_obj": None,
             "bookmark_stats": {'total': 0, 'patient': 0, 'video': 0, 'assessment': 0},
@@ -2127,7 +2128,7 @@ def attachment_add(request, pid):
             return JsonResponse(
                 {
                     "success": False,
-                    "msg": f"Error saving file: {str(e)}",
+                    "msg": "Error saving file. Please try again or contact support.",
                 },
                 status=500
             )
@@ -2398,7 +2399,8 @@ def cdic_assessment_add(request, pid):
                 messages.success(request, "New CDIC record added successfully.")
                 return redirect("cdic-assessment-view", cdic_record.id)
             except Exception as e:
-                messages.error(request, f"Error saving CDIC record: {str(e)}")
+                logger.exception("Error saving CDIC record")
+                messages.error(request, "Error saving CDIC record. Please try again or contact support.")
                 return render(
                     request,
                     "cdic_record/add.html",
@@ -2579,7 +2581,8 @@ def cdic_assessment_manager(request):
         return render(request, "cdic_record/manager.html", context)
         
     except Exception as e:
-        messages.error(request, f"Error loading CDIC assessment records: {str(e)}")
+        logger.exception("Error loading CDIC assessment records")
+        messages.error(request, "Error loading CDIC assessment records. Please try again or contact support.")
         return render(request, "cdic_record/manager.html", {
             "cdic_record_list": None,
             "cdic_stats": {'total': 0, 'completed': 0, 'pending': 0, 'this_week': 0},
@@ -2678,7 +2681,8 @@ def cdic_assessment_manager_by_patients(request, pid):
         return render(request, "cdic_record/manager.html", context)
         
     except Exception as e:
-        messages.error(request, f"Error loading CDIC assessment records for patient: {str(e)}")
+        logger.exception("Error loading CDIC assessment records for patient")
+        messages.error(request, "Error loading CDIC assessment records for patient. Please try again or contact support.")
         return redirect("view-patient", pk=pid)
 
 
@@ -2820,7 +2824,8 @@ def hine_assessment_add(request, pid):
                 messages.success(request, "New HINE assessment record created successfully.")
                 return redirect("hine-assessment-view", hine_record.id)
             except Exception as e:
-                messages.error(request, f"Error saving HINE record: {str(e)}")
+                logger.exception("Error saving HINE record")
+                messages.error(request, "Error saving HINE record. Please try again or contact support.")
                 return render(
                     request, "hine/add.html", {"patient": sp, "hine_form": hine_form}
                 )
@@ -2996,7 +3001,8 @@ def hine_assessment_manager(request):
         return render(request, "hine/manager.html", context)
         
     except Exception as e:
-        messages.error(request, f"Error loading HINE assessment records: {str(e)}")
+        logger.exception("Error loading HINE assessment records")
+        messages.error(request, "Error loading HINE assessment records. Please try again or contact support.")
         return render(request, "hine/manager.html", {
             "patient": None,
             "hine_record_list": None,
@@ -3079,7 +3085,8 @@ def hine_assessment_manager_by_patients(request, pid):
         return render(request, "hine/manager.html", context)
         
     except Exception as e:
-        messages.error(request, f"Error loading HINE assessment records for patient: {str(e)}")
+        logger.exception("Error loading HINE assessment records for patient")
+        messages.error(request, "Error loading HINE assessment records for patient. Please try again or contact support.")
         return redirect("view-patient", pk=pid)
 
 
@@ -3223,7 +3230,8 @@ def da_assessment_add(request, pid):
                 )
                 return redirect("da-assessment-view", da_record.id)
             except Exception as e:
-                messages.error(request, f"Error saving developmental assessment record: {str(e)}")
+                logger.exception("Error saving developmental assessment record")
+                messages.error(request, "Error saving developmental assessment record. Please try again or contact support.")
                 # Pass the form data without the unsaved instance to avoid RelatedObjectDoesNotExist
                 return render(
                     request,
@@ -3416,7 +3424,8 @@ def da_assessment_manager(request):
         return render(request, "develop_assemnt/manager.html", context)
         
     except Exception as e:
-        messages.error(request, f"Error loading developmental assessment records: {str(e)}")
+        logger.exception("Error loading developmental assessment records")
+        messages.error(request, "Error loading developmental assessment records. Please try again or contact support.")
         return render(request, "develop_assemnt/manager.html", {
             "patient": None,
             "da_record_list": None,
@@ -3527,7 +3536,8 @@ def da_assessment_manager_by_patients(request, pid):
         return render(request, "develop_assemnt/manager.html", context)
         
     except Exception as e:
-        messages.error(request, f"Error loading developmental assessment records for patient: {str(e)}")
+        logger.exception("Error loading developmental assessment records for patient")
+        messages.error(request, "Error loading developmental assessment records for patient. Please try again or contact support.")
         return redirect("view-patient", pk=pid)
 
 

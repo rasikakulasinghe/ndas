@@ -456,7 +456,7 @@ def superadmin_reports(request):
                 "Report generation failed for SUPERADMIN '%s', scope='%s': %s",
                 request.user.username, scope, str(e)
             )
-            messages.error(request, f"Report generation failed: {str(e)}")
+            messages.error(request, "Report generation failed. Please try again or contact support.")
 
     return render(request, 'institution/superadmin_reports.html', {
         'institutions': institutions,

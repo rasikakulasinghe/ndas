@@ -578,3 +578,21 @@ class PrivateReportStorageTest(ReportSecurityBase):
                 path = generate()
                 self.assertIn(path, self._files(self.private_root))
                 self.assertEqual(self._files(self.media_root), [])
+
+
+@STATIC_OVERRIDE
+class ExceptionTextNotEchoedTest(ReportSecurityBase):
+    """T20 (ADV-33/34, EDGE-31): a failing export must not show the exception text."""
+
+    def test_report_builder_error_hides_exception_text(self):
+        self.client.force_login(self.staff_a)
+        secret = "OperationalError at C:/zq7leak/path/db.sqlite3"
+        with patch(
+            'reports.views.ExcelReportGenerator.generate',
+            side_effect=Exception(secret),
+        ):
+            response = self.client.post(reverse('reports:builder'), {'patients': 'on'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("zq7leak", response.content.decode())
+        self.assertIn('Error generating report', response.content.decode())

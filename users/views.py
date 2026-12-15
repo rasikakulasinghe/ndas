@@ -293,7 +293,8 @@ def userEdit(request, pk):
                 return redirect('user-view', pk=updated_user.pk)
                 
             except Exception as e:
-                messages.error(request, f'Error updating profile: {str(e)}')
+                logger.exception("Error updating profile")
+                messages.error(request, 'Error updating profile. Please try again or contact support.')
                 # Re-display the form with errors
                 return render(request, 'users/user_edit.html', {
                     'form': user_form,
@@ -857,7 +858,8 @@ def admin_user_edit(request, pk):
                 messages.success(request, f'User "{updated_user.username}" updated successfully!')
                 return redirect('admin-user-list')
             except Exception as e:
-                messages.error(request, f'Error updating user: {str(e)}')
+                logger.exception("Error updating user")
+                messages.error(request, 'Error updating user. Please try again or contact support.')
         else:
             messages.error(request, 'Please correct the errors below.')
     else:
@@ -1009,7 +1011,8 @@ def admin_user_toggle_status(request, pk):
         
         messages.success(request, f'User "{user.username}" has been {status}.')
     except Exception as e:
-        messages.error(request, f'Error updating user status: {str(e)}')
+        logger.exception("Error updating user status")
+        messages.error(request, 'Error updating user status. Please try again or contact support.')
     
     return redirect('admin-user-list')
 
@@ -1174,7 +1177,8 @@ def subscription_update(request):
                 return redirect('admin-user-list')
 
             except Exception as e:
-                messages.error(request, f'Error updating subscription: {str(e)}')
+                logger.exception("Error updating subscription")
+                messages.error(request, 'Error updating subscription. Please try again or contact support.')
         else:
             messages.error(request, 'Please correct the errors below.')
     else:

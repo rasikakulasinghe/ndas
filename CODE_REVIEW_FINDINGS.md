@@ -251,13 +251,13 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Build the PDF in a `BytesIO` and stream it, and add a periodic purge.
 - **Impact:** Unbounded disk use and PHI retention; combined with ADV-02, it's a leak.
 
-### ADV-33 · performance · Exports built synchronously in the request; error text echoed
+### ~~ADV-33~~ · performance · Exports built synchronously in the request; error text echoed
 - **Location:** `reports/views.py:164-202`; `institution/views.py:433-470`
 - **Problem:** Exports run in the request thread, and the error branch returns `str(e)`.
 - **Fix:** Use the detached-command pattern from `backup`, and show a generic error.
 - **Impact:** Worker timeouts, and internal details leak to users.
 
-### ADV-34 · security · Exception text echoed to users
+### ~~ADV-34~~ · security · Exception text echoed to users
 - **Location:** `patients/views.py:2110, 3184`; `users/views.py:276, 804, 941, 1096`
 - **Problem:** `str(e)` is sent back to the client.
 - **Fix:** `logger.exception(...)`, then return a generic message.
@@ -579,7 +579,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Delete the row in `atomic`, then delete the file with `transaction.on_commit`.
 - **Impact:** The row points at a missing file.
 
-### EDGE-31 · security · Raw exception sent to the client (see T20)
+### ~~EDGE-31~~ · security · Raw exception sent to the client (see T20)
 - **Location:** `patients/views.py:2110` (also `reports/views.py:198`)
 - **Problem:** An exception while saving.
 - **Fix:** Return a generic message.
