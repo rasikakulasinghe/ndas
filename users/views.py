@@ -23,7 +23,6 @@ from .models import DeveloperContacts, Subscription
 from .utils import (
     log_user_activity,
     create_or_update_user_session,
-    log_logout_activity,
     send_email_verification,
     check_email_verification_required,
     get_user_activity_summary,
@@ -237,11 +236,7 @@ def loginPage(request):
             return render(request, 'users/login.html', {'logged_user': logged_user, 'developer': developer})
 
 def logoutPage(request):
-    user = request.user
-    if user.is_authenticated:
-        # Log logout activity
-        log_logout_activity(request, user)
-    
+    # logout() fires user_logged_out, whose receiver (users.middleware.log_user_logout) writes the audit row; logging here too duplicated it.
     logout(request)
     messages.success(request, 'You have been logged out successfully!')
     return redirect('user-login')

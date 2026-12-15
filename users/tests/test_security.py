@@ -628,6 +628,12 @@ class ClientIpAuditTest(UserSecurityBase):
         self.assertEqual(self._logged_ips(UserActivityLog.LOGIN_SUCCESS), ['203.0.113.9'])
         self.assertEqual(UserSession.objects.get(user=self.staff_a).ip_address, '203.0.113.9')
 
+    def test_logout_writes_exactly_one_audit_row(self):
+        self._login()
+        self.client.get(reverse('user-logout'))
+        self.assertEqual(
+            UserActivityLog.objects.filter(user=self.staff_a, login_status=UserActivityLog.LOGOUT).count(), 1)
+
     @override_settings(RATELIMIT_ENABLE=True)
     def test_login_and_logout_work_without_any_client_address(self):
         """Unix socket with no trusted header: REMOTE_ADDR is empty."""
