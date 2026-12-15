@@ -161,6 +161,45 @@ class AdminActivityLogScopingTest(UserSecurityBase):
         self.assertIn(self.staff_b.pk, user_ids_in_logs)
 
 
+@override_settings(MULTI_INSTITUTION_ENABLED=False)
+@STATIC_OVERRIDE
+class AdminActivityLogPhase1Test(UserSecurityBase):
+    """T14: request.institution is never set in Phase 1; the view must not 500
+    or list superusers for an admin without an institution."""
+
+    def setUp(self):
+        super().setUp()
+        UserActivityLog.objects.create(
+            user=self.staff_a, login_timestamp=timezone.now(),
+            login_status='success', ip_address='127.0.0.1',
+        )
+        UserActivityLog.objects.create(
+            user=self.staff_b, login_timestamp=timezone.now(),
+            login_status='success', ip_address='127.0.0.2',
+        )
+        UserActivityLog.objects.create(
+            user=self.superuser, login_timestamp=timezone.now(),
+            login_status='success', ip_address='127.0.0.3',
+        )
+
+    def _logged_user_ids(self, user):
+        self.client.force_login(user)
+        response = self.client.get(reverse('admin-activity-logs'))
+        self.assertEqual(response.status_code, 200, response.get('Location'))
+        return {log.user_id for log in response.context['page_obj'].object_list}
+
+    def test_admin_with_institution_sees_only_own_logs(self):
+        ids = self._logged_user_ids(self.staff_a)
+        self.assertEqual(ids, {self.staff_a.pk})
+
+    def test_admin_without_institution_sees_no_logs(self):
+        orphan = User.objects.create_user(
+            username='orphan', password='StaffPass123!', email='orphan@test.com',
+            is_staff=True, institution=None, mobile_primary='0700000009',
+        )
+        self.assertEqual(self._logged_user_ids(orphan), set())
+
+
 @STATIC_OVERRIDE
 class AdminUserCrudInstitutionScopingTest(UserSecurityBase):
     """

@@ -6,6 +6,7 @@ Referral system views.
 import logging
 import uuid
 
+from django.http import Http404
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.utils.html import escape
@@ -589,12 +590,13 @@ def notification_count(request):
     Returns an empty fragment (no badge) when count is zero or institution context is absent.
     """
     from django.http import HttpResponse
-    if not request.institution:
+    inst = resolve_institution(request)
+    if not inst:
         return HttpResponse('')
     from referral.models import Notification
     count = Notification.objects.filter(
         recipient=request.user,
-        institution=request.institution,
+        institution=inst,
         is_read=False,
     ).count()
     return render(request, 'referral/notification_count_badge.html', {'count': count})
@@ -613,10 +615,14 @@ def notification_panel(request):
     Loaded into #notification-panel-container on bell click.
     """
     from referral.models import Notification
-    notifications = Notification.objects.filter(
-        recipient=request.user,
-        institution=request.institution,
-    ).order_by('-created_at')[:20]
+    inst = resolve_institution(request)
+    if inst is None:
+        notifications = Notification.objects.none()
+    else:
+        notifications = Notification.objects.filter(
+            recipient=request.user,
+            institution=inst,
+        ).order_by('-created_at')[:20]
     return render(request, 'referral/notification_panel.html', {
         'notifications': notifications,
     })
@@ -633,11 +639,14 @@ def notification_mark_read(request, pk):
     prevent cross-user reads.
     """
     from referral.models import Notification
+    inst = resolve_institution(request)
+    if inst is None:
+        raise Http404("No notification found.")
     notif = get_object_or_404(
         Notification,
         id=pk,
         recipient=request.user,
-        institution=request.institution,
+        institution=inst,
     )
     if not notif.is_read:
         notif.is_read = True
@@ -659,17 +668,21 @@ def notification_mark_all_read(request):
     Returns re-rendered panel for HTMX swap into #notification-panel-container.
     """
     from referral.models import Notification
-    Notification.objects.filter(
-        recipient=request.user,
-        institution=request.institution,
-        is_read=False,
-    ).update(is_read=True)
+    inst = resolve_institution(request)
+    if inst is None:
+        notifications = Notification.objects.none()
+    else:
+        Notification.objects.filter(
+            recipient=request.user,
+            institution=inst,
+            is_read=False,
+        ).update(is_read=True)
 
-    # Re-render panel showing all-read state
-    notifications = Notification.objects.filter(
-        recipient=request.user,
-        institution=request.institution,
-    ).order_by('-created_at')[:20]
+        # Re-render panel showing all-read state
+        notifications = Notification.objects.filter(
+            recipient=request.user,
+            institution=inst,
+        ).order_by('-created_at')[:20]
     return render(request, 'referral/notification_panel.html', {
         'notifications': notifications,
     })

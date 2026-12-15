@@ -99,3 +99,42 @@ class NotificationCountViewTest(NotificationBellBase):
         response = client.get(url)
         self.assertEqual(response.status_code, 302)
         self.assertIn('/login', response['Location'])
+
+
+@override_settings(MULTI_INSTITUTION_ENABLED=False, RATELIMIT_ENABLE=False)
+class NotificationViewsPhase1Test(NotificationBellBase):
+    """T14: request.institution is never set in Phase 1; the views must not 500."""
+
+    def setUp(self):
+        super().setUp()
+        self.client = Client()
+        self.client.force_login(self.user)
+        self.notif = Notification.objects.create(
+            recipient=self.user, institution=self.inst,
+            notification_type=NotificationType.REFERRAL_RECEIVED,
+            title='Phase 1 notification', body='Phase 1 body', link='/referral/inbox/',
+            added_by=self.superadmin, last_edit_by=self.superadmin,
+        )
+
+    def test_count_returns_badge(self):
+        response = self.client.get(reverse('referral:notification-count'))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'badge', response.content)
+
+    def test_panel_lists_notification(self):
+        response = self.client.get(reverse('referral:notification-panel'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Phase 1 notification')
+
+    def test_mark_read_marks_notification(self):
+        response = self.client.post(
+            reverse('referral:notification-mark-read', kwargs={'pk': self.notif.pk}))
+        self.assertEqual(response.status_code, 302)
+        self.notif.refresh_from_db()
+        self.assertTrue(self.notif.is_read)
+
+    def test_mark_all_read_marks_notification(self):
+        response = self.client.post(reverse('referral:notification-mark-all-read'))
+        self.assertEqual(response.status_code, 200)
+        self.notif.refresh_from_db()
+        self.assertTrue(self.notif.is_read)

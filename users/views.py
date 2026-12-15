@@ -1040,9 +1040,15 @@ def admin_activity_logs(request):
     if request.user.is_superuser:
         activities = UserActivityLog.objects.select_related('user').all().order_by('-login_timestamp')
     else:
-        activities = UserActivityLog.objects.select_related('user').filter(
-            user__institution=request.institution
-        ).order_by('-login_timestamp')
+        # request.institution is absent in Phase 1; filtering on None would
+        # list every superuser (institution=None), so show nothing instead.
+        _inst = getattr(request, 'institution', None) or request.user.institution
+        if _inst is None:
+            activities = UserActivityLog.objects.none()
+        else:
+            activities = UserActivityLog.objects.select_related('user').filter(
+                user__institution=_inst
+            ).order_by('-login_timestamp')
 
     paginator = Paginator(activities, 100)
     page_number = request.GET.get('page')

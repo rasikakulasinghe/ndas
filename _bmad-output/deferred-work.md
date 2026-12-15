@@ -34,9 +34,6 @@
   summary: T13 -- Deny access for deactivated institutions and institution=None non-superusers (ADV-42, EDGE-12, EDGE-13, EDGE-14)
   evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
 - source_plan: none
-  summary: T14 -- Fix request.institution AttributeError in Phase 1 (ADV-38, ADV-47, EDGE-15)
-  evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
-- source_plan: none
   summary: T15 -- Preserve expired_username across logout() session flush (ADV-44, EDGE-11)
   evidence: Split from CODE_REVIEW_FINDINGS.md intent on 2026-12-11; user chose to build T1+T2 (user privilege hierarchy) first.
 - source_plan: none
