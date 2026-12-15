@@ -1729,9 +1729,12 @@ class Attachment(TimeStampedModel, UserTrackingMixin):
         """Override save to handle metadata extraction and validation"""
         is_new = self.pk is None
 
-        # Extract metadata if new file
+        # Extract metadata if new file, or if the file was replaced (an
+        # uncommitted FieldFile is a fresh upload not yet stored)
         if self.attachment and (
-            is_new or "attachment" in kwargs.get("update_fields", [])
+            is_new
+            or "attachment" in (kwargs.get("update_fields") or [])
+            or not self.attachment._committed
         ):
             self._extract_file_metadata()
             self._determine_attachment_type()

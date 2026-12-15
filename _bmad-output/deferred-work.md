@@ -147,3 +147,9 @@
 - source_plan: `_bmad-output/plan-t19-patient-move.md`
   summary: Delete (or track) the files superseded when a video or attachment is replaced
   evidence: `video_edit` never deletes the replaced file, and `attachment_edit` reads `old_file` after form validation has already put the new upload on the instance. No record names the old file, so a patient move leaves it under the source slug, where source users can still fetch it.
+- source_plan: `_bmad-output/plan-t7-attachment-metadata-refresh.md`
+  summary: Fix `LatestAssessmentTiebreakerTest.test_get_latest_gma_assessment_breaks_tie_by_id`, which errors in `patients/tests/test_models.py`
+  evidence: Fails at the baseline commit too: `Video.clean` rejects a `recorded_on` earlier than the patient's birth date.
+- source_plan: `_bmad-output/plan-t7-attachment-metadata-refresh.md`
+  summary: Re-run the virus scan (and reset `scan_result`) when an attachment's file is replaced
+  evidence: `Attachment.save()` schedules the scan only when `is_new`, so a replaced file keeps the old scan verdict.

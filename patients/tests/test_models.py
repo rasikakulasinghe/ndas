@@ -331,3 +331,60 @@ class BookmarkVideoMappingTest(TestCase):
         )
         with self.assertRaises(ValidationError):
             bookmark.save()
+
+
+class AttachmentMetadataRefreshTest(TestCase):
+    """T7 (ADV-36, EDGE-29): replacing an attachment's file must refresh
+    file_size, original_filename and mime_type, not keep the old values."""
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        from django.test import override_settings
+
+        self._media = tempfile.mkdtemp()
+        self._override = override_settings(MEDIA_ROOT=self._media)
+        self._override.enable()
+        self.addCleanup(shutil.rmtree, self._media, ignore_errors=True)
+        self.addCleanup(self._override.disable)
+
+        self.user = User.objects.create_user(
+            username='att_meta_user', password='Testpass1!',
+            email='att_meta_user@example.com', is_staff=True,
+        )
+        self.patient = Patient.objects.create(
+            bht='BHT-ATT-001', baby_name='Attachment Baby', mother_name='Mother',
+            gender='Male', dob_tob=timezone.now() - timezone.timedelta(days=30),
+            mo_delivery='Normal vaginal delivery (NVD)', pog_wks=38, pog_days=0,
+            birth_weight=3000, ofc=34, tp_mobile='0771234567', added_by=self.user,
+        )
+
+    def _make(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from patients.models import Attachment
+        return Attachment.objects.create(
+            patient=self.patient, title='Notes', attachment_type='document',
+            attachment=SimpleUploadedFile('first.txt', b'abc', content_type='text/plain'),
+            added_by=self.user, last_edit_by=self.user,
+        )
+
+    def test_replacing_file_refreshes_metadata(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        att = self._make()
+        self.assertEqual(att.file_size, 3)
+        att = type(att).objects.get(pk=att.pk)
+        att.attachment = SimpleUploadedFile('second.txt', b'0123456789', content_type='text/plain')
+        att.save()
+        att.refresh_from_db()
+        self.assertEqual(att.file_size, 10)
+        self.assertIn('second', att.original_filename)
+        self.assertEqual(att.mime_type, 'text/plain')
+
+    def test_plain_edit_keeps_metadata(self):
+        att = self._make()
+        att = type(att).objects.get(pk=att.pk)
+        size, name = att.file_size, att.original_filename
+        att.title = 'Renamed'
+        att.save()
+        att.refresh_from_db()
+        self.assertEqual((att.file_size, att.original_filename), (size, name))
