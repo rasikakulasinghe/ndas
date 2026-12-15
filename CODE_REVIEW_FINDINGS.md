@@ -299,7 +299,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Store a receiving-side patient link or the source identifiers.
 - **Impact:** Referrals appear on the wrong patient.
 
-### ADV-41 · security · Clinician enumeration and unpaginated inbox
+### ~~ADV-41~~ · security · Clinician enumeration and unpaginated inbox
 - **Location:** `referral/views.py:144-189, 205-252`
 - **Problem:** Any user can list clinicians at any institution (including inactive ones) with no rate limit. The inbox is unpaginated.
 - **Fix:** Filter `institution__is_active=True`, add a rate limit, and paginate.
@@ -507,7 +507,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Store a patient or referral key on `ReferralReceived`, and skip the match when `baby_name` is empty.
 - **Impact:** Referrals show on the wrong patient's tab.
 
-### EDGE-19 · security · Clinician enumeration (see T18)
+### ~~EDGE-19~~ · security · Clinician enumeration (see T18)
 - **Location:** `referral/views.py:178-182`
 - **Problem:** Any `to_institution` id is accepted, including inactive institutions.
 - **Fix:** Return empty for inactive institutions, and add `@ratelimit`.

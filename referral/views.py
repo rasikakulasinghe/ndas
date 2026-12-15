@@ -6,6 +6,7 @@ Referral system views.
 import logging
 import uuid
 
+from django.core.paginator import Paginator
 from django.http import Http404
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
@@ -142,8 +143,13 @@ def referral_initiate(request, patient_id):
     })
 
 
+CLINICIAN_OPTION_CAP = 100
+INBOX_PAGE_SIZE = 25
+
+
 @login_required(login_url="user-login")
 @require_GET
+@ratelimit(key='user', rate='30/m', block=False)
 def get_institution_clinicians(request):
     """
     HTMX endpoint: Return <option> tags for active clinicians at a given institution.
@@ -154,8 +160,14 @@ def get_institution_clinicians(request):
     the dropdown reflects whichever institution the clinician just selected.
     """
     from django.http import HttpResponse
+    from institution.models import Institution
     from users.models import CustomUser
     from ndas.custom_codes.choice import UserType
+
+    # block=False + explicit 429: RatelimitMiddleware isn't registered, so a
+    # blocking @ratelimit would surface as a generic 403 here.
+    if getattr(request, 'limited', False):
+        return HttpResponse('Too many requests.', status=429)
 
     raw_institution_id = request.GET.get('to_institution')
     if not raw_institution_id:
@@ -176,13 +188,27 @@ def get_institution_clinicians(request):
     if institution and institution_id == institution.pk:
         return HttpResponse('<option value="">Self-referral not permitted</option>')
 
-    clinicians = CustomUser.objects.filter(
-        institution_id=institution_id,
-        is_active=True,
-        user_type=UserType.USER,
-    ).order_by('last_name', 'first_name')
-
     options = ['<option value="">— Select clinician —</option>']
+
+    # Only active institutions expose clinician names; unknown/inactive ids
+    # get the bare placeholder.
+    if not Institution.objects.filter(pk=institution_id, is_active=True).exists():
+        return HttpResponse('\n'.join(options))
+
+    # Fetch one extra row to detect truncation without a COUNT query.
+    clinicians = list(
+        CustomUser.objects.filter(
+            institution_id=institution_id,
+            is_active=True,
+            user_type=UserType.USER,
+        ).order_by('last_name', 'first_name', 'pk')[:CLINICIAN_OPTION_CAP + 1]
+    )
+    if len(clinicians) > CLINICIAN_OPTION_CAP:
+        clinicians = clinicians[:CLINICIAN_OPTION_CAP]
+        options.append(
+            f'<option value="" disabled>Showing first {CLINICIAN_OPTION_CAP}</option>'
+        )
+
     for c in clinicians:
         label = escape(c.get_full_name() or c.username)
         options.append(f'<option value="{c.pk}">{label}</option>')
@@ -247,8 +273,11 @@ def referral_inbox(request):
 
     threads.sort(key=lambda t: t['created_at'], reverse=True)
 
+    page_obj = Paginator(threads, INBOX_PAGE_SIZE).get_page(request.GET.get('page'))
+
     return render(request, 'referral/inbox.html', {
-        'threads': threads,
+        'threads': page_obj,
+        'page_obj': page_obj,
         'thread_count': len(threads),
     })
 
