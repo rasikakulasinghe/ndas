@@ -1097,6 +1097,8 @@ def subscription_info(request):
     SECURITY: No @login_required - users are logged out before reaching here.
     This page is accessible to show expired subscription details.
     """
+    # Set by the middleware that logged the user out; shown once.
+    expired_username = request.session.pop('expired_username', None)
     try:
         # Get the global subscription
         subscription = None
@@ -1116,6 +1118,7 @@ def subscription_info(request):
             'expiration_date': subscription.expiration_date if subscription else None,
             'grace_period_end_date': subscription.grace_period_end_date if subscription else None,
             'developer': developer,
+            'expired_username': expired_username,
         }
 
         return render(request, 'users/subscription_expired.html', context)
@@ -1136,6 +1139,7 @@ def subscription_info(request):
             'expiration_date': None,
             'grace_period_end_date': None,
             'developer': developer,
+            'expired_username': expired_username,
         }
 
         return render(request, 'users/subscription_expired.html', context)

@@ -162,6 +162,27 @@ class InstitutionContextMiddlewareTest(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn('subscription', response['Location'])
 
+    def test_expired_institution_keeps_username_after_logout(self):
+        """T15: logout() flushes the session, so the username must be stored after it."""
+        user = _make_clinician('clinician_exp2', self.institution_expired)
+        request = _make_request(self.factory)
+        request.user = user
+        self.middleware.process_request(request)
+        self.assertEqual(request.session.get('expired_username'), 'clinician_exp2')
+
+    @override_settings(
+        STORAGES={"staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}}
+    )
+    def test_subscription_info_shows_and_clears_expired_username(self):
+        """T15: the expired page names the user once, then forgets it."""
+        client = Client()
+        session = client.session
+        session['expired_username'] = 'clinician_exp3'
+        session.save()
+        url = reverse('subscription-info')
+        self.assertContains(client.get(url), 'clinician_exp3')
+        self.assertNotContains(client.get(url), 'clinician_exp3')
+
     def test_unauthenticated_request_passes_through(self):
         """Unauthenticated requests are not processed (no institution resolution)."""
         request = _make_request(self.factory)

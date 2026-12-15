@@ -116,13 +116,14 @@ class SubscriptionCheckMiddleware(MiddlewareMixin):
                     f"Expiration: {subscription.expiration_date}, Grace period ended: {subscription.grace_period_end_date}, Status: {subscription.status}"
                 )
 
-                # SECURITY: Store username in session before logout for display on expired page
                 username = request.user.username
-                request.session['expired_username'] = username
 
                 # SECURITY: Force logout BEFORE redirect to prevent inconsistent state
                 from django.contrib.auth import logout
                 logout(request)
+
+                # logout() flushes the session, so store the username for the expired page after it
+                request.session['expired_username'] = username
 
                 # Add message after logout
                 messages.error(
@@ -160,13 +161,12 @@ class SubscriptionCheckMiddleware(MiddlewareMixin):
                 exc_info=True
             )
 
-            # Store username before logout
             username = request.user.username
-            request.session['expired_username'] = username
 
             # In production, fail closed (deny access on errors)
             from django.contrib.auth import logout
             logout(request)
+            request.session['expired_username'] = username  # after logout(): it flushes the session
 
             messages.error(
                 request,

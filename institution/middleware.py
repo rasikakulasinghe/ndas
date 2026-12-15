@@ -165,8 +165,9 @@ class InstitutionContextMiddleware(MiddlewareMixin):
                 f"Blocked EXPIRED institution access: user={request.user.username}, "
                 f"institution={request.institution.slug}"
             )
-            request.session['expired_username'] = request.user.username
+            username = request.user.username
             auth_logout(request)
+            request.session['expired_username'] = username  # after logout(): it flushes the session
             messages.error(
                 request,
                 'Your institution subscription has expired. Please contact your administrator.'
@@ -229,9 +230,10 @@ class InstitutionContextMiddleware(MiddlewareMixin):
                 logger.warning(
                     f"Blocked access for user {request.user.username} - global subscription expired."
                 )
-                request.session['expired_username'] = request.user.username
+                username = request.user.username
                 from django.contrib.auth import logout as auth_logout
                 auth_logout(request)
+                request.session['expired_username'] = username  # after logout(): it flushes the session
                 messages.error(
                     request,
                     f'Your subscription expired on {subscription.expiration_date} and grace period '
@@ -256,9 +258,10 @@ class InstitutionContextMiddleware(MiddlewareMixin):
                 f"Subscription check error for {request.user.username}: {type(e).__name__}: {e}",
                 exc_info=True
             )
-            request.session['expired_username'] = request.user.username
+            username = request.user.username
             from django.contrib.auth import logout as auth_logout
             auth_logout(request)
+            request.session['expired_username'] = username  # after logout(): it flushes the session
             messages.error(request, 'Unable to verify subscription status. Please contact support.')
             return redirect(reverse('subscription-info'))
 
