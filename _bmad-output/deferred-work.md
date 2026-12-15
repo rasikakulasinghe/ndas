@@ -156,3 +156,6 @@
 - source_plan: `_bmad-output/plan-t24-delete-row-before-file.md`
   summary: Fix `VideoDeleteViewTest` superuser cases (and failing `patients.tests.test_views` dashboard, birth-weight and patient-delete tests), which fail with 302 or errors
   evidence: Seen during the T24 run; the superuser test client is redirected (probably the institution middleware). Not compared against the baseline commit.
+- source_plan: `_bmad-output/plan-t20-exception-text.md`
+  summary: ADV-33 -- Build the Excel exports (`reports/views.py` builder, `institution/views.py` superadmin reports) outside the request using the detached-command pattern from `backup`
+  evidence: T20 fixed only the echoed error text; the exports still run synchronously in the request thread, so a large export can hit the worker timeout. The ADV-33 heading in CODE_REVIEW_FINDINGS.md is struck for the text half only.
