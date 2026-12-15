@@ -467,6 +467,12 @@ def superadmin_reports(request):
 # Story 2.6 — Patient Move Between Institutions
 # ─────────────────────────────────────────────────────────────────────────────
 
+_MOVE_IDENTIFIER_FIELDS = (
+    ('bht', 'BHT'), ('nnc_no', 'NNC number'), ('ptc_no', 'PTC number'),
+    ('pc_no', 'PC number'), ('pin', 'PIN'),
+)
+
+
 def _get_move_impact(patient):
     """Return impact preview dict for moving this patient. Lazy imports for circular safety."""
     from patients.models import (
@@ -573,6 +579,22 @@ def superadmin_patient_move(request, patient_id):
         messages.error(
             request,
             "Choose an active institution other than the patient's current one."
+        )
+        return redirect('institution:superadmin-patient-move', patient_id=patient.id)
+
+    # Identifiers are unique per institution: refuse a move the database would reject.
+    clashes = [
+        label for field, label in _MOVE_IDENTIFIER_FIELDS
+        if getattr(patient, field)
+        and PatientModel._base_manager.filter(
+            institution=destination, **{field: getattr(patient, field)}
+        ).exclude(pk=patient.pk).exists()
+    ]
+    if clashes:
+        messages.error(
+            request,
+            f"Cannot move this patient: {destination.name} already has a patient with the "
+            f"same {', '.join(clashes)}. Correct the number first."
         )
         return redirect('institution:superadmin-patient-move', patient_id=patient.id)
 

@@ -153,3 +153,6 @@
 - source_plan: `_bmad-output/plan-t7-attachment-metadata-refresh.md`
   summary: Re-run the virus scan (and reset `scan_result`) when an attachment's file is replaced
   evidence: `Attachment.save()` schedules the scan only when `is_new`, so a replaced file keeps the old scan verdict.
+- source_plan: `_bmad-output/plan-t12-per-institution-identifiers.md`
+  summary: Scope the backup restore's patient identifier preflight (`backup/restore_apply.py`, `PATIENT_IDENTIFIER_FIELDS`) per institution
+  evidence: It checks `bht`/`nnc_no`/`ptc_no`/`pc_no`/`pin` against all patients and within the whole archive, so after T12 it can reject a valid restore where two institutions share a number.

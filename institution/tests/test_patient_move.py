@@ -721,3 +721,41 @@ class PatientMoveConcurrencyTest(MediaMoveMixin, TestCase):
         self.assertEqual(attachment.title, 'New scan')
         self.assertEqual(attachment.attachment.name, 'dest-clinic/attachments/b.pdf')
         self.assert_rehomed(attachment.attachment.name, 'attachments')
+
+
+class PatientMoveIdentifierClashTest(TestCase):
+    """T12: identifiers are unique per institution, so a clashing move is refused."""
+
+    def setUp(self):
+        self.client.force_login(make_superadmin())
+        self.source = Institution.objects.create(name='Source Hospital', slug='source-hosp')
+        self.dest = Institution.objects.create(name='Dest Hospital', slug='dest-hosp')
+        self.patient = make_patient(self.source, bht='SAME-1')
+        self.url = reverse('institution:superadmin-patient-move', args=[self.patient.pk])
+
+    def _post(self, step):
+        cache.clear()  # rate limit
+        return self.client.post(self.url, {
+            'step': step,
+            'destination_institution_id': self.dest.pk,
+            'institution_name_confirm': self.dest.name,
+        })
+
+    def test_clash_refuses_move_and_changes_nothing(self):
+        make_patient(self.dest, baby_name='Other Baby', bht='SAME-1')
+        for step in ('confirm', 'execute'):
+            with self.subTest(step=step):
+                response = self._post(step)
+                self.assertRedirects(response, self.url, fetch_redirect_response=False)
+                errors = [str(m) for m in get_messages(response.wsgi_request)]
+                self.assertTrue(any('same BHT' in m for m in errors), errors)
+                self.patient.refresh_from_db()
+                self.assertEqual(self.patient.institution, self.source)
+                self.assertFalse(PatientMoveLog.objects.exists())
+
+    def test_same_number_elsewhere_does_not_block_the_move(self):
+        make_patient(self.dest, baby_name='Other Baby', bht='DIFFERENT')
+        response = self._post('execute')
+        self.assertEqual(response.status_code, 302)
+        self.patient.refresh_from_db()
+        self.assertEqual(self.patient.institution, self.dest)

@@ -284,7 +284,7 @@ def patient_manager(request, filter_type='all'):
 @require_http_methods(["GET", "POST"])
 def patient_add(request):
     if request.method == "POST":
-        data_form = PatientForm(request.POST)
+        data_form = PatientForm(request.POST, institution=getattr(request, 'institution', None))
 
         if data_form.is_valid():
             # Form-level clean() already validated all fields (POG, APGAR, birth weight,

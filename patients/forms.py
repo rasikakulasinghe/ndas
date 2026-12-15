@@ -55,7 +55,16 @@ class UniqueFieldValidationMixin:
         if not value:
             return value
 
-        queryset = self.Meta.model.objects.filter(**{field_name: value})
+        # Identifiers are unique per institution (T12). An existing patient keeps
+        # its own institution; a new one belongs to the institution it is added to.
+        # Never count another institution's patients, or the error would reveal them.
+        if self.instance and self.instance.pk:
+            institution_id = self.instance.institution_id
+        else:
+            institution_id = getattr(self, 'scope_institution_id', None)
+        queryset = self.Meta.model._base_manager.filter(
+            **{field_name: value, 'institution_id': institution_id}
+        )
 
         # Exclude current instance when editing
         if self.instance and self.instance.pk:
@@ -344,6 +353,11 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
             ),
         }
 
+    def __init__(self, *args, institution=None, **kwargs):
+        """`institution` is the institution a NEW patient will be saved under."""
+        super().__init__(*args, **kwargs)
+        self.scope_institution_id = getattr(institution, 'pk', None)
+
     def clean_bht(self):
         """Validate BHT number - FIX 2.1: Using validation mixin"""
         bht = self.cleaned_data.get("bht")
@@ -377,6 +391,28 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
             )
 
         return nnc_no
+
+    def clean_ptc_no(self):
+        """Validate PTC number is unique within the institution."""
+        ptc_no = self.cleaned_data.get("ptc_no")
+        if ptc_no:
+            ptc_no = self.validate_unique_field(
+                'ptc_no',
+                ptc_no,
+                _("A patient with this PTC number already exists.")
+            )
+        return ptc_no
+
+    def clean_pc_no(self):
+        """Validate PC number is unique within the institution."""
+        pc_no = self.cleaned_data.get("pc_no")
+        if pc_no:
+            pc_no = self.validate_unique_field(
+                'pc_no',
+                pc_no,
+                _("A patient with this PC number already exists.")
+            )
+        return pc_no
 
     def clean_pin(self):
         """Validate PIN number - FIX 2.1: Using validation mixin"""

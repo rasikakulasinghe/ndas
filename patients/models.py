@@ -140,8 +140,7 @@ class PatientManager(_InstitutionScopedManager):
 class Patient(TimeStampedModel, UserTrackingMixin):
     bht = models.CharField(
         max_length=20,
-        unique=True,
-        null=True,
+                null=True,
         blank=True,
         db_index=True,
         verbose_name=_("BHT Number"),
@@ -149,8 +148,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
     )
     nnc_no = models.CharField(
         max_length=20,
-        unique=True,
-        null=True,
+                null=True,
         blank=True,
         db_index=True,
         verbose_name=_("NNC Number"),
@@ -158,8 +156,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
     )
     ptc_no = models.CharField(
         max_length=20,
-        unique=True,
-        null=True,
+                null=True,
         blank=True,
         db_index=True,
         verbose_name=_("PTC Number"),
@@ -167,8 +164,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
     )
     pc_no = models.CharField(
         max_length=20,
-        unique=True,
-        null=True,
+                null=True,
         blank=True,
         db_index=True,
         verbose_name=_("PC Number"),
@@ -176,8 +172,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
     )
     pin = models.CharField(
         max_length=20,
-        unique=True,
-        null=True,
+                null=True,
         blank=True,
         db_index=True,
         verbose_name=_("PIN"),
@@ -420,6 +415,25 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         verbose_name = _("Patient")
         verbose_name_plural = _("Patients")
         ordering = ["-created_at", "baby_name"]
+
+        # Identifiers are unique per institution; rows with no institution (Phase 1)
+        # stay unique among themselves. NULL identifiers never collide.
+        constraints = [
+            c
+            for f in ("bht", "nnc_no", "ptc_no", "pc_no", "pin")
+            for c in (
+                models.UniqueConstraint(
+                    fields=["institution", f],
+                    condition=models.Q(institution__isnull=False),
+                    name=f"patient_{f}_unique_per_inst",
+                ),
+                models.UniqueConstraint(
+                    fields=[f],
+                    condition=models.Q(institution__isnull=True),
+                    name=f"patient_{f}_unique_no_inst",
+                ),
+            )
+        ]
 
         # Database indexes for performance optimization
         indexes = [
