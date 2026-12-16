@@ -527,9 +527,9 @@ class Patient(TimeStampedModel, UserTrackingMixin):
 
             if latest_gma_assessment == True and last_hine_score > 73:
                 return False
-            if latest_gma_assessment == True and last_hine_score < 73:
+            if latest_gma_assessment == True and last_hine_score <= 73:
                 return True
-            if latest_gma_assessment == False and last_hine_score < 73:
+            if latest_gma_assessment == False and last_hine_score <= 73:
                 return True
             if latest_gma_assessment == False and last_hine_score > 73:
                 return True
@@ -648,7 +648,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         if not self.dob_tob:
             return "Unknown"
 
-        var_results = relativedelta(timezone.now().date(), self.dob_tob.date())
+        var_results = relativedelta(timezone.localdate(), timezone.localdate(self.dob_tob))
         return f"{var_results.years} Years {var_results.months} Months {var_results.days} Days"
 
     @property
@@ -665,11 +665,11 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         if gestational_age < term_age:
             days_till_term = term_age - gestational_age
             var_results = relativedelta(
-                (timezone.now().date() - timedelta(days=days_till_term)),
-                self.dob_tob.date(),
+                (timezone.localdate() - timedelta(days=days_till_term)),
+                timezone.localdate(self.dob_tob),
             )
         else:
-            var_results = relativedelta(timezone.now().date(), self.dob_tob.date())
+            var_results = relativedelta(timezone.localdate(), timezone.localdate(self.dob_tob))
         age_yrs = var_results.years
         age_mnths = var_results.months
         age_days = var_results.days
@@ -684,8 +684,8 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         final_corr_age_wks = 0
         final_corr_age_ds = 0
 
-        born = self.dob_tob.date()
-        today = timezone.now().date()
+        born = timezone.localdate(self.dob_tob)
+        today = timezone.localdate()
         ageindays = (today - born).days
 
         # get current age in wks and days
@@ -761,7 +761,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
             check_HINE_time = {"msg": "", "display": False}
 
         # check physiotheraphy indication
-        if self.isLastGMANormal == False and last_hine_score < 73:
+        if self.isLastGMANormal == False and last_hine_score <= 73:
             is_pt_indicated = {
                 "msg": "Screening positive. Please refer baby to the Multidisciplinary Team (MDT) at the Child Development and Intervention Center/ Clinic (CDIC)",
                 "display": True,
@@ -1742,6 +1742,17 @@ class Attachment(TimeStampedModel, UserTrackingMixin):
     def save(self, *args, **kwargs):
         """Override save to handle metadata extraction and validation"""
         is_new = self.pk is None
+        # An uncommitted FieldFile on an existing row is a replacement upload
+        file_replaced = bool(
+            not is_new and self.attachment and not self.attachment._committed
+        )
+        if file_replaced:
+            # The old verdict belongs to the old file
+            self.is_scanned = False
+            self.scan_result = "pending"
+            update_fields = kwargs.get("update_fields")
+            if update_fields is not None:
+                kwargs["update_fields"] = list(set(update_fields) | {"is_scanned", "scan_result"})
 
         # Extract metadata if new file, or if the file was replaced (an
         # uncommitted FieldFile is a fresh upload not yet stored)
@@ -1757,8 +1768,8 @@ class Attachment(TimeStampedModel, UserTrackingMixin):
         self.full_clean()
         super().save(*args, **kwargs)
 
-        # Trigger virus scan for new files
-        if is_new and self.attachment:
+        # Trigger virus scan for new or replaced files
+        if (is_new or file_replaced) and self.attachment:
             self._schedule_virus_scan()
 
     def _extract_file_metadata(self):

@@ -6,6 +6,7 @@ using openpyxl for research and statistical analysis.
 """
 
 import logging
+import re
 import os
 import uuid
 from datetime import datetime
@@ -84,6 +85,26 @@ class ExcelReportGenerator:
 
         return value
 
+    @classmethod
+    def patient_identifier(cls, patient, field_name, anonymize):
+        """Identifier cell value for an assessment row, anonymized when requested."""
+        value = getattr(patient, field_name, None) or ''
+        if anonymize:
+            return cls.anonymize_value(value, field_name, patient.id)
+        return value
+
+    def unique_sheet_name(self, name):
+        """Excel-safe, unique sheet title: no []:*?/\\, at most 31 characters."""
+        cleaned = re.sub(r'[\[\]:*?/\\]', ' ', str(name or '')).strip().strip("'") or 'Institution'
+        base = cleaned[:31]
+        candidate, n = base, 2
+        existing = {title.lower() for title in self.workbook.sheetnames}
+        while candidate.lower() in existing:
+            suffix = f' ({n})'
+            candidate = base[:31 - len(suffix)] + suffix
+            n += 1
+        return candidate
+
     def get_field_header_map(self):
         """
         Get mapping of field names to human-readable headers
@@ -138,8 +159,9 @@ class ExcelReportGenerator:
                 queryset = queryset.filter(pog_wks__lte=filters['pog_max'])
 
             # APGAR score filter
-            if 'apgar_timepoint' in filters:
-                timepoint = filters['apgar_timepoint']
+            # Only the known timepoints: the value becomes a field-name suffix
+            if str(filters.get('apgar_timepoint')) in ('1', '5', '10'):
+                timepoint = str(filters['apgar_timepoint'])
                 field_name = f'apgar_{timepoint}'
                 if 'apgar_min' in filters:
                     queryset = queryset.filter(**{f'{field_name}__gte': filters['apgar_min']})
@@ -436,7 +458,7 @@ class ExcelReportGenerator:
         # Auto-adjust widths
         self.auto_adjust_column_widths(ws)
 
-    def add_gm_assessments_sheet(self, workbook, queryset):
+    def add_gm_assessments_sheet(self, workbook, queryset, anonymize=False):
         """Add GM Assessments worksheet"""
         ws = workbook.create_sheet("GM Assessments")
 
@@ -455,8 +477,8 @@ class ExcelReportGenerator:
         for assessment in queryset.select_related('patient'):
             row = [
                 assessment.id,
-                assessment.patient.bht or '',
-                assessment.patient.baby_name or '',
+                self.patient_identifier(assessment.patient, 'bht', anonymize),
+                self.patient_identifier(assessment.patient, 'baby_name', anonymize),
                 self.make_naive(assessment.date_of_assessment),
                 getattr(assessment, 'age_at_assessment_weeks', ''),
                 getattr(assessment, 'age_at_assessment_days', ''),
@@ -468,7 +490,7 @@ class ExcelReportGenerator:
         # Auto-adjust widths
         self.auto_adjust_column_widths(ws)
 
-    def add_hine_assessments_sheet(self, workbook, queryset):
+    def add_hine_assessments_sheet(self, workbook, queryset, anonymize=False):
         """Add HINE Assessments worksheet"""
         ws = workbook.create_sheet("HINE Assessments")
 
@@ -487,8 +509,8 @@ class ExcelReportGenerator:
         for assessment in queryset.select_related('patient'):
             row = [
                 assessment.id,
-                assessment.patient.bht or '',
-                assessment.patient.baby_name or '',
+                self.patient_identifier(assessment.patient, 'bht', anonymize),
+                self.patient_identifier(assessment.patient, 'baby_name', anonymize),
                 self.make_naive(assessment.date_of_assessment),
                 getattr(assessment, 'age_at_assessment_weeks', ''),
                 getattr(assessment, 'age_at_assessment_days', ''),
@@ -500,7 +522,7 @@ class ExcelReportGenerator:
         # Auto-adjust widths
         self.auto_adjust_column_widths(ws)
 
-    def add_developmental_assessments_sheet(self, workbook, queryset):
+    def add_developmental_assessments_sheet(self, workbook, queryset, anonymize=False):
         """Add Developmental Assessments worksheet"""
         ws = workbook.create_sheet("Developmental Assessments")
 
@@ -520,8 +542,8 @@ class ExcelReportGenerator:
         for assessment in queryset.select_related('patient', 'added_by'):
             row = [
                 assessment.id,
-                assessment.patient.bht or '',
-                assessment.patient.baby_name or '',
+                self.patient_identifier(assessment.patient, 'bht', anonymize),
+                self.patient_identifier(assessment.patient, 'baby_name', anonymize),
                 self.make_naive(assessment.date_of_assessment),
                 assessment.gm_age_from,
                 assessment.gm_age_to,
@@ -542,7 +564,7 @@ class ExcelReportGenerator:
 
         self.auto_adjust_column_widths(ws)
 
-    def add_cdic_records_sheet(self, workbook, queryset):
+    def add_cdic_records_sheet(self, workbook, queryset, anonymize=False):
         """Add CDIC Records worksheet"""
         ws = workbook.create_sheet("CDIC Records")
 
@@ -561,8 +583,8 @@ class ExcelReportGenerator:
         for record in queryset.select_related('patient', 'added_by'):
             row = [
                 record.id,
-                record.patient.bht or '',
-                record.patient.baby_name or '',
+                self.patient_identifier(record.patient, 'bht', anonymize),
+                self.patient_identifier(record.patient, 'baby_name', anonymize),
                 self.make_naive(record.assessment_date) if record.assessment_date else '',
                 record.assessment_done_by or '',
                 record.assessment or '',
@@ -579,7 +601,7 @@ class ExcelReportGenerator:
 
         self.auto_adjust_column_widths(ws)
 
-    def add_gpa_assessments_sheet(self, workbook, queryset):
+    def add_gpa_assessments_sheet(self, workbook, queryset, anonymize=False):
         """Add General Paediatric Assessments worksheet"""
         ws = workbook.create_sheet("GPA Assessments")
 
@@ -597,8 +619,8 @@ class ExcelReportGenerator:
         for assessment in queryset.select_related('patient', 'added_by'):
             row = [
                 assessment.id,
-                assessment.patient.bht or '',
-                assessment.patient.baby_name or '',
+                self.patient_identifier(assessment.patient, 'bht', anonymize),
+                self.patient_identifier(assessment.patient, 'baby_name', anonymize),
                 self.make_naive(assessment.assessment_date),
                 assessment.healthcare_provider or '',
                 assessment.current_problems or '',
@@ -783,6 +805,9 @@ class ExcelReportGenerator:
         # Get advanced filters
         filters = parameters.get('filters', {})
 
+        # Applies to every sheet that shows patient identifiers
+        anonymize = parameters.get('anonymize_data', False)
+
         # Add sheets based on parameters (optimized queries)
         if parameters.get('patients', False):
             # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
@@ -797,7 +822,6 @@ class ExcelReportGenerator:
 
             # Get field selection and anonymization settings
             selected_fields = parameters.get('patient_fields', None)
-            anonymize = parameters.get('anonymize_data', False)
 
             self.add_patients_sheet(self.workbook, queryset, selected_fields, anonymize)
             count = queryset.count()
@@ -817,7 +841,7 @@ class ExcelReportGenerator:
             # Apply advanced filters
             queryset = self.apply_advanced_filters(queryset, filters, 'gm')
 
-            self.add_gm_assessments_sheet(self.workbook, queryset)
+            self.add_gm_assessments_sheet(self.workbook, queryset, anonymize)
             count = queryset.count()
             metadata['sheets']['GM Assessments'] = count
             metadata['total_records'] += count
@@ -835,7 +859,7 @@ class ExcelReportGenerator:
             # Apply advanced filters
             queryset = self.apply_advanced_filters(queryset, filters, 'hine')
 
-            self.add_hine_assessments_sheet(self.workbook, queryset)
+            self.add_hine_assessments_sheet(self.workbook, queryset, anonymize)
             count = queryset.count()
             metadata['sheets']['HINE Assessments'] = count
             metadata['total_records'] += count
@@ -853,7 +877,7 @@ class ExcelReportGenerator:
             # Apply advanced filters
             queryset = self.apply_advanced_filters(queryset, filters, 'developmental')
 
-            self.add_developmental_assessments_sheet(self.workbook, queryset)
+            self.add_developmental_assessments_sheet(self.workbook, queryset, anonymize)
             count = queryset.count()
             metadata['sheets']['Developmental Assessments'] = count
             metadata['total_records'] += count
@@ -871,7 +895,7 @@ class ExcelReportGenerator:
             # Apply advanced filters
             queryset = self.apply_advanced_filters(queryset, filters, 'cdic')
 
-            self.add_cdic_records_sheet(self.workbook, queryset)
+            self.add_cdic_records_sheet(self.workbook, queryset, anonymize)
             count = queryset.count()
             metadata['sheets']['CDIC Records'] = count
             metadata['total_records'] += count
@@ -889,7 +913,7 @@ class ExcelReportGenerator:
             # Apply advanced filters
             queryset = self.apply_advanced_filters(queryset, filters, 'gpa')
 
-            self.add_gpa_assessments_sheet(self.workbook, queryset)
+            self.add_gpa_assessments_sheet(self.workbook, queryset, anonymize)
             count = queryset.count()
             metadata['sheets']['GPA Assessments'] = count
             metadata['total_records'] += count
@@ -1013,18 +1037,21 @@ class ExcelReportGenerator:
             cell.font = Font(bold=True)
 
         # Institution-level counts (related_name='users' and 'patients')
-        institutions = InstitutionModel.objects.annotate(
+        # One query: every count is annotated once and reused by both the
+        # summary row and the per-institution sheet below.
+        institutions = list(InstitutionModel.objects.annotate(
             patient_count=Count('patients', distinct=True),
             user_count=Count('users', distinct=True),
-        ).order_by('name')
+            gma_count=Count('patients__gm_assessments', distinct=True),
+            hine_count=Count('patients__hine_assessments', distinct=True),
+            cdic_count=Count('patients__cdic_records', distinct=True),
+            gpa_count=Count('patients__gpa_assessments', distinct=True),
+            da_count=Count('patients__developmental_assessments', distinct=True),
+        ).order_by('name'))
 
         for inst in institutions:
-            patient_ids = Patient.objects.filter(institution=inst).values_list('id', flat=True)
-            gma  = GMAssessment.objects.filter(patient_id__in=patient_ids).count()
-            hine = HINEAssessment.objects.filter(patient_id__in=patient_ids).count()
-            cdic = CDICRecord.objects.filter(patient_id__in=patient_ids).count()
-            gpa  = GeneralPaediatricAssessment.objects.filter(patient_id__in=patient_ids).count()
-            da   = DevelopmentalAssessment.objects.filter(patient_id__in=patient_ids).count()
+            gma, hine, cdic = inst.gma_count, inst.hine_count, inst.cdic_count
+            gpa, da = inst.gpa_count, inst.da_count
 
             ws.append(self.sanitize_row([
                 inst.name,
@@ -1054,8 +1081,7 @@ class ExcelReportGenerator:
         # ── AC #2: Per-institution breakdown sheets (Sheets 2..N) ────────────
         for inst in institutions:
             # Excel sheet names max 31 chars
-            sheet_name = inst.name[:31]
-            ws_inst = self.workbook.create_sheet(sheet_name)
+            ws_inst = self.workbook.create_sheet(self.unique_sheet_name(inst.name))
 
             ws_inst.cell(
                 row=1, column=1, value=escape_excel_formula(f'{inst.name} — Summary')
@@ -1068,12 +1094,9 @@ class ExcelReportGenerator:
             ws_inst.cell(row=5, column=1, value=summary_headers[0]).font = Font(bold=True)
             ws_inst.cell(row=5, column=2, value=summary_headers[1]).font = Font(bold=True)
 
-            patient_count = Patient.objects.filter(institution=inst).count()
-            gma_c  = GMAssessment.objects.filter(patient__institution=inst).count()
-            hine_c = HINEAssessment.objects.filter(patient__institution=inst).count()
-            cdic_c = CDICRecord.objects.filter(patient__institution=inst).count()
-            gpa_c  = GeneralPaediatricAssessment.objects.filter(patient__institution=inst).count()
-            da_c   = DevelopmentalAssessment.objects.filter(patient__institution=inst).count()
+            patient_count = inst.patient_count
+            gma_c, hine_c, cdic_c = inst.gma_count, inst.hine_count, inst.cdic_count
+            gpa_c, da_c = inst.gpa_count, inst.da_count
 
             rows = [
                 ('Patients', patient_count),
@@ -1097,6 +1120,6 @@ class ExcelReportGenerator:
 
         metadata = {
             'scope': 'cross_institution',
-            'total_institutions': institutions.count(),
+            'total_institutions': len(institutions),
         }
         return output_path, metadata

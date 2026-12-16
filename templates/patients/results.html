@@ -57,6 +57,22 @@
    </tbody>
    {% endfor %}
    </table>
+   {% if patients_page_obj.has_other_pages %}
+   <form method="post" action="{% url 'search-results' %}" class="p-2 d-flex align-items-center">
+     {% csrf_token %}
+     <input type="hidden" name="combo_record_type" value="{{ request.POST.combo_record_type }}">
+     <input type="hidden" name="combo_pt_param_type" value="{{ request.POST.combo_pt_param_type }}">
+     <input type="hidden" name="combo_users" value="{{ request.POST.combo_users }}">
+     <input type="hidden" name="search_text" value="{{ request.POST.search_text }}">
+     {% if patients_page_obj.has_previous %}
+     <button type="submit" name="page" value="{{ patients_page_obj.previous_page_number }}" class="btn btn-sm btn-outline-secondary mr-2">&laquo; Previous</button>
+     {% endif %}
+     <span class="mr-2">Page {{ patients_page_obj.number }} of {{ patients_page_obj.paginator.num_pages }}</span>
+     {% if patients_page_obj.has_next %}
+     <button type="submit" name="page" value="{{ patients_page_obj.next_page_number }}" class="btn btn-sm btn-outline-secondary">Next &raquo;</button>
+     {% endif %}
+   </form>
+   {% endif %}
 </div>
 </div>
 

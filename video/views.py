@@ -168,6 +168,10 @@ def video_edit(request, video_id):
         return redirect("manage-patients")
 
     if request.method == "POST":
+        # Read before the form is built: validation assigns the upload to
+        # `video.video_file`, after which the old name is gone.
+        old_file_name = video.video_file.name if video.video_file else None
+        old_file_storage = video.video_file.storage if video.video_file else None
         form = VideoForm(request.POST, request.FILES, instance=video)
 
         if form.is_valid():
@@ -184,6 +188,13 @@ def video_edit(request, video_id):
                 if 'video_file' in request.FILES:
                     updated_video.save()
                     rehome_if_moved(updated_video)
+                    # Delete the superseded file once the new one is stored
+                    if old_file_name and old_file_name != updated_video.video_file.name:
+                        try:
+                            if old_file_storage.exists(old_file_name):
+                                old_file_storage.delete(old_file_name)
+                        except Exception:
+                            logger.warning("Could not delete superseded video file %s", old_file_name, exc_info=True)
                 else:
                     # A patient move renames the file: a full save would write
                     # back the name loaded before the move

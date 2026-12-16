@@ -97,7 +97,7 @@ def get_all_diagnosis_data(institution=None):
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
     _pts = Patient.objects.for_institution(institution)
     dx_gma_data = getCountZeroIfNone(GMAssessment.objects.filter(patient__in=_pts, diagnosis_conclusion='ABNORMAL'))
-    dx_hine_data = getCountZeroIfNone(HINEAssessment.objects.filter(patient__in=_pts, score__lt=73))
+    dx_hine_data = getCountZeroIfNone(HINEAssessment.objects.filter(patient__in=_pts, score__lte=73))
     dx_da_data = getCountZeroIfNone(DevelopmentalAssessment.objects.filter(patient__in=_pts, is_dx_normal=False))
 
     # Create a dictionary mapping diagnosis titles to patient counts
@@ -666,7 +666,7 @@ def getPatientList(pts_type, institution=None):
             - PtStatus.DX_NORMAL: Patients with normal diagnosis
             - PtStatus.DX_GMA_NORMAL: Patients with normal GMA diagnosis
             - PtStatus.DX_GMA_ABNORMAL: Patients with abnormal GMA diagnosis
-            - PtStatus.DX_HINE: Patients with HINE score < 73
+            - PtStatus.DX_HINE: Patients with HINE score <= 73 (normal is > 73)
             - PtStatus.DX_DA_NORMAL: Patients with normal DA
             - PtStatus.DX_DA_ABNORMAL: Patients with abnormal DA
         institution: Institution to scope the queryset to (None = all institutions,
@@ -697,7 +697,7 @@ def getPatientList(pts_type, institution=None):
     # Add filter-specific annotations (used for queryset filtering below, not duplicated from with_status_annotations)
     var_ptl = var_ptl.annotate(
         is_gma_abnormal_ann=Exists(GMAssessment.objects.filter(patient=OuterRef('pk'), diagnosis_conclusion='ABNORMAL')),
-        is_hine_abnormal_ann=Exists(HINEAssessment.objects.filter(patient=OuterRef('pk'), score__lt=73)),
+        is_hine_abnormal_ann=Exists(HINEAssessment.objects.filter(patient=OuterRef('pk'), score__lte=73)),
     )
 
     if pts_type == PtStatus.ALL:
@@ -708,14 +708,14 @@ def getPatientList(pts_type, institution=None):
     elif pts_type == PtStatus.DISCHARGED:
         return var_ptl.filter(cdic_records__is_discharged=True).distinct()
     elif pts_type == PtStatus.DIAGNOSED:
-        return var_ptl.filter(Q(gm_assessments__diagnosis_conclusion='ABNORMAL') | Q(hine_assessments__score__lt = 73) | Q(developmental_assessments__is_dx_normal=False)).distinct()
+        return var_ptl.filter(Q(gm_assessments__diagnosis_conclusion='ABNORMAL') | Q(hine_assessments__score__lte = 73) | Q(developmental_assessments__is_dx_normal=False)).distinct()
     elif pts_type == PtStatus.DX_NORMAL:
         # Must use `|` (bitwise OR), never Python's `and`/`or` — Q objects are
         # always truthy, so `and` silently short-circuits to just the last Q,
         # dropping the GMA/HINE exclusions entirely (see spec-fix-medical-data-correctness).
         return var_ptl.exclude(
             Q(gm_assessments__diagnosis_conclusion='ABNORMAL') |
-            Q(hine_assessments__score__lt = 73) |
+            Q(hine_assessments__score__lte = 73) |
             Q(developmental_assessments__is_dx_normal=False)
         ).filter(_has_videos=True).distinct()
     elif pts_type == PtStatus.DX_GMA_ABNORMAL:
@@ -727,7 +727,8 @@ def getPatientList(pts_type, institution=None):
     elif pts_type == PtStatus.DX_DA_ABNORMAL:
         return var_ptl.filter(developmental_assessments__is_dx_normal=False).distinct()
     elif pts_type == PtStatus.DX_HINE:
-        return var_ptl.filter(Q(hine_assessments__score__lt = 73)).distinct()
+        return var_ptl.filter(Q(hine_assessments__score__lte = 73)).distinct()
     else:
-        return None
+        # Unknown status: an empty list, not None, so callers can keep chaining
+        return var_ptl.none()
 

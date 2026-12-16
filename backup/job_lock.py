@@ -9,12 +9,16 @@ creates the new one inside the same atomic block. (The pre-restore snapshot
 job that `run_restore` creates is deliberately not routed through here: it is
 covered by its restore job's lock.)
 """
+from django.core.cache import cache
 from django.db import transaction
 
 from backup.models import BackupJob
 from ndas.custom_codes.choice import BackupJobScopeType, BackupJobStatus
 
 ACTIVE_STATUSES = (BackupJobStatus.PENDING, BackupJobStatus.RUNNING)
+
+_MUTEX_KEY = 'backup_job_creation_mutex'
+_MUTEX_TIMEOUT = 30  # seconds; a crashed holder cannot block creation for long
 
 
 def resolved_institution_ids(job):
@@ -51,7 +55,22 @@ def create_job_unless_overlapping(scope_type, institutions, **job_fields):
     caller may wrap this in a larger `transaction.atomic()` block.
     """
     system_wide = scope_type == BackupJobScopeType.SYSTEM
+    if scope_type == BackupJobScopeType.SINGLE and len(institutions) != 1:
+        raise ValueError("A single-institution job needs exactly one institution.")
     resolved_ids = {inst.id for inst in institutions}
+
+    # select_for_update() on zero active rows locks nothing, and SQLite ignores
+    # it: take a short atomic mutex so two requests that both see no active job
+    # cannot both create one. cache.add() is atomic; get()+set() is not.
+    if not cache.add(_MUTEX_KEY, 1, _MUTEX_TIMEOUT):
+        return None
+    try:
+        return _create_locked(scope_type, institutions, system_wide, resolved_ids, job_fields)
+    finally:
+        cache.delete(_MUTEX_KEY)
+
+
+def _create_locked(scope_type, institutions, system_wide, resolved_ids, job_fields):
     with transaction.atomic():
         existing_jobs = list(
             BackupJob.objects.select_for_update()

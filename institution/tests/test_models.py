@@ -40,8 +40,9 @@ class InstitutionModelTest(TestCase):
         inst = Institution.objects.create(name='New Hospital', slug='new-hospital')
         self.assertEqual(inst.slug, 'new-hospital')
 
-    def test_multi_institution_enabled_is_false_by_default(self):
-        self.assertFalse(settings.MULTI_INSTITUTION_ENABLED)
+    def test_multi_institution_enabled_is_true_by_default(self):
+        # AGENTS.md: the default is True; Phase 1 behaviour needs MULTI_INSTITUTION_ENABLED=False
+        self.assertTrue(settings.MULTI_INSTITUTION_ENABLED)
 
     def test_institution_str(self):
         inst = Institution.objects.create(name='Test Hospital', slug='test-hospital')

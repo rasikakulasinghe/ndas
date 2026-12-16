@@ -180,7 +180,8 @@ class LatestAssessmentTiebreakerTest(TestCase):
             tp_mobile='0771234568',
             added_by=self.user,
         )
-        self.same_date = timezone.make_aware(timezone.datetime(2026, 3, 1))
+        # Must fall after the patient's birth (Video.clean rejects earlier dates)
+        self.same_date = self.patient.dob_tob + timezone.timedelta(days=100)
 
     def test_get_latest_gma_assessment_breaks_tie_by_id(self):
         # video_file has a one-to-one uniqueness constraint on GMAssessment,

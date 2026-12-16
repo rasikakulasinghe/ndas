@@ -70,6 +70,13 @@ def report_builder(request):
             }
             return render(request, 'reports/builder.html', context)
 
+        if start_date and end_date and start_date > end_date:
+            return render(request, 'reports/builder.html', {
+                'error': 'The start date must not be after the end date.',
+                'start_date': start_date_str,
+                'end_date': end_date_str,
+            })
+
         # Parse anonymization setting
         anonymize_data = request.POST.get('anonymize_data', 'off') == 'on'
 

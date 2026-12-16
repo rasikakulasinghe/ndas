@@ -734,12 +734,13 @@ def _check_patient_record(record, target_ids, allow_null_institution, identifier
     for name, seen in identifiers_seen.items():
         value = record['fields'].get(name)
         if isinstance(value, str) and value:
-            if value in seen:
+            # Identifiers are unique per institution, not globally
+            if (institution_id, value) in seen:
                 raise ExportFormatError(
                     f"The patient identifier {name} '{_clip(value, 40)}' appears on more than one patient in the archive.",
                     audit_message=f"The patient identifier {name} appears on more than one patient in the archive.",
                 )
-            seen.add(value)
+            seen.add((institution_id, value))
 
 
 def _check_batch(key, batch, plan, m2m_fields, known_refs):
@@ -764,17 +765,23 @@ def _check_batch(key, batch, plan, m2m_fields, known_refs):
     if key == PATIENT_KEY:
         Patient = model
         for name in PATIENT_IDENTIFIER_FIELDS:
-            values = {
-                record['fields'].get(name) for record in batch
-                if isinstance(record['fields'].get(name), str) and record['fields'].get(name)
-            }
-            if not values:
+            # (institution, value) pairs: the same number may exist at another institution
+            by_institution = {}
+            for record in batch:
+                value = record['fields'].get(name)
+                if isinstance(value, str) and value:
+                    by_institution.setdefault(record['fields'].get('institution'), set()).add(value)
+            if not by_institution:
                 continue
-            clash = (
-                Patient._base_manager.filter(**{f'{name}__in': values})
-                .exclude(pk__in=plan[PATIENT_KEY].values('pk'))
-                .values_list(name, flat=True).first()
-            )
+            clash = None
+            for institution_id, values in by_institution.items():
+                clash = (
+                    Patient._base_manager.filter(institution_id=institution_id, **{f'{name}__in': values})
+                    .exclude(pk__in=plan[PATIENT_KEY].values('pk'))
+                    .values_list(name, flat=True).first()
+                )
+                if clash is not None:
+                    break
             if clash is not None:
                 raise ExportFormatError(
                     f"The patient identifier {name} '{_clip(clash, 40)}' in the archive already belongs to a "

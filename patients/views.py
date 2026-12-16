@@ -124,7 +124,7 @@ def dashboard(request):
     dx_gm_assessments_count = GMAssessment.objects.filter(
         patient__in=_patients_qs, diagnosis_conclusion='ABNORMAL'
     ).count()
-    dx_hine_assessments_count = HINEAssessment.objects.filter(patient__in=_patients_qs, score__lt=73).count()
+    dx_hine_assessments_count = HINEAssessment.objects.filter(patient__in=_patients_qs, score__lte=73).count()
     dx_da_assessments_count = DevelopmentalAssessment.objects.filter(
         patient__in=_patients_qs, is_dx_normal=False
     ).count()
@@ -607,7 +607,13 @@ def patient_edit(request, pk):
                 # Save the form data
                 patient = data_form_modified.save(commit=False)
                 patient.last_edit_by = request.user
-                patient.save()
+                # Never write `institution` back: the form was loaded before a
+                # concurrent patient move may have changed it, and the files
+                # already live under the destination's slug.
+                patient.save(update_fields=[
+                    f.name for f in Patient._meta.concrete_fields
+                    if not f.primary_key and f.name != 'institution'
+                ])
 
                 # Save many-to-many relationships
                 data_form_modified.save_m2m()
@@ -789,7 +795,7 @@ def search_results(request):
             else:
                 # Multiple results - paginate
                 paginator = Paginator(patients, 10)
-                page_number = request.GET.get("page", 1)
+                page_number = request.POST.get("page", 1)
                 paginated_pt_list = paginator.get_page(page_number)
                 messages.success(request, f"Found {patients.count()} patients with baby name containing: {search_text}")
                 return render(
@@ -830,7 +836,7 @@ def search_results(request):
             else:
                 # Multiple results - paginate
                 paginator = Paginator(patients, 10)
-                page_number = request.GET.get("page", 1)
+                page_number = request.POST.get("page", 1)
                 paginated_pt_list = paginator.get_page(page_number)
                 messages.success(request, f"Found {patients.count()} patients with mother name containing: {search_text}")
                 return render(
@@ -2176,6 +2182,10 @@ def attachment_edit(request, pk):
     a_form = AttachmentkForm(instance=sa)
 
     if request.method == "POST":
+        # Read before the form is built: validation assigns the upload to
+        # `sa.attachment`, after which the old name is gone.
+        old_file_name = sa.attachment.name if sa.attachment else None
+        old_file_storage = sa.attachment.storage if sa.attachment else None
         bm_form_data = AttachmentkForm(request.POST, request.FILES, instance=sa)
 
         if bm_form_data.is_valid():
@@ -2186,22 +2196,18 @@ def attachment_edit(request, pk):
                 attachment = bm_form_data.cleaned_data["attachment"]
                 if validateAttachmentSize(attachment):
                     if validateAttachmentType(attachment):
-                        # Store old file path for cleanup
-                        old_file = sa.attachment if sa.attachment else None
-
                         updated_attachment = bm_form_data.save(commit=False)
                         updated_attachment.last_edit_by = request.user
                         updated_attachment.attachment_type = getAttachmentType(attachment)
                         updated_attachment.save()
 
-                        # Delete old file if it exists and is different from new file
-                        if old_file and old_file.name != updated_attachment.attachment.name:
+                        # Delete the superseded file once the new one is stored
+                        if old_file_name and old_file_name != updated_attachment.attachment.name:
                             try:
-                                if old_file.storage.exists(old_file.name):
-                                    old_file.delete(save=False)
-                            except (FileNotFoundError, OSError, Exception):
-                                # Old file doesn't exist or can't be deleted - not critical
-                                pass
+                                if old_file_storage.exists(old_file_name):
+                                    old_file_storage.delete(old_file_name)
+                            except Exception:
+                                logger.warning("Could not delete superseded attachment file %s", old_file_name, exc_info=True)
 
                         # The patient may have been moved while the file was uploading
                         rehome_if_moved(updated_attachment)

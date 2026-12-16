@@ -132,7 +132,7 @@ class ClinicianCreateTest(ClinicianMgmtTestBase):
         response = client.post(self.add_url, {
             'first_name': 'Rogue', 'last_name': 'Admin',
             'username': 'rogue_admin', 'email': 'rogue@test.com',
-            'position': 'Administrator', 'mobile_primary': '0771552001',
+            'position': 'Medical Officer', 'mobile_primary': '0771552001',
             'password1': 'StrongPass1!', 'password2': 'StrongPass1!',
             'user_type': 'ADMIN',  # Injected by attacker — must be ignored
         })

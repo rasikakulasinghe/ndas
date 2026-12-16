@@ -110,7 +110,8 @@
     <div class="mt-3" id="reply-form-section">
       <form hx-post="{% url 'referral:referral-reply' referral_uuid %}"
             hx-target="#thread-panel-container"
-            hx-swap="innerHTML">
+            hx-swap="innerHTML"
+            data-swap-errors>
         {% csrf_token %}
         <div class="form-group">
           <label class="font-weight-bold">Your Reply</label>

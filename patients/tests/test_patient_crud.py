@@ -30,6 +30,13 @@ class PatientTestBase(TestCase):
 
     PASSWORD = 'SecurePass123!'
 
+    def _select_institution(self):
+        # A superuser must pick an institution before the middleware lets
+        # requests through.
+        session = self.client.session
+        session['active_institution_id'] = self.institution.id
+        session.save()
+
     def setUp(self):
         self.client = Client()
 
@@ -252,6 +259,8 @@ class PatientDeleteViewTest(PatientTestBase):
     def _delete_request(self, pk, password, user):
         """Helper: send DELETE request with JSON password payload."""
         self.client.force_login(user)
+        if user.is_superuser:
+            self._select_institution()
         url = reverse('delete-patient', kwargs={'pk': pk})
         return self.client.delete(
             url,
@@ -278,6 +287,7 @@ class PatientDeleteViewTest(PatientTestBase):
 
     def test_wrong_password_rejected(self):
         self.client.force_login(self.superuser)
+        self._select_institution()
         url = reverse('delete-patient', kwargs={'pk': self.patient.pk})
         response = self.client.delete(
             url,
@@ -289,6 +299,7 @@ class PatientDeleteViewTest(PatientTestBase):
 
     def test_missing_password_rejected(self):
         self.client.force_login(self.superuser)
+        self._select_institution()
         url = reverse('delete-patient', kwargs={'pk': self.patient.pk})
         response = self.client.delete(
             url,
@@ -301,6 +312,7 @@ class PatientDeleteViewTest(PatientTestBase):
         # get_object_or_404 raises Http404 which is now explicitly caught
         # inside patient_delete and returned as 404 JSON.
         self.client.force_login(self.superuser)
+        self._select_institution()
         url = reverse('delete-patient', kwargs={'pk': 99999})
         response = self.client.delete(
             url,
@@ -315,6 +327,7 @@ class PatientDeleteViewTest(PatientTestBase):
         # Confirms that the inner except Http404 handler in patient_delete
         # returns 404 JSON — NOT a redirect from @handle_view_errors.
         self.client.force_login(self.superuser)
+        self._select_institution()
         url = reverse('delete-patient', kwargs={'pk': 99999})
         response = self.client.delete(
             url,
@@ -372,6 +385,7 @@ class HINEManagerNormalScoreRangeFilterTest(PatientTestBase):
     def test_normal_filter_excludes_mild_abnormality_score(self):
         """score=70 (60-73 'Mild Abnormality') must not appear under score_range=normal."""
         self.client.force_login(self.superuser)
+        self._select_institution()
         response = self.client.get(
             reverse('hine-assessment-manager'), {'score_range': 'normal'}
         )
@@ -382,6 +396,7 @@ class HINEManagerNormalScoreRangeFilterTest(PatientTestBase):
     def test_normal_filter_includes_normal_score(self):
         """score=75 (> 73, Normal) must appear under score_range=normal."""
         self.client.force_login(self.superuser)
+        self._select_institution()
         response = self.client.get(
             reverse('hine-assessment-manager'), {'score_range': 'normal'}
         )
@@ -397,6 +412,7 @@ class HINEManagerNormalScoreRangeFilterTest(PatientTestBase):
         score_range=normal filter results. Both must now agree.
         """
         self.client.force_login(self.superuser)
+        self._select_institution()
         response = self.client.get(reverse('hine-assessment-manager'))
         self.assertEqual(response.status_code, 200)
         content = response.content.decode()
@@ -419,6 +435,7 @@ class HINEManagerNormalScoreRangeFilterTest(PatientTestBase):
         revert to either one individually would go undetected without this).
         """
         self.client.force_login(self.superuser)
+        self._select_institution()
         response = self.client.get(
             reverse('hine-assessment-manager-patient', args=[self.patient.id]),
             {'score_range': 'normal'},

@@ -17,6 +17,18 @@
 (function() {
     'use strict';
 
+    // htmx does not swap 4xx/5xx responses by default, so a rejected request
+    // (e.g. a reply to a closed referral) showed nothing. A form or button can
+    // opt in with data-swap-errors to show the server's message instead.
+    document.addEventListener('htmx:beforeSwap', function(evt) {
+        var el = evt.detail && evt.detail.requestConfig && evt.detail.requestConfig.elt;
+        if (evt.detail.xhr && evt.detail.xhr.status >= 400 && evt.detail.xhr.status < 500 &&
+            el && el.hasAttribute && el.hasAttribute('data-swap-errors')) {
+            evt.detail.shouldSwap = true;
+            evt.detail.isError = false;
+        }
+    });
+
     /**
      * NDASEventHandlers - Singleton module for common event handling patterns
      * @namespace

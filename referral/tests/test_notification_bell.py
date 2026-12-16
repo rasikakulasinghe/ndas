@@ -51,8 +51,9 @@ class NotificationCountViewTest(NotificationBellBase):
         client.force_login(self.user)
         url = reverse('referral:notification-count')
         response = client.get(url)
-        self.assertNotIn(b'badge', response.content,
-            'AC #5: Zero count must not render a badge')
+        # The hidden placeholder element is always rendered (hx-swap-oob target)
+        self.assertIn(b'display:none', response.content,
+            'AC #5: Zero count must render the badge hidden')
 
     def test_count_returns_badge_when_unread_notifications_exist(self):
         """AC #1: Badge rendered when unread notifications exist."""
@@ -89,7 +90,7 @@ class NotificationCountViewTest(NotificationBellBase):
         client.force_login(self.user)
         url = reverse('referral:notification-count')
         response = client.get(url)
-        self.assertNotIn(b'badge', response.content,
+        self.assertIn(b'display:none', response.content,
             'AC #4: Read notifications must not appear in unread count')
 
     def test_count_requires_authentication(self):

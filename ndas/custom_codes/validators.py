@@ -322,9 +322,11 @@ def BHT_validation(request, value):
     if value == "":
         messages.error(request, "Please enter BHT number, field cant be empty...")
         return False
-    elif not value.isnumeric():
+    elif not re.match(r"^[A-Za-z0-9\-/]+$", value):
+        # Same format PatientForm.clean_bht accepts
         messages.error(
-            request, "Please enter valid BHT number, it cant contain any letter..."
+            request,
+            "Please enter valid BHT number: letters, numbers, hyphens and forward slashes only...",
         )
         return False
     else:

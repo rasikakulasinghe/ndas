@@ -235,22 +235,31 @@ class ProblemViewTest(TestCase):
         self.assertEqual(problem.name, 'Updated Problem')
         self.assertEqual(problem.status, 'resolved')
 
-    def test_problem_delete_permission_superuser(self):
-        """Test superuser can delete any problem"""
-        superuser = User.objects.create_superuser(
-            username='admin',
-            password='adminpass123'
+    def _delete(self, problem, password):
+        """DELETE with the JSON password payload (a GET only renders a confirmation page)."""
+        import json
+        return self.client.delete(
+            reverse('problem-delete', kwargs={'pk': problem.pk}),
+            data=json.dumps({'password': password}),
+            content_type='application/json',
         )
-        self.client.login(username='admin', password='adminpass123')
+
+    def test_problem_delete_permission_superuser(self):
+        """Superuser can delete any problem in the institution they selected"""
+        User.objects.create_superuser(username='admin', password='adminpass123')
+        self.client.logout()
+        admin = User.objects.get(username='admin')
+        self.client.force_login(admin)
+        session = self.client.session
+        session['active_institution_id'] = self.institution.id
+        session.save()
         problem = Problem.objects.create(
             patient=self.patient,
             name='Test Problem',
             added_by=self.user  # Different user
         )
-        url = reverse('problem-delete', kwargs={'pk': problem.pk})
-        response = self.client.get(url)
-        # Should delete and redirect
-        self.assertEqual(response.status_code, 302)
+        response = self._delete(problem, 'adminpass123')
+        self.assertEqual(response.status_code, 200, response.content)
         self.assertFalse(Problem.objects.filter(pk=problem.pk).exists())
 
     def test_problem_delete_permission_own_record(self):
@@ -260,11 +269,25 @@ class ProblemViewTest(TestCase):
             name='Test Problem',
             added_by=self.user  # Same user logged in
         )
-        url = reverse('problem-delete', kwargs={'pk': problem.pk})
-        response = self.client.get(url)
-        # Should delete and redirect
-        self.assertEqual(response.status_code, 302)
+        response = self._delete(problem, 'testpass123')
+        self.assertEqual(response.status_code, 200, response.content)
         self.assertFalse(Problem.objects.filter(pk=problem.pk).exists())
+
+    def test_problem_delete_denied_for_another_staff_user(self):
+        """Staff cannot delete a peer's problem, even with the right password"""
+        peer = User.objects.create_user(
+            username='peer', password='peerpass123', is_staff=True, institution=self.institution,
+        )
+        problem = Problem.objects.create(patient=self.patient, name='Peer Problem', added_by=peer)
+        response = self._delete(problem, 'testpass123')
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Problem.objects.filter(pk=problem.pk).exists())
+
+    def test_problem_delete_get_does_not_delete(self):
+        """GET only renders the legacy confirmation page"""
+        problem = Problem.objects.create(patient=self.patient, name='Keep', added_by=self.user)
+        self.client.get(reverse('problem-delete', kwargs={'pk': problem.pk}))
+        self.assertTrue(Problem.objects.filter(pk=problem.pk).exists())
 
     def test_unauthenticated_access(self):
         """Test unauthenticated users are redirected to login"""
@@ -273,7 +296,7 @@ class ProblemViewTest(TestCase):
         response = self.client.get(url)
         # Should redirect to login
         self.assertEqual(response.status_code, 302)
-        self.assertIn('user-login', response.url)
+        self.assertIn('login', response.url)
 
 
 class ProblemFormValidationTest(TestCase):

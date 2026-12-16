@@ -166,3 +166,41 @@ class CreateJobUnlessOverlappingTest(JobLockTestBase):
         self.make_job(BackupJobScopeType.SINGLE, [self.inst_a], job_type=BackupJobType.PRE_RESTORE_SNAPSHOT)
         job = self.create(BackupJobScopeType.SINGLE, [self.inst_a])
         self.assertIsNone(job)
+
+
+class JobLockGuardsTest(JobLockTestBase):
+    """EDGE-49 and EDGE-48."""
+
+    def test_single_scope_needs_exactly_one_institution(self):
+        for institutions in ([], [self.inst_a, self.inst_b]):
+            with self.assertRaises(ValueError):
+                create_job_unless_overlapping(
+                    BackupJobScopeType.SINGLE, institutions,
+                    job_type=BackupJobType.BACKUP, status=BackupJobStatus.PENDING,
+                    triggered_by=self.user,
+                )
+        self.assertEqual(BackupJob.objects.count(), 0)
+
+    def test_creation_is_refused_while_the_mutex_is_held(self):
+        from django.core.cache import cache
+        from backup.job_lock import _MUTEX_KEY
+        cache.add(_MUTEX_KEY, 1, 30)
+        self.addCleanup(cache.delete, _MUTEX_KEY)
+        job = create_job_unless_overlapping(
+            BackupJobScopeType.SINGLE, [self.inst_a],
+            job_type=BackupJobType.BACKUP, status=BackupJobStatus.PENDING,
+            triggered_by=self.user,
+        )
+        self.assertIsNone(job)
+        self.assertEqual(BackupJob.objects.count(), 0)
+
+    def test_mutex_is_released_after_creation(self):
+        from django.core.cache import cache
+        from backup.job_lock import _MUTEX_KEY
+        job = create_job_unless_overlapping(
+            BackupJobScopeType.SINGLE, [self.inst_a],
+            job_type=BackupJobType.BACKUP, status=BackupJobStatus.PENDING,
+            triggered_by=self.user,
+        )
+        self.assertIsNotNone(job)
+        self.assertIsNone(cache.get(_MUTEX_KEY))

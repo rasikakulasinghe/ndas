@@ -29,16 +29,19 @@ def notify_referral_received(sender, instance, created, **kwargs):
     try:
         from referral.models import Notification
         from ndas.custom_codes.choice import NotificationType
-        Notification.objects.create(
-            recipient=instance.to_clinician,
-            notification_type=NotificationType.REFERRAL_RECEIVED,
-            title=f'New referral from {instance.from_institution.name}',
-            body=instance.initial_message[:200],
-            link=reverse('referral:referral-thread-panel', kwargs={'referral_uuid': instance.referral_uuid}),
-            institution=instance.to_institution,
-            added_by=instance.from_clinician,
-            last_edit_by=instance.from_clinician,
-        )
+        # Own savepoint: a failed insert would otherwise leave the caller's
+        # atomic() block unusable and lose the whole referral.
+        with transaction.atomic():
+            Notification.objects.create(
+                recipient=instance.to_clinician,
+                notification_type=NotificationType.REFERRAL_RECEIVED,
+                title=f'New referral from {instance.from_institution.name}',
+                body=instance.initial_message[:200],
+                link=reverse('referral:referral-thread-panel', kwargs={'referral_uuid': instance.referral_uuid}),
+                institution=instance.to_institution,
+                added_by=instance.from_clinician,
+                last_edit_by=instance.from_clinician,
+            )
         logger.info(
             'REFERRAL_RECEIVED notification → %s (referral %s)',
             instance.to_clinician.username, instance.referral_uuid,

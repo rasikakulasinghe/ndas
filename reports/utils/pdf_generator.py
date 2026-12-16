@@ -278,7 +278,7 @@ class PatientPDFGenerator(BasePDFGenerator):
         # Birth Data
         story.append(Paragraph("Birth Information", self.styles['CustomHeading']))
         birth_data = [
-            ['Gestational Age:', f"{patient.pog_wks} weeks {patient.pog_days} days" if patient.pog_wks else 'N/A'],
+            ['Gestational Age:', f"{patient.pog_wks} weeks {patient.pog_days or 0} days" if patient.pog_wks else 'N/A'],
             ['Birth Weight:', f"{patient.birth_weight} g" if patient.birth_weight else 'N/A'],
             ['APGAR 1 min:', str(patient.apgar_1) if patient.apgar_1 is not None else 'N/A'],
             ['APGAR 5 min:', str(patient.apgar_5) if patient.apgar_5 is not None else 'N/A'],
@@ -363,9 +363,12 @@ class GMAssessmentPDFGenerator(BasePDFGenerator):
         age_at_assessment = 'N/A'
         if patient.dob_tob and assessment.date_of_assessment:
             age_delta = assessment.date_of_assessment.date() - patient.dob_tob.date()
-            age_weeks = age_delta.days // 7
-            age_days = age_delta.days % 7
-            age_at_assessment = f"{age_weeks} weeks {age_days} days"
+            if age_delta.days < 0:
+                age_at_assessment = 'Invalid dates'
+            else:
+                age_weeks = age_delta.days // 7
+                age_days = age_delta.days % 7
+                age_at_assessment = f"{age_weeks} weeks {age_days} days"
 
         assessment_data = [
             ['Assessment Date:', assessment.date_of_assessment.strftime('%Y-%m-%d %H:%M') if assessment.date_of_assessment else 'N/A'],

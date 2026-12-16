@@ -442,10 +442,10 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
                 )
 
             # Check for valid characters (letters, spaces, hyphens, apostrophes)
-            if not re.match(r"^[A-Za-z\s\-'\.]+$", baby_name):
+            if not re.match(r"^[\w\s\-'\.]+$", baby_name):  # Unicode letters and digits (twins, Sinhala, Tamil)
                 raise ValidationError(
                     _(
-                        "Baby name can only contain letters, spaces, hyphens, apostrophes, and periods."
+                        "Baby name can only contain letters, numbers, spaces, hyphens, apostrophes, and periods."
                     )
                 )
 
@@ -640,8 +640,11 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
         indecation_for_gma_other = cleaned_data.get("indecation_for_gma_other")
 
         if indecation_for_gma:
-            # Check if "Other" indication (ID 27) is selected
-            other_indication_ids = [indication.id for indication in indecation_for_gma if indication.id == 27]
+            # "Other" is identified by its title, not a database id (ids differ per database)
+            other_indication_ids = [
+                indication.id for indication in indecation_for_gma
+                if (indication.title or "").strip().lower().startswith("other")
+            ]
             if other_indication_ids and not indecation_for_gma_other:
                 raise ValidationError(
                     {

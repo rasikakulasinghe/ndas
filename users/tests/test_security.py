@@ -342,6 +342,11 @@ class ChangePasswordSessionTest(UserSecurityBase):
         })
         self.assertEqual(response.status_code, 200)
 
+        # The password really changed (GAP-12): without form.save() the
+        # session check below would pass for the wrong reason.
+        self.staff_a.refresh_from_db()
+        self.assertTrue(self.staff_a.check_password('NewSecurePass456!'))
+
         # If the session auth hash wasn't refreshed, this next request would
         # be treated as unauthenticated and redirect to login instead of 200.
         follow_up = self.client.get(reverse('user-view', kwargs={'pk': self.staff_a.pk}))
