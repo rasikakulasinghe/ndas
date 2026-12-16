@@ -1028,3 +1028,50 @@ class PatientManagerGMAssessmentFilterTest(TestCase):
         self.assertIn(self.patient_normal, patients)
         self.assertNotIn(self.patient_abnormal, patients)
         self.assertNotIn(self.patient_no_assessment, patients)
+
+
+@STATIC_OVERRIDE
+class PatientListStatusBadgeTest(TestCase):
+    """The patient list badge must reflect videos and discharge, not always 'NEW'."""
+
+    def setUp(self):
+        self.institution = Institution.objects.create(name='Badge Hospital', slug='badge-hospital')
+        self.user = User.objects.create_user(
+            username='badgeuser', password='testpass123', email='badge@example.com',
+            is_staff=True, institution=self.institution,
+        )
+        self.client.force_login(self.user)
+
+    def _patient(self, bht, name):
+        return Patient.objects.create(
+            bht=bht, baby_name=name, mother_name='Mother', dob_tob=timezone.now(),
+            gender='Male', pog_wks=38, pog_days=0, birth_weight=3000, ofc=33,
+            mo_delivery='Normal vaginal delivery (NVD)', tp_mobile='0711234569',
+            added_by=self.user, institution=self.institution,
+        )
+
+    def test_badge_reflects_videos_and_discharge(self):
+        from patients.models import CDICRecord
+        new = self._patient('BDG001', 'Badge New')
+        active = self._patient('BDG002', 'Badge Active')
+        discharged = self._patient('BDG003', 'Badge Discharged')
+        Video.objects.create(
+            patient=active, title='Active Video', recorded_on=timezone.now(), added_by=self.user,
+        )
+        Video.objects.create(
+            patient=discharged, title='Discharged Video', recorded_on=timezone.now(), added_by=self.user,
+        )
+        CDICRecord.objects.create(
+            patient=discharged, assessment_date=timezone.now().date(),
+            is_discharged=True, discharge_date=timezone.now().date(),
+            discharged_by='Dr D', added_by=self.user,
+        )
+
+        response = self.client.get(reverse('manage-patients'))
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+
+        # One desktop badge per status, one mobile badge per status.
+        self.assertEqual(html.count('fa-plus mr-1"></i>NEW'), 1)
+        self.assertEqual(html.count('fa-check mr-1"></i>ACTIVE'), 1)
+        self.assertEqual(html.count('fa-sign-out-alt mr-1"></i>DISCHARGED'), 1)

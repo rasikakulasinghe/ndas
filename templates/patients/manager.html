@@ -261,11 +261,11 @@ Manager{% endblock title%}
                   <span class="badge badge-warning px-2 py-1">
                     <i class="fas fa-star mr-1"></i>BOOKMARKED
                   </span>
-                  {% elif not Patient.has_videos_ann %}
+                  {% elif Patient.isNewPatient %}
                   <span class="badge badge-danger px-2 py-1">
                     <i class="fas fa-plus mr-1"></i>NEW
                   </span>
-                  {% elif Patient.is_discharged_ann %}
+                  {% elif Patient.isDischarged %}
                   <span class="badge badge-secondary px-2 py-1">
                     <i class="fas fa-sign-out-alt mr-1"></i>DISCHARGED
                   </span>
@@ -286,11 +286,11 @@ Manager{% endblock title%}
                     <span class="badge badge-warning badge-sm">
                       <i class="fas fa-star"></i> BOOKMARKED
                     </span>
-                    {% elif not Patient.has_videos_ann %}
+                    {% elif Patient.isNewPatient %}
                     <span class="badge badge-danger badge-sm">
                       <i class="fas fa-plus"></i> NEW
                     </span>
-                    {% elif Patient.is_discharged_ann %}
+                    {% elif Patient.isDischarged %}
                     <span class="badge badge-secondary badge-sm">
                       <i class="fas fa-sign-out-alt"></i> DISCHARGED
                     </span>
