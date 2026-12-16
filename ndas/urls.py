@@ -19,7 +19,6 @@ urlpatterns = [
     path("", include("patients.urls")),
     path("djrichtextfield/", include("djrichtextfield.urls")),
     path("video/", include("video.urls")),
-    path("debug/bootstrap/", views.debug_bootstrap, name="debug-bootstrap"),
 ]
 
 # Always routed through Django, in DEBUG and in production alike — this is

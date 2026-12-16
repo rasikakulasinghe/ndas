@@ -240,6 +240,19 @@ class CustomUserEditForm(forms.ModelForm):
             'additional_notes': 'Additional Notes',
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # `readonly` is only an HTML attribute; `disabled` makes Django ignore
+        # any POSTed username and keep the stored value.
+        if 'username' in self.fields:
+            self.fields['username'].disabled = True
+
+    def save(self, commit=True):
+        # A changed email is no longer the address that was verified.
+        if 'email' in self.changed_data and self.instance.pk:
+            self.instance.is_email_verified = False
+        return super().save(commit=commit)
+
     def clean_email(self):
         """
         Validate that email is unique (excluding current user).

@@ -16,7 +16,7 @@
             <div class="card-header">
               <h3 class="card-title">
                 Video : {{ video.title }} - {{ patient.baby_name }}
-                {% if video.is_new_file %}
+                {% if not video.is_assessed %}
                   <span class="badge badge-warning ml-2">New</span>
                 {% else %}
                   <span class="badge badge-success ml-2">Assessed</span>
@@ -90,7 +90,7 @@
                 
                 <dt class="col-sm-5">Assessment Status:</dt>
                 <dd class="col-sm-7">
-                  {% if video.is_new_file %}
+                  {% if not video.is_assessed %}
                     <span class="badge badge-warning">Awaiting Assessment</span>
                   {% else %}
                     <span class="badge badge-success">Assessment Complete</span>
@@ -133,7 +133,7 @@
             </div>
             <div class="card-body text-center" style="display: none;">
                <!-- Assessment Actions -->
-              {% if video.is_new_file %}
+              {% if not video.is_assessed %}
                 <a href="{% url 'assessment-add' video.patient.id video.id %}" class="btn btn-outline-info btn-block">
                 <i class="fas fa-plus"></i>
                 <span>Create Assessment</span>

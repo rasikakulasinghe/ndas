@@ -672,7 +672,7 @@
                   <tr>
                     <td>
                       {{video.id}}
-                      {% if video.is_new_file %}
+                      {% if not video.is_assessed %}
                       <span class="badge badge-danger">New</span>
                       {% endif %}
                     </td>

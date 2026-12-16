@@ -42,6 +42,13 @@ class VideoTestBase(TestCase):
 
     PASSWORD = 'SecurePass123!'
 
+    def _select_institution(self):
+        # A superuser must pick an institution before the middleware lets
+        # requests through.
+        session = self.client.session
+        session['active_institution_id'] = self.institution.id
+        session.save()
+
     def setUp(self):
         self.client = Client()
 
@@ -164,6 +171,7 @@ class VideoDetailViewTest(VideoTestBase):
 
     def test_view_returns_200_for_superuser(self):
         self.client.force_login(self.superuser)
+        self._select_institution()
         url = reverse('video:view', kwargs={'video_id': self.video.pk})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -219,6 +227,7 @@ class VideoEditViewTest(VideoTestBase):
 
     def test_edit_get_for_superuser_returns_200(self):
         self.client.force_login(self.superuser)
+        self._select_institution()
         url = reverse('video:edit', kwargs={'video_id': self.video.pk})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -284,6 +293,8 @@ class VideoDeleteViewTest(VideoTestBase):
 
     def _delete_request(self, video_id, password, user):
         self.client.force_login(user)
+        if user.is_superuser:
+            self._select_institution()
         url = reverse('video:delete', kwargs={'video_id': video_id})
         return self.client.delete(
             url,
@@ -346,6 +357,7 @@ class VideoDeleteViewTest(VideoTestBase):
 
     def test_wrong_password_is_rejected(self):
         self.client.force_login(self.superuser)
+        self._select_institution()
         url = reverse('video:delete', kwargs={'video_id': self.video.pk})
         response = self.client.delete(
             url,
@@ -357,6 +369,7 @@ class VideoDeleteViewTest(VideoTestBase):
 
     def test_missing_password_returns_400(self):
         self.client.force_login(self.superuser)
+        self._select_institution()
         url = reverse('video:delete', kwargs={'video_id': self.video.pk})
         response = self.client.delete(
             url,
@@ -369,6 +382,7 @@ class VideoDeleteViewTest(VideoTestBase):
         # get_object_or_404 raises Http404 which is now explicitly caught
         # inside video_delete and returned as 404 JSON.
         self.client.force_login(self.superuser)
+        self._select_institution()
         url = reverse('video:delete', kwargs={'video_id': 99999})
         response = self.client.delete(
             url,

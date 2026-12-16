@@ -444,7 +444,10 @@ def extract_video_metadata(video_file_path):
 
     # Method 1: Try moviepy first (already in requirements)
     try:
-        from moviepy.editor import VideoFileClip
+        try:
+            from moviepy import VideoFileClip  # moviepy 2.x
+        except ImportError:
+            from moviepy.editor import VideoFileClip  # moviepy 1.x
 
         with VideoFileClip(video_file_path) as clip:
             duration_seconds = int(clip.duration) if clip.duration else None

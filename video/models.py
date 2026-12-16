@@ -288,13 +288,18 @@ class Video(TimeStampedModel, UserTrackingMixin):
 
     def _get_video_file_path(self):
         """Helper method to get video file path for metadata extraction"""
-        if hasattr(self.video_file, 'path'):
-            return self.video_file.path
-        elif hasattr(self.video_file, 'temporary_file_path'):
-            return self.video_file.temporary_file_path()
-        else:
-            # For uploaded files that haven't been saved yet
+        if not getattr(self.video_file, '_committed', True):
+            # A new upload is not stored yet, so FieldFile.path points at a
+            # file that does not exist. Read the uploaded file itself.
+            uploaded = getattr(self.video_file, 'file', None)
+            if hasattr(uploaded, 'temporary_file_path'):
+                return uploaded.temporary_file_path()
+            # In-memory upload: metadata is applied from a temp copy
             return self._create_temp_file_for_metadata()
+        try:
+            return self.video_file.path
+        except (ValueError, NotImplementedError):
+            return None
 
     def _create_temp_file_for_metadata(self):
         """Create temporary file for metadata extraction from uploaded file"""

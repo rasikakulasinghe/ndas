@@ -193,7 +193,7 @@
 
           <!-- Assessment Status -->
           <div class="ml-2">
-            {% if video.is_new_file %}
+            {% if not video.is_assessed %}
               <span class="badge badge-danger" data-toggle="tooltip" title="New - Not used in assessment">New</span>
             {% else %}
               <span class="badge badge-success" data-toggle="tooltip" title="Used in assessment">Assessed</span>
@@ -229,7 +229,7 @@
         <!-- Mobile-only consolidated info -->
         <div class="d-block d-md-none mt-1">
           <div class="mb-1">
-            {% if video.is_new_file %}
+            {% if not video.is_assessed %}
               <span class="badge badge-danger badge-sm">New</span>
             {% else %}
               <span class="badge badge-success badge-sm">Assessed</span>
@@ -301,7 +301,7 @@
               <i class="fas fa-trash-alt text-danger"></i> Delete
             </a>
             <div class="dropdown-divider"></div>
-            {% if video.is_new_file %}
+            {% if not video.is_assessed %}
               <a class="dropdown-item" href="{% url 'assessment-add' video.patient.id video.id %}">
                 <i class="fas fa-plus-circle text-success"></i> New Assessment
               </a>

@@ -100,10 +100,10 @@
             const passwordField = $('#deletePassword' + modalId);
             const errorDiv = $('#deleteError' + modalId);
             const spinner = deleteBtn.find('.spinner-border');
-            const password = passwordField.val().trim();
+            const password = passwordField.val(); // sent as typed: a password may have edge spaces
 
             // Client-side validation
-            if (!password) {
+            if (!password.trim()) {
                 errorDiv.text('Please enter your password').show();
                 passwordField.focus();
                 return;

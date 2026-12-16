@@ -28,6 +28,10 @@ from ndas.custom_codes.error_handlers import handle_view_errors
 logger = logging.getLogger(__name__)
 
 
+class _RecordingBeforeBirth(Exception):
+    """Stops a save after the form got its 'recorded before birth' error."""
+
+
 @handle_view_errors(redirect_url='video:manager', error_message='Error adding video')
 @ratelimit(key='user', rate='10/m', method='POST')
 @ratelimit(key='ip', rate='20/m', method='POST')
@@ -51,7 +55,7 @@ def video_add(request, patient_id):
                 if video.recorded_on and hasattr(patient, 'dob_tob') and patient.dob_tob:
                     if video.recorded_on.date() < patient.dob_tob.date():
                         form.add_error('recorded_on', 'Recording date cannot be before patient birth date.')
-                        raise ValueError('recording_date_before_dob')
+                        raise _RecordingBeforeBirth()
 
                 video.save()
                 # The patient may have been moved while the file was uploading
@@ -77,6 +81,9 @@ def video_add(request, patient_id):
                     messages.success(request, response_data["msg"])
                     return redirect("video:view", video_id=video.id)
 
+            except _RecordingBeforeBirth:
+                # The form already carries the field error; no second message
+                pass
             except ValidationError as e:
                 logger.error(f"Validation error in video upload: {e}")
                 form.add_error(None, str(e))
@@ -117,7 +124,7 @@ def video_add(request, patient_id):
 @login_required(login_url="user-login")
 def video_view(request, video_id):
     """View video details and player"""
-    video = get_object_or_404(Video, id=video_id, **institution_scope(request))
+    video = get_object_or_404(Video.objects.with_assessment_status(), id=video_id, **institution_scope(request))
 
     # Check access permissions
     if not request.user.is_staff and video.added_by != request.user:
@@ -127,12 +134,8 @@ def video_view(request, video_id):
     # Check for existing bookmark
     bookmark = Bookmark.get_for_object(video, "Video", request.user)
 
-    # Check if video is new (not used in assessments)
-    try:
-        is_new_file = video.is_new_file()
-    except Exception as e:
-        logger.warning(f"Could not determine new-file status for video {video.id}: {e}")
-        is_new_file = True
+    # Video is new when no GM assessment uses it (annotated by with_assessment_status)
+    is_new_file = not video.is_assessed
 
     context = {
         "video": video,
@@ -176,7 +179,7 @@ def video_edit(request, video_id):
                 if updated_video.recorded_on and hasattr(video.patient, 'dob_tob') and video.patient.dob_tob:
                     if updated_video.recorded_on.date() < video.patient.dob_tob.date():
                         form.add_error('recorded_on', 'Recording date cannot be before patient birth date.')
-                        raise ValueError('recording_date_before_dob')
+                        raise _RecordingBeforeBirth()
                 
                 if 'video_file' in request.FILES:
                     updated_video.save()
@@ -202,6 +205,9 @@ def video_edit(request, video_id):
                 
                 return redirect("video:view", video_id=video.id)
                 
+            except _RecordingBeforeBirth:
+                # The form already carries the field error; no second message
+                pass
             except ValidationError as e:
                 logger.error(f"Validation error in video edit: {e}")
                 form.add_error(None, str(e))
@@ -264,7 +270,8 @@ def video_manager(request):
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
     _patients_qs = Patient.objects.for_institution(_inst)
     queryset = (
-        Video.objects.filter(patient__in=_patients_qs)
+        Video.objects.with_assessment_status()
+        .filter(patient__in=_patients_qs)
         .select_related("patient", "added_by", "last_edit_by")
         .order_by("-recorded_on", "-created_at")
     )
@@ -385,7 +392,8 @@ def video_manager_new_only(request):
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
     _patients_qs = Patient.objects.for_institution(_inst)
     queryset = (
-        Video.objects.filter(patient__in=_patients_qs)
+        Video.objects.with_assessment_status()
+        .filter(patient__in=_patients_qs)
         .select_related("patient", "added_by", "last_edit_by")
         .exclude(id__in=used_video_ids)
         .order_by("-recorded_on", "-created_at")
@@ -432,7 +440,7 @@ def video_manager_by_patient(request, patient_id):
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
     _patients_qs = Patient.objects.for_institution(_inst)
     queryset = (
-        Video.objects.select_related("patient", "added_by", "last_edit_by")
+        Video.objects.with_assessment_status().select_related("patient", "added_by", "last_edit_by")
         .filter(patient__in=_patients_qs, patient_id=patient_id)
         .order_by("-recorded_on", "-created_at")
     )

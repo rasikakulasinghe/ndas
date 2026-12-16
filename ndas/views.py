@@ -23,15 +23,3 @@ def handler_rate_limited(request, exception=None):
     Shows user-friendly message when rate limit is exceeded
     """
     return render(request, 'errors/rate_limited.html', status=429)
-
-
-@login_required(login_url="user-login")
-def debug_bootstrap(request):
-    """
-    Debug page to check Bootstrap and dependency loading
-    Only available in DEBUG mode or for superusers
-    """
-    if not settings.DEBUG and not request.user.is_superuser:
-        return render(request, '404.html', status=404)
-
-    return render(request, 'debug_bootstrap.html')

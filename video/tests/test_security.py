@@ -91,6 +91,9 @@ class VideoEditPermissionTest(VideoSecurityBase):
     def test_superuser_can_edit_any_video(self):
         """AC 14: Superuser can edit any video regardless of added_by."""
         self.client.force_login(self.superuser)
+        session = self.client.session
+        session['active_institution_id'] = self.inst_a.id
+        session.save()
         url = reverse('video:edit', kwargs={'video_id': self.video.id})
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)

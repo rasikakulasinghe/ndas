@@ -587,7 +587,10 @@ def get_user_activity_api(request):
         return JsonResponse({'error': 'Authentication required'}, status=401)
 
     user = request.user
-    days = int(request.POST.get('days', 30))
+    try:
+        days = max(1, min(int(request.POST.get('days', 30)), 365))
+    except (TypeError, ValueError):
+        days = 30
     
     activity_summary = get_user_activity_summary(user, days)
     
@@ -876,6 +879,8 @@ def admin_user_edit(request, pk):
 
 @admin_required
 @require_http_methods(["DELETE"])
+@ratelimit(key='user', rate='5/m', method='DELETE')
+@ratelimit(key='ip', rate='10/m', method='DELETE')
 def admin_user_delete(request, pk):
     """
     Unified user deletion endpoint with password verification (soft delete)

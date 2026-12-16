@@ -342,7 +342,7 @@ def patient_view(request, pk):
     # Evaluate each queryset once into a list — template iterates var_* in delete modals,
     # so lazy querysets would re-evaluate. One query per type; count/slice derived in Python.
     var_file_video = list(
-        Video.objects.select_related('added_by', 'last_edit_by')
+        Video.objects.with_assessment_status().select_related('added_by', 'last_edit_by')
         .filter(patient=selected_patient).order_by("-id")
     )
     file_video_count = len(var_file_video)
@@ -1120,6 +1120,8 @@ def assessment_edit_by_fileid(request, pk):
 
 @login_required(login_url="user-login")
 @require_http_methods(["DELETE"])
+@ratelimit(key='user', rate='5/m', method='DELETE')
+@ratelimit(key='ip', rate='10/m', method='DELETE')
 def assessment_delete(request, pk):
     """
     Unified GMA assessment deletion endpoint with password verification
@@ -1439,6 +1441,8 @@ def bookmark_manager(request):
 
 
 @login_required(login_url="user-login")
+@require_http_methods(["GET", "POST"])
+@ratelimit(key='user', rate='20/m', method=['GET', 'POST'])
 def bookmark_add(request, item_id, bookmark_type):
     # Validate bookmark type
     valid_types = [choice[0] for choice in BOOKMARK_TYPE]
@@ -1603,6 +1607,8 @@ def bookmark_view(request, pk):
 
 @login_required(login_url="user-login")
 @require_http_methods(["DELETE"])
+@ratelimit(key='user', rate='5/m', method='DELETE')
+@ratelimit(key='ip', rate='10/m', method='DELETE')
 def bookmark_delete(request, pk):
     """
     Unified bookmark deletion endpoint with password verification

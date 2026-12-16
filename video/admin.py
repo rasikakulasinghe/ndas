@@ -25,8 +25,8 @@ class VideoAdmin(admin.ModelAdmin):
 
     search_fields = [
         "title",
-        "patient__name_baby",
-        "patient__name_mother",
+        "patient__baby_name",
+        "patient__mother_name",
         "patient__bht",
         "description",
     ]
@@ -98,7 +98,7 @@ class VideoAdmin(admin.ModelAdmin):
         return "-"
 
     patient_link.short_description = "Patient"
-    patient_link.admin_order_field = "patient__name_baby"
+    patient_link.admin_order_field = "patient__baby_name"
 
     def file_size_display(self, obj):
         """Display file size in human readable format."""
@@ -129,7 +129,7 @@ class VideoAdmin(admin.ModelAdmin):
 
         # File size
         if obj.file_size_mb:
-            info_parts.append(f"<strong>Size:</strong> {obj.file_size_display()}")
+            info_parts.append(f"<strong>Size:</strong> {self.file_size_display(obj)}")
 
         # Duration
         if obj.duration_seconds:
