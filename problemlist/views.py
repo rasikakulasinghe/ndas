@@ -1,10 +1,14 @@
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django_ratelimit.decorators import ratelimit
+from django.db import transaction
 from django.db.models import Case, When, Value, IntegerField
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from django.utils import timezone
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
+from datetime import date
 from io import BytesIO
 import openpyxl
 import json
@@ -14,6 +18,7 @@ from patients.models import Patient
 from problemlist.models import Problem, ProblemAction
 from problemlist.forms import ProblemForm, ProblemActionForm
 from ndas.custom_codes.custom_methods import escape_excel_row, getCountZeroIfNone, institution_scope
+from ndas.custom_codes.choice import PROBLEM_STATUS, SEVERITY_CHOICES
 from ndas.custom_codes.delete_helpers import (
     has_delete_permission,
     get_redirect_url,
@@ -22,6 +27,39 @@ from ndas.custom_codes.delete_helpers import (
 logger = logging.getLogger(__name__)
 
 
+def _parse_analysis_filters(request):
+    """
+    Read the analysis/export GET filters, dropping any value that is malformed.
+
+    A non-numeric patient id or an unparseable date is ignored (treated as not
+    supplied) instead of reaching the ORM, where it would raise a 500.
+    """
+    patient_id = request.GET.get('patient') or None
+    if patient_id is not None:
+        try:
+            patient_id = Patient._meta.pk.to_python(patient_id)
+        except (ValidationError, ValueError, TypeError):
+            patient_id = None
+
+    def _date(name):
+        raw = request.GET.get(name)
+        if not raw:
+            return None
+        try:
+            return date.fromisoformat(raw)
+        except ValueError:
+            return None
+
+    return {
+        'patient_id': patient_id,
+        'status_filter': [v for v in request.GET.getlist('status') if v in PROBLEM_STATUS.values],
+        'severity_filter': [v for v in request.GET.getlist('severity') if v in SEVERITY_CHOICES.values],
+        'date_from': _date('date_from'),
+        'date_to': _date('date_to'),
+    }
+
+
+@require_GET
 @login_required(login_url="user-login")
 def problem_manager(request, pid):
     """
@@ -62,6 +100,7 @@ def problem_manager(request, pid):
 
 @ratelimit(key='user', rate='10/m', method='POST')
 @ratelimit(key='ip', rate='20/m', method='POST')
+@require_http_methods(["GET", "POST"])
 @login_required(login_url="user-login")
 def problem_add(request, pid):
     """
@@ -102,6 +141,7 @@ def problem_add(request, pid):
     return render(request, "problemlist/add.html", context)
 
 
+@require_GET
 @login_required(login_url="user-login")
 def problem_view(request, pk):
     """
@@ -130,6 +170,7 @@ def problem_view(request, pk):
 
 @ratelimit(key='user', rate='10/m', method='POST')
 @ratelimit(key='ip', rate='20/m', method='POST')
+@require_http_methods(["GET", "POST"])
 @login_required(login_url="user-login")
 def problem_edit(request, pk):
     """
@@ -171,6 +212,7 @@ def problem_edit(request, pk):
 
 @ratelimit(key='user', rate='5/m', method=['DELETE', 'POST'])
 @ratelimit(key='ip', rate='10/m', method=['DELETE', 'POST'])
+@require_http_methods(["GET", "POST", "DELETE"])
 @login_required(login_url="user-login")
 def problem_delete(request, pk):
     """
@@ -333,6 +375,9 @@ def problem_delete(request, pk):
     return render(request, 'problemlist/delete_confirm.html', context)
 
 
+@ratelimit(key='user', rate='10/m', method='POST')
+@ratelimit(key='ip', rate='20/m', method='POST')
+@require_POST
 @login_required(login_url="user-login")
 def problem_status_change(request, pk):
     """
@@ -351,8 +396,11 @@ def problem_status_change(request, pk):
     problem = get_object_or_404(Problem, pk=pk, **institution_scope(request))
     new_status = request.POST.get('status')
 
-    if new_status in ['active', 'resolved', 'chronic', 'inactive']:
-        old_status = problem.status
+    if new_status not in PROBLEM_STATUS.values:
+        return HttpResponseBadRequest("Invalid status.")
+
+    old_status = problem.status
+    with transaction.atomic():
         problem.status = new_status
 
         # Auto-populate date_resolved when status becomes 'resolved'
@@ -366,7 +414,7 @@ def problem_status_change(request, pk):
         problem.last_edit_by = request.user
         problem.save()
 
-        # Log action
+        # Log action (rolled back with the status if it fails)
         ProblemAction.objects.create(
             problem=problem,
             action=f"Status changed from {old_status} to {new_status}",
@@ -375,15 +423,16 @@ def problem_status_change(request, pk):
             last_edit_by=request.user,
         )
 
-        messages.success(
-            request,
-            f"Problem status updated to {new_status}."
-        )
+    messages.success(
+        request,
+        f"Problem status updated to {new_status}."
+    )
 
     # Return updated row HTML (HTMX will swap it)
     return render(request, "problemlist/_problem_row.html", {"problem": problem})
 
 
+@require_GET
 @login_required(login_url="user-login")
 def problem_timeline(request, pk):
     """
@@ -411,6 +460,9 @@ def problem_timeline(request, pk):
     return render(request, "problemlist/timeline.html", context)
 
 
+@ratelimit(key='user', rate='10/m', method='POST')
+@ratelimit(key='ip', rate='20/m', method='POST')
+@require_http_methods(["GET", "POST"])
 @login_required(login_url="user-login")
 def problem_action_add(request, pk):
     """
@@ -454,6 +506,8 @@ def problem_action_add(request, pk):
     return render(request, "problemlist/action_add.html", context)
 
 
+@ratelimit(key='user', rate='30/m')
+@require_GET
 @login_required(login_url="user-login")
 def problem_analysis(request):
     """
@@ -472,11 +526,12 @@ def problem_analysis(request):
         Rendered analysis template with filtered results
     """
     # Get filter parameters
-    patient_id = request.GET.get('patient')
-    status_filter = request.GET.getlist('status')
-    severity_filter = request.GET.getlist('severity')
-    date_from = request.GET.get('date_from')
-    date_to = request.GET.get('date_to')
+    filters = _parse_analysis_filters(request)
+    patient_id = filters['patient_id']
+    status_filter = filters['status_filter']
+    severity_filter = filters['severity_filter']
+    date_from = filters['date_from']
+    date_to = filters['date_to']
 
     # Start with all problems (institution-scoped)
     _inst = getattr(request, 'institution', None)
@@ -533,6 +588,8 @@ def problem_analysis(request):
     return render(request, "problemlist/analysis.html", context)
 
 
+@ratelimit(key='user', rate='5/m')
+@require_GET
 @login_required(login_url="user-login")
 def problem_analysis_export(request):
     """
@@ -547,11 +604,12 @@ def problem_analysis_export(request):
         Excel file download response
     """
     # Get filter parameters (same as analysis view)
-    patient_id = request.GET.get('patient')
-    status_filter = request.GET.getlist('status')
-    severity_filter = request.GET.getlist('severity')
-    date_from = request.GET.get('date_from')
-    date_to = request.GET.get('date_to')
+    filters = _parse_analysis_filters(request)
+    patient_id = filters['patient_id']
+    status_filter = filters['status_filter']
+    severity_filter = filters['severity_filter']
+    date_from = filters['date_from']
+    date_to = filters['date_to']
 
     # Start with all problems (institution-scoped)
     _inst = getattr(request, 'institution', None)

@@ -159,3 +159,12 @@
 - source_plan: `_bmad-output/plan-t20-exception-text.md`
   summary: ADV-33 -- Build the Excel exports (`reports/views.py` builder, `institution/views.py` superadmin reports) outside the request using the detached-command pattern from `backup`
   evidence: T20 fixed only the echoed error text; the exports still run synchronously in the request thread, so a large export can hit the worker timeout. The ADV-33 heading in CODE_REVIEW_FINDINGS.md is struck for the text half only.
+- source_plan: none
+  summary: T22 + T23 -- Fix dates and ages: use `timezone.localdate()` instead of the UTC `.date()` and guard a missing `dob_tob` (`video/models.py:362-367`), and replace the 30/365-day approximation in `calculate_age_string` so it cannot print "12 months" (`custom_methods.py:576-595`).
+  evidence: Split from the T21/T22/T23/T25/T26 request; each is an independently shippable goal. T22 and T23 are kept together because both change age and date calculation.
+- source_plan: none
+  summary: T25 -- Choose the attachment size cap per extension (`IMAGE_MAX_SIZE` or `DOCUMENT_MAX_SIZE`) in `validators.py:661-666`, and add tests for the attachment MIME sniffing (GAP-11).
+  evidence: Split from the T21/T22/T23/T25/T26 request; independently shippable.
+- source_plan: none
+  summary: T26 -- Add tests for the delete-permission and institution-isolation gates (GAP-01, GAP-02, GAP-06, GAP-07). Tests only, no production change.
+  evidence: Split from the T21/T22/T23/T25/T26 request; best built last so the tests cover the code the earlier themes changed.

@@ -790,3 +790,75 @@ class ProblemTrackingFieldsTest(TestCase):
         action = ProblemAction.objects.get(problem=self.problem)
         self.assertEqual(action.added_by, self.user)
         self.assertEqual(action.last_edit_by, self.user)
+
+
+class ProblemEndpointGuardsTest(TestCase):
+    """
+    Regression tests for T21 (ADV-48, ADV-49, EDGE-32, EDGE-33): method guards,
+    status validation, atomic audit row, and tolerant analysis GET filters.
+    """
+
+    def setUp(self):
+        self.client = Client()
+        self.institution = Institution.objects.create(
+            name='Guard Hospital', slug='guard-hospital',
+        )
+        self.user = User.objects.create_user(
+            username='guard_user', password='testpass123',
+            is_staff=True, institution=self.institution,
+        )
+        self.patient = Patient.objects.create(
+            baby_name='Guard Baby', mother_name='Guard Mother', bht='BHT-GRD-001',
+            gender='Male', dob_tob=timezone.now(),
+            mo_delivery='Normal vaginal delivery (NVD)', birth_weight=3000,
+            ofc=34.0, tp_mobile='0771234561', pog_wks=38, pog_days=0,
+            added_by=self.user, last_edit_by=self.user, institution=self.institution,
+        )
+        self.problem = Problem.objects.create(
+            patient=self.patient, name='Guard Problem', status='active',
+            added_by=self.user, last_edit_by=self.user,
+        )
+        self.client.force_login(self.user)
+        self.status_url = reverse('problem-status-change', kwargs={'pk': self.problem.pk})
+
+    def test_status_change_rejects_get(self):
+        self.assertEqual(self.client.get(self.status_url).status_code, 405)
+
+    def test_status_change_invalid_status_returns_400_and_saves_nothing(self):
+        response = self.client.post(self.status_url, {'status': 'bogus'})
+        self.assertEqual(response.status_code, 400)
+        self.problem.refresh_from_db()
+        self.assertEqual(self.problem.status, 'active')
+        self.assertFalse(ProblemAction.objects.filter(problem=self.problem).exists())
+
+    def test_status_change_rolls_back_status_if_audit_row_fails(self):
+        from unittest import mock
+        with mock.patch('problemlist.views.ProblemAction.objects.create', side_effect=RuntimeError('boom')):
+            with self.assertRaises(RuntimeError):
+                self.client.post(self.status_url, {'status': 'resolved'})
+        self.problem.refresh_from_db()
+        self.assertEqual(self.problem.status, 'active')
+
+    def test_read_only_views_reject_post(self):
+        for name, kwargs in [
+            ('problem-analysis', {}),
+            ('problem-analysis-export', {}),
+            ('problem-view', {'pk': self.problem.pk}),
+            ('problem-timeline', {'pk': self.problem.pk}),
+        ]:
+            with self.subTest(view=name):
+                self.assertEqual(self.client.post(reverse(name, kwargs=kwargs)).status_code, 405)
+
+    def test_analysis_ignores_malformed_filters(self):
+        bad = {'patient': 'not-a-number', 'date_from': '31/12/2026', 'date_to': 'garbage', 'status': 'bogus'}
+        for name in ('problem-analysis', 'problem-analysis-export'):
+            with self.subTest(view=name):
+                self.assertEqual(self.client.get(reverse(name), bad).status_code, 200)
+
+    def test_analysis_still_applies_valid_filters(self):
+        response = self.client.get(
+            reverse('problem-analysis'),
+            {'patient': self.patient.pk, 'date_from': '2000-01-01', 'status': 'active'},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['count'], 1)
