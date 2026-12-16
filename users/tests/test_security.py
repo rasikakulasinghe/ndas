@@ -711,7 +711,7 @@ class ClientIpAuditTest(UserSecurityBase):
 
         # Distinct usernames keep the per-username limit out of the way.
         statuses = [attempt(f'nobody{n}', '198.51.100.7').status_code for n in range(4)]
-        self.assertEqual(statuses, [200, 200, 200, 403])
+        self.assertEqual(statuses, [200, 200, 200, 429])
         self.assertRedirects(attempt('staff_a', '198.51.100.8'), reverse('home'),
                              fetch_redirect_response=False)
 
@@ -725,4 +725,4 @@ class ClientIpAuditTest(UserSecurityBase):
             ).status_code
             for n in range(4)
         ]
-        self.assertEqual(statuses, [200, 200, 200, 403])
+        self.assertEqual(statuses, [200, 200, 200, 429])

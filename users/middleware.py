@@ -2,6 +2,7 @@
 Middleware for tracking user activity and managing sessions.
 """
 
+from django.conf import settings
 from django.utils.deprecation import MiddlewareMixin
 from django.contrib.auth.signals import user_logged_in, user_logged_out
 from django.dispatch import receiver
@@ -81,6 +82,12 @@ class SubscriptionCheckMiddleware(MiddlewareMixin):
         
         CRITICAL: This enforces subscription expiration strictly.
         """
+        # Phase 2: InstitutionContextMiddleware replaces this check with
+        # per-institution subscriptions; a global expiry must not log out
+        # institutions whose own subscription is active.
+        if getattr(settings, 'MULTI_INSTITUTION_ENABLED', False):
+            return None
+
         # Skip check for unauthenticated users
         if not hasattr(request, 'user') or not request.user.is_authenticated:
             return None

@@ -53,6 +53,9 @@ MIDDLEWARE = [
     'django_user_agents.middleware.UserAgentMiddleware',
     'users.middleware.SubscriptionCheckMiddleware',
     'institution.middleware.InstitutionContextMiddleware',
+    # Last on purpose: turns django_ratelimit's Ratelimited into the 429 page
+    # (RATELIMIT_VIEW) without changing the order of the security stack above.
+    'django_ratelimit.middleware.RatelimitMiddleware',
 ]
 
 if not DEBUG:
@@ -300,6 +303,14 @@ LOGGING = {
             'formatter': 'simple'
         },
     },
+    # Application loggers (users, patients, referral, ...) propagate to root;
+    # without it their warnings reached stderr only, never the log files.
+    'root': {
+        'handlers': ['console'] if _IS_RUNSERVER_RELOADER_WATCHER else (
+            ['file', 'console'] if DEBUG else ['file']
+        ),
+        'level': 'WARNING',
+    },
     'loggers': {
         'django': {
             'handlers': ['console'] if _IS_RUNSERVER_RELOADER_WATCHER else (
@@ -345,7 +356,7 @@ LOGGING = {
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_HSTS_INCLUDE_SUBDOMAINS = config('SECURE_HSTS_INCLUDE_SUBDOMAINS', default=False, cast=bool)
 SECURE_HSTS_PRELOAD = config('SECURE_HSTS_PRELOAD', default=False, cast=bool)
-SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=False, cast=bool)
+SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=not DEBUG, cast=bool)
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https') if config('SECURE_PROXY_SSL_HEADER', default=False, cast=bool) else None
 X_FRAME_OPTIONS = 'DENY'
 SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
@@ -403,8 +414,8 @@ PERMISSIONS_POLICY = {
 # Cookie Security
 SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', default=False, cast=bool)
-CSRF_COOKIE_SECURE = config('CSRF_COOKIE_SECURE', default=False, cast=bool)
+SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', default=not DEBUG, cast=bool)
+CSRF_COOKIE_SECURE = config('CSRF_COOKIE_SECURE', default=not DEBUG, cast=bool)
 SESSION_COOKIE_AGE = config('SESSION_COOKIE_AGE', default=3600, cast=int)  # 1 hour default
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_COOKIE_SAMESITE = 'Lax'
@@ -437,8 +448,9 @@ ALLOWED_FILE_EXTENSIONS = {
 }
 
 # File Upload Security
-DATA_UPLOAD_MAX_MEMORY_SIZE = 100 * 1024 * 1024  # 100MB
-FILE_UPLOAD_MAX_MEMORY_SIZE = 100 * 1024 * 1024  # 100MB
+DATA_UPLOAD_MAX_MEMORY_SIZE = 100 * 1024 * 1024  # 100MB (non-file form data)
+# Uploads above this spool to a temp file instead of being held in RAM.
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024  # 5MB
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 1000
 
 # Media file organization
@@ -456,11 +468,10 @@ if REDIS_URL:
             'BACKEND': 'django.core.cache.backends.redis.RedisCache',
             'LOCATION': REDIS_URL,
             'TIMEOUT': 300,
+            # Django's built-in Redis backend: it passes OPTIONS to the
+            # connection pool, so only redis-py pool kwargs are valid here.
             'OPTIONS': {
-                'CLIENT_CLASS': 'django_redis.client.DefaultClient',
-                'CONNECTION_POOL_KWARGS': {'max_connections': 50},
-                'COMPRESSOR': 'django_redis.compressors.zlib.ZlibCompressor',
-                'IGNORE_EXCEPTIONS': True,
+                'max_connections': 50,
             }
         }
     }
@@ -481,9 +492,13 @@ else:
 if DEBUG:
     # Use cached_db in development: sessions persist across server restarts
     SESSION_ENGINE = 'django.contrib.sessions.backends.cached_db'
-else:
-    # Use cache in production: sessions backed by Redis for performance
+elif REDIS_URL:
+    # Shared Redis cache: safe to keep sessions in the cache alone
     SESSION_ENGINE = 'django.contrib.sessions.backends.cache'
+else:
+    # No shared cache: a per-process LocMem cache would drop sessions on
+    # restart and log users out across workers, so keep them in the database.
+    SESSION_ENGINE = 'django.contrib.sessions.backends.cached_db'
 SESSION_CACHE_ALIAS = 'default'
 
 # Rate Limiting and Brute Force Protection

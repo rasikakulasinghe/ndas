@@ -176,8 +176,9 @@ def loginPage(request):
 
             # Handle remember me functionality
             if remember_me:
-                # Set session to expire in 30 days if remember me is checked
-                request.session.set_expiry(30 * 24 * 60 * 60)  # 30 days in seconds
+                # "Remember me" survives a browser restart but never outlives
+                # the documented session policy (SESSION_COOKIE_AGE).
+                request.session.set_expiry(settings.SESSION_COOKIE_AGE)
             else:
                 # Set session to expire when browser closes (default behavior)
                 request.session.set_expiry(0)

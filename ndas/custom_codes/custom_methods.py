@@ -2,6 +2,7 @@ from datetime import timedelta
 from django.db.models.functions import TruncMonth
 from django.db.models import Count, Q, Exists, OuterRef
 from dateutil.relativedelta import relativedelta
+import ipaddress
 import os, math
 from django.utils.timezone import localtime, now
 from django.utils import timezone
@@ -202,6 +203,15 @@ def get_ip_address(request):
             validate_ipv46_address(ip)
         except ValidationError:
             continue
+        # A dual-stack listener reports IPv4 clients as ::ffff:a.b.c.d; ratelimit
+        # masks any address with ':' to /64, so every IPv4 client would share one
+        # limit. Unwrap to the plain IPv4 address.
+        try:
+            parsed = ipaddress.ip_address(ip)
+        except ValueError:
+            return ip
+        if parsed.version == 6 and parsed.ipv4_mapped is not None:
+            return str(parsed.ipv4_mapped)
         return ip
 
     logger.warning(
