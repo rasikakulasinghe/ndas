@@ -1,6 +1,7 @@
 from datetime import timedelta
 from django.db.models.functions import TruncMonth
 from django.db.models import Count, Q, Exists, OuterRef
+from dateutil.relativedelta import relativedelta
 import os, math
 from django.utils.timezone import localtime, now
 from django.utils import timezone
@@ -593,57 +594,47 @@ def calculate_age_string(start_date, end_date, format_type="detailed"):
     if end_date < start_date:
         return "Invalid: End date before start date"
         
-    delta = end_date - start_date
-    total_days = delta.days
-    
+    total_days = (end_date - start_date).days
+    # Calendar arithmetic: a month is not 30 days and a year is not 365, and
+    # the 30/365 approximation printed "12 months" for 360-364 days.
+    rd = relativedelta(end_date, start_date)
+    years, months = rd.years, rd.months
+
+    def plural(n, unit):
+        return f"{n} {unit}{'s' if n != 1 else ''}"
+
     # Same day
     if total_days == 0:
         return "Same day" if format_type != "medical" else "0 days"
-    
+
     # Less than a week
-    elif total_days < 7:
-        return f"{total_days} day{'s' if total_days != 1 else ''}"
-    
+    elif total_days < 7 and years == 0 and months == 0:
+        return plural(total_days, "day")
+
     # Less than a month (detailed breakdown for medical purposes)
-    elif total_days < 30:
+    elif years == 0 and months == 0:
         weeks, days = divmod(total_days, 7)
-        if days == 0:
-            return f"{weeks} week{'s' if weeks != 1 else ''}"
-        if format_type == "simple":
-            return f"{weeks} week{'s' if weeks != 1 else ''}"
-        return f"{weeks} week{'s' if weeks != 1 else ''} and {days} day{'s' if days != 1 else ''}"
-    
+        if days == 0 or format_type == "simple":
+            return plural(weeks, "week")
+        return f"{plural(weeks, 'week')} and {plural(days, 'day')}"
+
     # Less than a year
-    elif total_days < 365:
-        months, remaining_days = divmod(total_days, 30)
-        weeks, days = divmod(remaining_days, 7)
-        
+    elif years == 0:
+        weeks, days = divmod(rd.days, 7)
+
         if format_type == "simple":
-            return f"{months} month{'s' if months != 1 else ''}"
-        elif format_type == "medical" and weeks == 0 and days == 0:
-            return f"{months} month{'s' if months != 1 else ''}"
+            return plural(months, "month")
+        elif weeks == 0 and days == 0:
+            return plural(months, "month")
         elif days == 0 and weeks > 0:
-            return f"{months} month{'s' if months != 1 else ''} and {weeks} week{'s' if weeks != 1 else ''}"
-        elif days == 0:
-            return f"{months} month{'s' if months != 1 else ''}"
-        elif format_type == "medical":
-            return f"{months} month{'s' if months != 1 else ''} and {days} day{'s' if days != 1 else ''}"
-        return f"{months} month{'s' if months != 1 else ''} and {days} day{'s' if days != 1 else ''}"
-    
+            return f"{plural(months, 'month')} and {plural(weeks, 'week')}"
+        return f"{plural(months, 'month')} and {plural(days, 'day')}"
+
     # One year or more
     else:
-        years, remaining_days = divmod(total_days, 365)
-        months, days = divmod(remaining_days, 30)
-        
-        if format_type == "simple":
-            return f"{years} year{'s' if years != 1 else ''}"
-        elif months == 0 and days == 0:
-            return f"{years} year{'s' if years != 1 else ''}"
-        elif days == 0:
-            return f"{years} year{'s' if years != 1 else ''} and {months} month{'s' if months != 1 else ''}"
-        elif format_type == "medical":
-            return f"{years} year{'s' if years != 1 else ''} and {months} month{'s' if months != 1 else ''}"
-        return f"{years} year{'s' if years != 1 else ''} and {months} month{'s' if months != 1 else ''}"
+        if format_type == "simple" or months == 0:
+            return plural(years, "year")
+        return f"{plural(years, 'year')} and {plural(months, 'month')}"
 
 
 def getPatientList(pts_type, institution=None):

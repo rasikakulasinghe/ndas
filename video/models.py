@@ -18,6 +18,13 @@ from ndas.custom_codes.choice import PROCESSING_STATUS
 logger = logging.getLogger(__name__)
 
 
+def _local_date(value):
+    """Date of a datetime in the current time zone (not the UTC date)."""
+    if timezone.is_aware(value):
+        value = timezone.localtime(value)
+    return value.date()
+
+
 class VideoQuerySet(models.QuerySet):
     """Custom queryset for Video model with performance optimizations"""
 
@@ -185,7 +192,7 @@ class Video(TimeStampedModel, UserTrackingMixin):
                 patient = Patient.objects.get(pk=self.patient_id)
 
                 if hasattr(patient, 'dob_tob') and patient.dob_tob:
-                    if self.recorded_on.date() < patient.dob_tob.date():
+                    if _local_date(self.recorded_on) < _local_date(patient.dob_tob):
                         raise ValidationError({
                             'recorded_on': _('Recording date cannot be before patient birth date.')
                         })
@@ -343,12 +350,13 @@ class Video(TimeStampedModel, UserTrackingMixin):
 
     @property
     def age_on_recording(self):
-        if not hasattr(self.patient, 'dob_tob') or not self.recorded_on:
+        dob_tob = getattr(self.patient, 'dob_tob', None)
+        if not dob_tob or not self.recorded_on:
             return None
-            
+
         return calculate_age_string(
-            self.patient.dob_tob.date(), 
-            self.recorded_on.date(),
+            _local_date(dob_tob),
+            _local_date(self.recorded_on),
             "medical"
         )
     
@@ -394,8 +402,8 @@ class Video(TimeStampedModel, UserTrackingMixin):
             return "Unknown"
         
         return calculate_age_string(
-            self.recorded_on.date(),
-            timezone.now().date(),
+            _local_date(self.recorded_on),
+            timezone.localdate(),
             "simple"
         )
     
@@ -405,7 +413,7 @@ class Video(TimeStampedModel, UserTrackingMixin):
             return "Unknown"
         
         return calculate_age_string(
-            self.created_at.date(),
-            timezone.now().date(),
+            _local_date(self.created_at),
+            timezone.localdate(),
             "simple"
         )

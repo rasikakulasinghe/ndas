@@ -168,3 +168,6 @@
 - source_plan: none
   summary: T26 -- Add tests for the delete-permission and institution-isolation gates (GAP-01, GAP-02, GAP-06, GAP-07). Tests only, no production change.
   evidence: Split from the T21/T22/T23/T25/T26 request; best built last so the tests cover the code the earlier themes changed.
+- source_plan: `_bmad-output/plan-t22-t23-dates-and-ages.md`
+  summary: Use local dates in `Patient.getCurrentAge` / `getCorrectedAge` (`patients/models.py:~651`)
+  evidence: They still use `timezone.now().date()` and `dob_tob.date()` (UTC dates), the same defect T22 fixed in `video/models.py`.

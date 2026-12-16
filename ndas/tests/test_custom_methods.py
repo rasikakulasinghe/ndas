@@ -241,3 +241,66 @@ class GetPatientListDxNormalTest(TestCase):
         )
 
         self.assertIn(patient.id, result_ids)
+
+
+class CalculateAgeStringTest(SimpleTestCase):
+    """T23: calendar-based months/years; never "12 months"."""
+
+    def age(self, start, end, fmt="medical"):
+        from datetime import date
+        from ndas.custom_codes.custom_methods import calculate_age_string
+        return calculate_age_string(date(*start), date(*end), fmt)
+
+    def test_days_and_weeks_unchanged(self):
+        self.assertEqual(self.age((2023, 1, 1), (2023, 1, 1)), "0 days")
+        self.assertEqual(self.age((2023, 1, 1), (2023, 1, 5)), "4 days")
+        self.assertEqual(self.age((2023, 1, 1), (2023, 1, 15)), "2 weeks")
+        self.assertEqual(self.age((2023, 1, 1), (2023, 1, 18)), "2 weeks and 3 days")
+
+    def test_just_under_a_year_is_not_twelve_months(self):
+        for end in ((2023, 12, 27), (2023, 12, 31)):
+            result = self.age((2023, 1, 1), end)
+            self.assertNotIn("12 month", result)
+            self.assertTrue(result.startswith("11 months"), result)
+
+    def test_exact_year(self):
+        self.assertEqual(self.age((2023, 1, 1), (2024, 1, 1)), "1 year")
+
+    def test_year_plus_months_never_twelve(self):
+        self.assertEqual(self.age((2023, 1, 1), (2024, 2, 15)), "1 year and 1 month")
+        result = self.age((2023, 1, 1), (2024, 12, 31))
+        self.assertEqual(result, "1 year and 11 months")
+
+    def test_calendar_month(self):
+        self.assertEqual(self.age((2023, 2, 1), (2023, 3, 1)), "1 month")
+
+    def test_leap_year(self):
+        self.assertEqual(self.age((2024, 2, 29), (2025, 2, 28)), "1 year")  # Feb 29 anniversary falls on Feb 28
+        self.assertEqual(self.age((2024, 1, 1), (2025, 1, 1)), "1 year")
+
+    def test_simple_format(self):
+        self.assertEqual(self.age((2023, 1, 1), (2024, 6, 1), "simple"), "1 year")
+
+    def test_invalid(self):
+        self.assertEqual(self.age((2023, 1, 5), (2023, 1, 1)), "Invalid: End date before start date")
+
+
+class VideoAgeDatesTest(SimpleTestCase):
+    """T22: local dates and missing dob_tob guard."""
+
+    def make(self, dob, recorded):
+        from types import SimpleNamespace
+        video = Video(recorded_on=recorded)
+        video._state.fields_cache["patient"] = SimpleNamespace(dob_tob=dob)
+        return video
+
+    def test_missing_dob_returns_none(self):
+        v = self.make(None, timezone.now())
+        self.assertIsNone(v.age_on_recording)
+
+    def test_uses_local_date_not_utc(self):
+        from datetime import datetime, timezone as dt_tz
+        # 20:00 UTC on 1 Jan is already 2 Jan in Asia/Colombo (UTC+5:30).
+        dob = datetime(2023, 1, 1, 20, 0, tzinfo=dt_tz.utc)
+        rec = datetime(2023, 1, 3, 1, 0, tzinfo=dt_tz.utc)  # 3 Jan local 06:30
+        self.assertEqual(self.make(dob, rec).age_on_recording, "1 day")
