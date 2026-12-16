@@ -6,6 +6,8 @@ For each endpoint: a same-institution staff user who did not create the row
 gets 403 (row survives), the owner succeeds, and a user from another
 institution gets 404 (row survives).
 """
+import shutil
+import tempfile
 import json
 from datetime import timedelta
 
@@ -36,6 +38,19 @@ PASSWORD = 'Testpass1!'
     },
 )
 class DeleteGateTest(TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._media_dir = tempfile.mkdtemp(prefix='ndas_media_test_')
+        cls._media_override = override_settings(MEDIA_ROOT=cls._media_dir)
+        cls._media_override.enable()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._media_override.disable()
+        shutil.rmtree(cls._media_dir, ignore_errors=True)
+        super().tearDownClass()
 
     def setUp(self):
         self.inst = Institution.objects.create(name='Gate Hospital', slug='gate-hospital')

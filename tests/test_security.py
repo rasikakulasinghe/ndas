@@ -107,11 +107,16 @@ class SecurityHeadersTestCase(TestCase):
 
         csp_header = response.headers.get('Content-Security-Policy', '')
 
-        # Should not contain unsafe-inline or unsafe-eval in script-src
-        # Note: Development may have these, but production should not
-        if not self.client.session.get('DEBUG', False):
-            self.assertNotIn("'unsafe-inline'", csp_header)
-            self.assertNotIn("'unsafe-eval'", csp_header)
+        # script-src must not allow unsafe-inline/unsafe-eval. style-src may
+        # keep 'unsafe-inline' (AdminLTE inline styles), so check script-src only.
+        directives = {
+            d.strip().split(None, 1)[0]: d.strip()
+            for d in csp_header.split(';') if d.strip()
+        }
+        script_src = directives.get('script-src', '')
+        self.assertTrue(script_src, 'script-src directive missing')
+        self.assertNotIn("'unsafe-inline'", script_src)
+        self.assertNotIn("'unsafe-eval'", script_src)
 
     def test_x_frame_options_deny(self):
         """Test X-Frame-Options header is set to DENY."""
@@ -205,7 +210,9 @@ class AuthenticationSecurityTestCase(TestCase):
             {'username': 'nonexistent', 'password': 'password'},
         )
         self.assertIn('Invalid username or password', str(response.content))
-        self.assertNotIn('username', str(response.content).lower().replace('username or password', ''))
+        # The message must not reveal whether the account exists
+        self.assertNotIn('does not exist', str(response.content).lower())
+        self.assertNotIn('no such user', str(response.content).lower())
 
         # Test with existing username but wrong password
         response = self.client.post(

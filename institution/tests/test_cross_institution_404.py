@@ -3,6 +3,8 @@ T26 (GAP-07): cross-institution reads of attachments, assessments and
 problems return 404 for a user of another institution (and 200 for the
 owning institution, so the 404 is not a broken URL).
 """
+import shutil
+import tempfile
 from datetime import timedelta
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -19,6 +21,19 @@ from problemlist.models import Problem
 
 @override_settings(**_VIEW_SETTINGS)
 class CrossInstitution404Test(IsolationTestBase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._media_dir = tempfile.mkdtemp(prefix='ndas_media_test_')
+        cls._media_override = override_settings(MEDIA_ROOT=cls._media_dir)
+        cls._media_override.enable()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._media_override.disable()
+        shutil.rmtree(cls._media_dir, ignore_errors=True)
+        super().tearDownClass()
 
     def setUp(self):
         super().setUp()
@@ -59,12 +74,19 @@ class CrossInstitution404Test(IsolationTestBase):
     # scope for T26). Either way nothing from the other institution is served.
     REDIRECTS_ON_MISS = {'attachment-view', 'attachment-edit', 'gpa-view'}
 
+    @staticmethod
+    def _miss_target(name):
+        return reverse('gpa-manager' if name == 'gpa-view' else 'manage-patients')
+
     def test_other_institution_gets_404_or_not_found_redirect(self):
         for name, url in self._urls().items():
             with self.subTest(view=name):
                 response = self.client_b.get(url)
                 if name in self.REDIRECTS_ON_MISS:
                     self.assertEqual(response.status_code, 302)
+                    # The miss redirects to a list page, not the object itself,
+                    # and not to the page the owning institution lands on.
+                    self.assertEqual(response.url, self._miss_target(name))
                     self.assertNotEqual(response.url, url)
                     self.assertNotIn(b'Alpha', response.content)
                 else:

@@ -30,6 +30,16 @@ from patients.models import (
 )
 
 
+_CELL_STYLE = ParagraphStyle('PdfCell', fontName='Helvetica', fontSize=10, leading=12)
+
+
+def wrap_cell(value, default='N/A'):
+    """Wrap free text in a Paragraph so it breaks across lines instead of
+    overflowing the table cell. Markup characters are escaped."""
+    text = str(value) if value not in (None, '') else default
+    return Paragraph(escape(text).replace('\n', '<br/>'), _CELL_STYLE)
+
+
 class BasePDFGenerator:
     """Base class for PDF generation with common utilities"""
 
@@ -374,7 +384,7 @@ class GMAssessmentPDFGenerator(BasePDFGenerator):
             ['Assessment Date:', assessment.date_of_assessment.strftime('%Y-%m-%d %H:%M') if assessment.date_of_assessment else 'N/A'],
             ['Age at Assessment:', age_at_assessment],
             ['Diagnosis Conclusion:', assessment.get_diagnosis_conclusion_display() if assessment.diagnosis_conclusion else 'N/A'],
-            ['Management Plan:', assessment.management_plan or 'N/A'],
+            ['Management Plan:', wrap_cell(assessment.management_plan)],
         ]
 
         assessment_table = Table(assessment_data, colWidths=[2.5 * inch, 3.5 * inch])
@@ -464,8 +474,8 @@ class HINEAssessmentPDFGenerator(BasePDFGenerator):
         assessment_data = [
             ['Assessment Date:', assessment.date_of_assessment.strftime('%Y-%m-%d %H:%M') if assessment.date_of_assessment else 'N/A'],
             ['HINE Score:', str(assessment.score) if assessment.score is not None else 'N/A'],
-            ['Assessed By:', assessment.assessment_done_by or 'N/A'],
-            ['Comments:', assessment.comment or 'N/A'],
+            ['Assessed By:', wrap_cell(assessment.assessment_done_by)],
+            ['Comments:', wrap_cell(assessment.comment)],
         ]
 
         assessment_table = Table(assessment_data, colWidths=[2.5 * inch, 3.5 * inch])
@@ -528,7 +538,7 @@ class DAAssessmentPDFGenerator(BasePDFGenerator):
         story.append(Paragraph("Gross Motor Development", self.styles['CustomSubHeading']))
         gm_data = [
             ['Age Range:', f"{assessment.gm_age_from}-{assessment.gm_age_to} months" if assessment.gm_age_from else 'N/A'],
-            ['Details:', assessment.gm_details or 'N/A'],
+            ['Details:', wrap_cell(assessment.gm_details)],
         ]
         gm_table = Table(gm_data, colWidths=[2 * inch, 4 * inch])
         gm_table.setStyle(TableStyle([
@@ -546,7 +556,7 @@ class DAAssessmentPDFGenerator(BasePDFGenerator):
         story.append(Paragraph("Fine Motor & Vision Development", self.styles['CustomSubHeading']))
         fmv_data = [
             ['Age Range:', f"{assessment.fmv_age_from}-{assessment.fmv_age_to} months" if assessment.fmv_age_from else 'N/A'],
-            ['Details:', assessment.fmv_details or 'N/A'],
+            ['Details:', wrap_cell(assessment.fmv_details)],
         ]
         fmv_table = Table(fmv_data, colWidths=[2 * inch, 4 * inch])
         fmv_table.setStyle(TableStyle([
@@ -602,9 +612,9 @@ class CDICAssessmentPDFGenerator(BasePDFGenerator):
         story.append(Paragraph("Assessment Details", self.styles['CustomHeading']))
         assessment_data = [
             ['Assessment Date:', assessment.assessment_date.strftime('%Y-%m-%d') if assessment.assessment_date else 'N/A'],
-            ['Assessed By:', assessment.assessment_done_by or 'N/A'],
-            ['Assessment:', assessment.assessment or 'N/A'],
-            ['Today\'s Interventions:', assessment.today_interventions or 'N/A'],
+            ['Assessed By:', wrap_cell(assessment.assessment_done_by)],
+            ['Assessment:', wrap_cell(assessment.assessment)],
+            ['Today\'s Interventions:', wrap_cell(assessment.today_interventions)],
         ]
 
         assessment_table = Table(assessment_data, colWidths=[2.5 * inch, 3.5 * inch])
@@ -625,7 +635,7 @@ class CDICAssessmentPDFGenerator(BasePDFGenerator):
             story.append(Paragraph("Follow-up Planning", self.styles['CustomHeading']))
             followup_data = [
                 ['Next Appointment:', assessment.next_appointment_date.strftime('%Y-%m-%d %H:%M') if assessment.next_appointment_date else 'N/A'],
-                ['Plan:', assessment.next_appointment_plan or 'N/A'],
+                ['Plan:', wrap_cell(assessment.next_appointment_plan)],
             ]
             followup_table = Table(followup_data, colWidths=[2.5 * inch, 3.5 * inch])
             followup_table.setStyle(TableStyle([
@@ -644,7 +654,7 @@ class CDICAssessmentPDFGenerator(BasePDFGenerator):
             story.append(Paragraph("Discharge Information", self.styles['CustomHeading']))
             discharge_data = [
                 ['Discharge Date:', assessment.discharge_date.strftime('%Y-%m-%d') if assessment.discharge_date else 'N/A'],
-                ['Discharged By:', assessment.discharged_by or 'N/A'],
+                ['Discharged By:', wrap_cell(assessment.discharged_by)],
             ]
             discharge_table = Table(discharge_data, colWidths=[2.5 * inch, 3.5 * inch])
             discharge_table.setStyle(TableStyle([
@@ -699,7 +709,7 @@ class GPAAssessmentPDFGenerator(BasePDFGenerator):
         story.append(Paragraph("Assessment Information", self.styles['CustomHeading']))
         header_data = [
             ['Assessment Date:', assessment.assessment_date.strftime('%Y-%m-%d %H:%M') if assessment.assessment_date else 'N/A'],
-            ['Healthcare Provider:', assessment.healthcare_provider or 'N/A'],
+            ['Healthcare Provider:', wrap_cell(assessment.healthcare_provider)],
         ]
         header_table = Table(header_data, colWidths=[2.5 * inch, 3.5 * inch])
         header_table.setStyle(TableStyle([
@@ -715,11 +725,11 @@ class GPAAssessmentPDFGenerator(BasePDFGenerator):
         # Clinical Assessment
         story.append(Paragraph("Clinical Assessment", self.styles['CustomHeading']))
         clinical_data = [
-            ['Current Problems:', assessment.current_problems or 'N/A'],
-            ['Physical Examination:', assessment.physical_examination or 'N/A'],
-            ['Investigation Summary:', assessment.investigation_summary or 'N/A'],
-            ['Prescribed Medications:', assessment.prescribed_medications or 'N/A'],
-            ['Next Plan/Goals:', assessment.next_plan or 'N/A'],
+            ['Current Problems:', wrap_cell(assessment.current_problems)],
+            ['Physical Examination:', wrap_cell(assessment.physical_examination)],
+            ['Investigation Summary:', wrap_cell(assessment.investigation_summary)],
+            ['Prescribed Medications:', wrap_cell(assessment.prescribed_medications)],
+            ['Next Plan/Goals:', wrap_cell(assessment.next_plan)],
         ]
         clinical_table = Table(clinical_data, colWidths=[2.5 * inch, 3.5 * inch])
         clinical_table.setStyle(TableStyle([

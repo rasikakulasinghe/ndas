@@ -717,7 +717,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
             return False
 
         gma_count = GMAssessment.objects.filter(patient=self).count()
-        current_age = int((timezone.now().date() - self.dob_tob.date()).days / 30)
+        current_age = int((timezone.localdate() - timezone.localdate(self.dob_tob)).days / 30)
 
         last_hine_record = self.get_latest_hine_assessment()
         last_hine_score = last_hine_record.score if last_hine_record else 0
@@ -939,7 +939,7 @@ class GMAssessment(TimeStampedModel, UserTrackingMixin):
         if (
             self.next_assessment_date
             and self.date_of_assessment
-            and self.next_assessment_date <= self.date_of_assessment.date()
+            and self.next_assessment_date <= timezone.localdate(self.date_of_assessment)
         ):
             raise ValidationError(
                 {
@@ -999,14 +999,14 @@ class GMAssessment(TimeStampedModel, UserTrackingMixin):
         """Check if follow-up assessment is due"""
         if not self.next_assessment_date:
             return False
-        return timezone.now().date() >= self.next_assessment_date
+        return timezone.localdate() >= self.next_assessment_date
 
     @property
     def days_until_follow_up(self):
         """Calculate days until next assessment"""
         if not self.next_assessment_date:
             return None
-        delta = self.next_assessment_date - timezone.now().date()
+        delta = self.next_assessment_date - timezone.localdate()
         return delta.days
 
     # Class methods for efficient queries
@@ -1031,7 +1031,7 @@ class GMAssessment(TimeStampedModel, UserTrackingMixin):
     def get_pending_follow_ups(cls):
         """Get assessments with pending follow-ups"""
         return cls.objects.filter(
-            next_assessment_date__lte=timezone.now().date(), parent_informed=True
+            next_assessment_date__lte=timezone.localdate(), parent_informed=True
         ).select_related("patient")
 
     @classmethod
@@ -1178,14 +1178,14 @@ class CDICRecord(TimeStampedModel, UserTrackingMixin):
         super().clean()
 
         # Validate assessment date is not in the future
-        if self.assessment_date and self.assessment_date > timezone.now().date():
+        if self.assessment_date and self.assessment_date > timezone.localdate():
             raise ValidationError(
                 {"assessment_date": _("Assessment date cannot be in the future")}
             )
 
         # Validate next appointment date
         if self.next_appointment_date and self.assessment_date:
-            if self.next_appointment_date.date() <= self.assessment_date:
+            if timezone.localdate(self.next_appointment_date) <= self.assessment_date:
                 raise ValidationError(
                     {
                         "next_appointment_date": _(
@@ -1222,7 +1222,7 @@ class CDICRecord(TimeStampedModel, UserTrackingMixin):
                 )
 
         # Validate discharge date is not in the future
-        if self.discharge_date and self.discharge_date > timezone.now().date():
+        if self.discharge_date and self.discharge_date > timezone.localdate():
             raise ValidationError(
                 {"discharge_date": _("Discharge date cannot be in the future")}
             )
@@ -1238,7 +1238,7 @@ class CDICRecord(TimeStampedModel, UserTrackingMixin):
         """Calculate days since assessment was performed"""
         if not self.assessment_date:
             return None
-        return (timezone.now().date() - self.assessment_date).days
+        return (timezone.localdate() - self.assessment_date).days
 
     @property
     def is_follow_up_due(self):
@@ -1252,7 +1252,7 @@ class CDICRecord(TimeStampedModel, UserTrackingMixin):
         """Calculate days until next appointment"""
         if not self.next_appointment_date or self.is_discharged:
             return None
-        delta = self.next_appointment_date.date() - timezone.now().date()
+        delta = timezone.localdate(self.next_appointment_date) - timezone.localdate()
         return delta.days
 
     @property
@@ -1260,7 +1260,7 @@ class CDICRecord(TimeStampedModel, UserTrackingMixin):
         """Calculate days since discharge"""
         if not self.is_discharged or not self.discharge_date:
             return None
-        return (timezone.now().date() - self.discharge_date).days
+        return (timezone.localdate() - self.discharge_date).days
 
     @property
     def assessment_age(self):
@@ -1268,7 +1268,7 @@ class CDICRecord(TimeStampedModel, UserTrackingMixin):
         if not self.assessment_date or not self.patient.dob_tob:
             return "Unknown"
 
-        age_delta = relativedelta(self.assessment_date, self.patient.dob_tob.date())
+        age_delta = relativedelta(self.assessment_date, timezone.localdate(self.patient.dob_tob))
         return (
             f"{age_delta.years} Years {age_delta.months} Months {age_delta.days} Days"
         )
@@ -1461,7 +1461,7 @@ class GeneralPaediatricAssessment(TimeStampedModel, UserTrackingMixin):
         if not self.assessment_date or not self.patient.dob_tob:
             return "Unknown"
 
-        age_delta = relativedelta(self.assessment_date.date(), self.patient.dob_tob.date())
+        age_delta = relativedelta(timezone.localdate(self.assessment_date), timezone.localdate(self.patient.dob_tob))
         return f"{age_delta.years} Years {age_delta.months} Months {age_delta.days} Days"
 
     @property

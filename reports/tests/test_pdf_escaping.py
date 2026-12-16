@@ -104,3 +104,21 @@ class PDFEscapingTest(TestCase):
                 if generator is pdf_generator.GMAssessmentPDFGenerator:
                     self.assertIn(f'• {TITLE}', texts)
                     self.assertIn(f'Other: {OTHER}', texts)
+
+
+class PDFWrapCellTest(TestCase):
+    """Long free text must wrap inside its table cell (not overflow the page)."""
+
+    def test_wrap_cell_returns_wrapping_escaped_paragraph(self):
+        cell = pdf_generator.wrap_cell('<b>x</b> & ' + 'word ' * 200 + '\nline2')
+        self.assertIsInstance(cell, pdf_generator.Paragraph)
+        text = cell.getPlainText()
+        self.assertIn('<b>x</b> &', text)
+        self.assertIn('line2', text)
+        width, height = cell.wrap(3.5 * 72, 10000)
+        self.assertLessEqual(width, 3.5 * 72)
+        self.assertGreater(height, 12 * 5)  # many lines, i.e. it wrapped
+
+    def test_wrap_cell_blank_uses_default(self):
+        self.assertEqual(pdf_generator.wrap_cell('').getPlainText(), 'N/A')
+        self.assertEqual(pdf_generator.wrap_cell(None, default='-').getPlainText(), '-')
