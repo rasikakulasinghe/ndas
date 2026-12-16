@@ -171,3 +171,10 @@
 - source_plan: `_bmad-output/plan-t22-t23-dates-and-ages.md`
   summary: Use local dates in `Patient.getCurrentAge` / `getCorrectedAge` (`patients/models.py:~651`)
   evidence: They still use `timezone.now().date()` and `dob_tob.date()` (UTC dates), the same defect T22 fixed in `video/models.py`.
+
+- source_plan: `_bmad-output/plan-t25-t26-attachment-limits-and-delete-gate-tests.md`
+  summary: T25/T26 tests write real files to MEDIA_ROOT (DeleteGateTest, CrossInstitution404Test) without temp-dir redirection or cleanup.
+  evidence: Tests create Video/Attachment rows with SimpleUploadedFile under FileSystemStorage; reports tests already use a tempfile pattern.
+- source_plan: `_bmad-output/plan-t25-t26-attachment-limits-and-delete-gate-tests.md`
+  summary: Cross-institution 302 assertions for attachment-view/edit and gpa-view should compare the redirect target against the same-institution success case.
+  evidence: assertNotIn on a redirect body is vacuous; a redirect for another reason would still pass.

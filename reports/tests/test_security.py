@@ -112,6 +112,33 @@ class IDORPDFDownloadTest(ReportSecurityBase):
 
 
 @STATIC_OVERRIDE
+class IDORAssessmentPDFTest(ReportSecurityBase):
+    """GAP-07: cross-institution IDOR on HINE/DA/CDIC/GPA assessment PDFs -> 404."""
+
+    def test_cross_institution_pdfs_return_404(self):
+        now = timezone.now()
+        records = {
+            'pdf-hine': HINEAssessment.objects.create(
+                patient=self.patient_b, date_of_assessment=now, score=70,
+                assessment_done_by='Dr. Test'),
+            'pdf-da': DevelopmentalAssessment.objects.create(
+                patient=self.patient_b, date_of_assessment=now),
+            'pdf-cdic': CDICRecord.objects.create(
+                patient=self.patient_b, assessment_date=now.date()),
+            'pdf-gpa': GeneralPaediatricAssessment.objects.create(
+                patient=self.patient_b, assessment_date=now, healthcare_provider='Dr. Test',
+                current_problems='None', physical_examination='Normal',
+                investigation_summary='N/A', prescribed_medications='None',
+                next_plan='Routine follow-up'),
+        }
+        self.client.force_login(self.staff_a)
+        for name, record in records.items():
+            with self.subTest(url=name):
+                url = reverse(f'reports:{name}', kwargs={'assessment_id': record.id})
+                self.assertEqual(self.client.get(url).status_code, 404)
+
+
+@STATIC_OVERRIDE
 class ReportOwnershipTest(ReportSecurityBase):
     """AC 15/16: Report download ownership via session-keyed cache."""
 

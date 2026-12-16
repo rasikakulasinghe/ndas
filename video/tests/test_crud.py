@@ -332,6 +332,18 @@ class VideoDeleteViewTest(VideoTestBase):
         self.assertEqual(response.status_code, 403)
         self.assertTrue(Video.objects.filter(pk=self.video.pk).exists())
 
+    def test_video_used_by_gma_cannot_be_deleted(self):
+        from patients.models import GMAssessment
+        assessment = GMAssessment.objects.create(
+            patient=self.patient, video_file=self.video,
+            date_of_assessment=timezone.now(), added_by=self.staff_user,
+        )
+        response = self._delete_request(self.video.pk, self.PASSWORD, self.staff_user)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('assessment', json.loads(response.content)['message'].lower())
+        self.assertTrue(Video.objects.filter(pk=self.video.pk).exists())
+        self.assertTrue(GMAssessment.objects.filter(pk=assessment.pk).exists())
+
     def test_wrong_password_is_rejected(self):
         self.client.force_login(self.superuser)
         url = reverse('video:delete', kwargs={'video_id': self.video.pk})

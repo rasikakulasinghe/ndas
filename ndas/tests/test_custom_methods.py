@@ -304,3 +304,39 @@ class VideoAgeDatesTest(SimpleTestCase):
         dob = datetime(2023, 1, 1, 20, 0, tzinfo=dt_tz.utc)
         rec = datetime(2023, 1, 3, 1, 0, tzinfo=dt_tz.utc)  # 3 Jan local 06:30
         self.assertEqual(self.make(dob, rec).age_on_recording, "1 day")
+
+
+class InstitutionScopeFailClosedTest(TestCase):
+    """GAP-06: institution_scope must fail closed, not return {}."""
+
+    def _request(self, user, institution=None):
+        request = RequestFactory().get('/')
+        request.user = user
+        request.institution = institution
+        return request
+
+    def test_non_superuser_with_institution_but_no_context_denied(self):
+        from django.core.exceptions import PermissionDenied
+        from institution.models import Institution
+        from ndas.custom_codes.custom_methods import get_scoped_institution, institution_scope
+        inst = Institution.objects.create(name='Scope Hosp', slug='scope-hosp')
+        user = User.objects.create_user(username='scoped', password='x', institution=inst)
+        request = self._request(user, None)
+        with self.assertRaises(PermissionDenied):
+            institution_scope(request)
+        with self.assertRaises(PermissionDenied):
+            get_scoped_institution(request)
+
+    def test_superuser_without_context_gets_empty_scope(self):
+        from ndas.custom_codes.custom_methods import institution_scope
+        admin = User.objects.create_superuser(username='scope_admin', password='x', email='sa@t.com')
+        self.assertEqual(institution_scope(self._request(admin, None)), {})
+
+    def test_non_superuser_with_context_is_scoped(self):
+        from institution.models import Institution
+        from ndas.custom_codes.custom_methods import institution_scope
+        inst = Institution.objects.create(name='Scope Hosp2', slug='scope-hosp2')
+        user = User.objects.create_user(username='scoped2', password='x', institution=inst)
+        self.assertEqual(
+            institution_scope(self._request(user, inst)), {'patient__institution': inst}
+        )

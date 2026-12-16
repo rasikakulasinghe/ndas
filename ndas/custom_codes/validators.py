@@ -675,11 +675,24 @@ def validate_attachment_file(value):
             "corrupted or mislabeled."
         )
 
-    # Check file size (use largest allowed size)
-    if value.size > MAX_VIDEO_SIZE:
-        max_size_gb = MAX_VIDEO_SIZE / (1024 * 1024 * 1024)
+    # Check file size against the cap for this file type (mirrors
+    # validateAttachmentSize)
+    MAX_DOCUMENT_SIZE = limits.get("DOCUMENT_MAX_SIZE", 100 * 1024 * 1024)
+    if ext in allowed_extensions_dict.get("IMAGE", []):
+        applied_limit = MAX_IMAGE_SIZE
+    elif ext in allowed_extensions_dict.get("VIDEO", []):
+        applied_limit = MAX_VIDEO_SIZE
+    elif ext in allowed_extensions_dict.get("PDF", []) or ext in allowed_extensions_dict.get("DOCUMENT", []):
+        applied_limit = MAX_DOCUMENT_SIZE
+    else:
+        applied_limit = MAX_ATTACHMENT_SIZE
+    if value.size > applied_limit:
+        if applied_limit >= 1024 * 1024 * 1024:
+            limit_text = f"{applied_limit / (1024 * 1024 * 1024):.1f} GB"
+        else:
+            limit_text = f"{applied_limit / (1024 * 1024):.0f} MB"
         raise ValidationError(
-            f"File size too large. Maximum allowed size is {max_size_gb:.1f} GB."
+            f"File size too large. Maximum allowed size is {limit_text}."
         )
 
     # Minimum file size check (avoid empty files)
