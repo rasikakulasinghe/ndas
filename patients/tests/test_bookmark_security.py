@@ -543,6 +543,19 @@ class BookmarkIndicatorTest(BookmarkOwnershipTestBase):
                 self.assertContains(response, self._link(mine[btype]))
                 self.assertNotContains(response, self._link(theirs[btype]))
 
+    def test_da_list_renders_the_delete_modal_its_delete_button_targets(self):
+        # The Delete button opens `deleteDevelopmentalAssessmentModal<id>`;
+        # the modal must be rendered on the page or the button does nothing.
+        self._login(self.a)
+        da = self.records['DA']
+        modal_id = 'deleteDevelopmentalAssessmentModal%s' % da.pk
+        for url in (reverse('da-assessment-manager'),
+                    reverse('da-assessment-manager-patient', args=[self.patient.pk])):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertContains(response, 'data-modal-target="%s"' % modal_id)
+                self.assertContains(response, 'id="%s"' % modal_id)
+
     def test_gpa_lists_render_when_two_users_bookmarked_one_record(self):
         self._bookmark(self.a, 'GPA')
         self._bookmark(self.b, 'GPA')
