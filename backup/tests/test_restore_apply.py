@@ -559,17 +559,17 @@ class PreflightTest(RestoreApplyTestBase):
         result = restore_apply.preflight(upload, job)
         self.assertEqual(result.counts['patients.patient'], 1)
 
-    def test_patient_identifier_collision_outside_scope_is_rejected(self):
+    def test_same_identifier_at_another_institution_is_not_a_collision(self):
+        # Identifiers are unique per institution, so another institution
+        # holding the same BHT must not block this institution's restore.
         self.make_patient(self.inst2, bht='DUP-1')
         upload = self.preflight_upload(self.skeleton(**{
             # A pk far outside the auto-increment range in use, so this
-            # doesn't also (accidentally) trip the pk-collision check.
+            # doesn't trip the pk-collision check.
             'patients.patient': [self.patient_record(555001, self.inst.id, bht='DUP-1')],
         }))
         job = self.make_job(self.inst)
-        with self.assertRaises(ExportFormatError) as cm:
-            restore_apply.preflight(upload, job)
-        self.assertIn('DUP-1', str(cm.exception))
+        restore_apply.preflight(upload, job)  # must not raise
 
     def test_duplicate_identifier_within_the_archive_itself_is_rejected(self):
         upload = self.preflight_upload(self.skeleton(**{

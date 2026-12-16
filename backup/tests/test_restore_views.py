@@ -694,7 +694,7 @@ class RestoreRateLimitTest(RestoreViewTestBase):
         for i in range(10):
             # Empty POSTs fail form validation (200) but still count.
             self.assertEqual(client.post(self.url, {}).status_code, 200, f"request {i + 1}")
-        self.assertEqual(client.post(self.url, {}).status_code, 403)
+        self.assertEqual(client.post(self.url, {}).status_code, 429)
 
     def test_thirty_first_fragment_poll_is_rejected(self):
         upload = self.make_upload()
@@ -702,7 +702,7 @@ class RestoreRateLimitTest(RestoreViewTestBase):
         url = reverse('backup:restore-status-fragment', args=[upload.id])
         for i in range(30):
             self.assertEqual(client.get(url).status_code, 200, f"poll {i + 1}")
-        self.assertEqual(client.get(url).status_code, 403)
+        self.assertEqual(client.get(url).status_code, 429)
 
     def test_thirty_first_status_page_view_is_rejected(self):
         upload = self.make_upload()
@@ -710,7 +710,7 @@ class RestoreRateLimitTest(RestoreViewTestBase):
         url = reverse('backup:restore-status', args=[upload.id])
         for i in range(30):
             self.assertEqual(client.get(url).status_code, 200, f"view {i + 1}")
-        self.assertEqual(client.get(url).status_code, 403)
+        self.assertEqual(client.get(url).status_code, 429)
 
     # Story 2.2: preview 30/m, confirm and cancel 10/m.
     def _validated_upload(self):
@@ -731,7 +731,7 @@ class RestoreRateLimitTest(RestoreViewTestBase):
         url = reverse('backup:restore-preview', args=[upload.id])
         for i in range(30):
             self.assertEqual(client.get(url).status_code, 200, f"preview {i + 1}")
-        self.assertEqual(client.get(url).status_code, 403)
+        self.assertEqual(client.get(url).status_code, 429)
 
     def test_eleventh_confirm_post_is_rejected(self):
         upload = self._validated_upload()
@@ -740,7 +740,7 @@ class RestoreRateLimitTest(RestoreViewTestBase):
         for i in range(10):
             # No digest/acknowledgement: refused by the form (200) but still counted.
             self.assertEqual(client.post(url, {}).status_code, 200, f"confirm {i + 1}")
-        self.assertEqual(client.post(url, {}).status_code, 403)
+        self.assertEqual(client.post(url, {}).status_code, 429)
 
     def test_eleventh_cancel_post_is_rejected(self):
         upload = self.make_upload(status=RestoreUploadStatus.VALIDATING)  # fresh: cancel is refused (302), still counted
@@ -748,7 +748,7 @@ class RestoreRateLimitTest(RestoreViewTestBase):
         url = reverse('backup:restore-cancel', args=[upload.id])
         for i in range(10):
             self.assertEqual(client.post(url).status_code, 302, f"cancel {i + 1}")
-        self.assertEqual(client.post(url).status_code, 403)
+        self.assertEqual(client.post(url).status_code, 429)
 
 
 class DetachedLaunchKwargsTest(RestoreViewTestBase):

@@ -453,4 +453,4 @@ class BackupDownloadRateLimitTest(BackupDownloadViewTestBase):
         url = self._download_url(job)
         for i in range(30):
             self.assertEqual(self._get_and_close(client, url).status_code, 200, f"request {i + 1}")
-        self.assertEqual(client.get(url).status_code, 403)
+        self.assertEqual(client.get(url).status_code, 429)

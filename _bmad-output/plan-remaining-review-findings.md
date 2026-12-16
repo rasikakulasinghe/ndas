@@ -3,7 +3,7 @@ title: 'Close all remaining CODE_REVIEW_FINDINGS and deferred-work items'
 type: bugfix
 ticket: ''
 created: '2026-12-16'
-status: in-progress
+status: done
 baseline_revision: 'bbbe8d651e4f1ac4e82e7b668964e0dfeb13edaf'
 route: full
 route_source: auto
@@ -72,6 +72,8 @@ context: ['CODE_REVIEW_FINDINGS.md', '_bmad-output/deferred-work.md', 'AGENTS.md
 ## Implementation Notes
 
 Chosen defaults from the findings' own fixes: ADV-14 caps "remember me" at `SESSION_COOKIE_AGE`; ADV-45 makes `SubscriptionCheckMiddleware` a no-op when multi-institution is on.
+
+Outcome (2026-12-16): groups A-H built and committed. Deferred again (see deferred-work.md): ADV-23 background extraction, ADV-32 purge, ADV-33 async exports, ADV-48 pagination, ADV-50, EDGE-14, EDGE-50, PDF long-text wrap. ADV-24 decision: a HINE score of exactly 73 is classed abnormal (normal is > 73, matching `HINEAssessment.is_normal`). EDGE-53 needed no change: the logo is an ImageField, so Django verifies the content. Tests that expected 403 for rate limits now expect 429 (RatelimitMiddleware installed); restore tests that used another institution as a same-identifier collider now use the same institution (identifiers are per institution since T12).
 
 ## Plan Change Log
 

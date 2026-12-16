@@ -132,22 +132,21 @@ class FullScopeAuditTest(AuditAssertions, ImportTestBase):
         self.assertEqual(upload.status, RestoreUploadStatus.CONFIRMED)
         self.assertTrue(Notification.objects.filter(notification_type=NotificationType.RESTORE_FAILED).exists())
 
-    def test_failure_text_that_quotes_a_patient_identifier_is_kept_out_of_the_audit(self):
+    def test_same_identifier_at_another_institution_does_not_fail_the_restore(self):
+        # Identifiers are unique per institution: a patient elsewhere with the
+        # same BHT is not a clash for this institution's restore.
         patient = self.make_patient(self.inst, baby_name='Quoted Baby', bht='CLASH-BHT-1')
         upload = self.build_and_confirm(self.inst)
         Patient._base_manager.filter(pk=patient.pk).delete()
         self.make_patient(self.inst2, baby_name='Outsider', bht='CLASH-BHT-1')
         job = self.start(upload)
 
-        with self.assertLogs(SECURITY_LOGGER, level='INFO') as logs:
+        with self.assertLogs(SECURITY_LOGGER, level='INFO'):
             job = self.run_restore_command(job)
 
-        self.assertEqual(job.status, BackupJobStatus.FAILED)
-        self.assertIn('CLASH-BHT-1', job.error_message)   # existing behaviour, unchanged
-        audit = job.restore_audit
-        self.assertEqual(audit['outcome'], 'failed')
-        self.assertIn('already belongs to a patient', audit['error'])
-        self.assertPhiFree(audit, logs, 'CLASH-BHT-1', 'Quoted Baby')
+        self.assertNotEqual(job.status, BackupJobStatus.FAILED, job.error_message)
+        self.assertTrue(Patient._base_manager.filter(bht='CLASH-BHT-1', institution=self.inst).exists())
+        self.assertTrue(Patient._base_manager.filter(bht='CLASH-BHT-1', institution=self.inst2).exists())
 
     def test_media_warnings_make_a_full_scope_run_completed_with_warnings(self):
         patient = self.make_patient(self.inst, baby_name='Media Baby', bht='MW-1')
@@ -205,7 +204,7 @@ class DateScopedAuditTest(AuditAssertions, ImportTestBase):
 
     def test_a_failed_patient_makes_it_completed_with_warnings_and_lists_only_committed_patients(self):
         a, b, upload = self.two_patient_upload()
-        self.make_patient(self.inst2, baby_name='Collider', bht='DS-B')
+        self.make_patient(self.inst, baby_name='Collider', bht='DS-B')
         job = self.start(upload)
         with self.assertLogs(SECURITY_LOGGER, level='INFO') as logs:
             job = self.run_restore_command(job)
@@ -251,7 +250,7 @@ class DateScopedAuditTest(AuditAssertions, ImportTestBase):
         self.delete_patients(a)
         self.wipe_media()
         _path, upload = self.dated_upload(db_export, media)
-        self.make_patient(self.inst2, baby_name='Collider', bht='AF-A')
+        self.make_patient(self.inst, baby_name='Collider', bht='AF-A')
         job = self.start(upload)
         with self.assertLogs(SECURITY_LOGGER, level='INFO') as logs:
             job = self.run_restore_command(job)

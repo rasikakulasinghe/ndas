@@ -335,26 +335,16 @@ class BackupTriggerRateLimitTest(TestCase):
     @mock.patch('backup.views.subprocess.Popen')
     @mock.patch('backup.views.has_sufficient_disk_space', return_value=SUFFICIENT_DISK)
     def test_eleventh_request_in_a_minute_is_rejected(self, mock_disk, mock_popen):
-        # NOTE: `settings.RATELIMIT_VIEW` (-> a friendly 429 page) is dead
-        # configuration project-wide: it's only ever consulted by
-        # `django_ratelimit.middleware.RatelimitMiddleware`, which isn't
-        # registered in `MIDDLEWARE`. So `Ratelimited` (a `PermissionDenied`
-        # subclass) falls through to Django's generic 403 handler instead --
-        # true for every `@ratelimit`-decorated view in this codebase, not
-        # something specific to backup_create. The throttling itself (the
-        # 11th request being denied) works correctly either way; only the
-        # error page shown is generic instead of the intended one. Asserting
-        # 403 here documents the actual, current, codebase-wide behavior --
-        # flagged to the user as a pre-existing gap, not fixed in this story.
+        # RatelimitMiddleware is registered, so Ratelimited renders the 429 page.
         client = Client()
         client.force_login(self.admin)
 
         for _ in range(10):
             response = client.post(self.url)
-            self.assertNotEqual(response.status_code, 403)
+            self.assertNotEqual(response.status_code, 429)
 
         response = client.post(self.url)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 429)
 
 
 @STATIC_OVERRIDE
@@ -1049,7 +1039,7 @@ class BackupStatusRateLimitTest(TestCase):
         url = reverse('backup:backup-status')
         for _ in range(30):
             self.assertEqual(client.get(url).status_code, 200)
-        self.assertEqual(client.get(url).status_code, 403)
+        self.assertEqual(client.get(url).status_code, 429)
 
 
 class BackupTriggerRestoreLockTest(BackupTriggerViewTestBase):

@@ -424,7 +424,7 @@ class PartialFailureTest(ImportTestBase):
     def test_one_failing_patient_rolls_back_alone_and_the_run_completes_with_a_warning(self):
         a, b, _path, upload = self.two_patient_upload()
         # Created after validation: B's identifier now collides.
-        collider = self.make_patient(self.inst2, baby_name='Collider', bht='PF-B')
+        collider = self.make_patient(self.inst, baby_name='Collider', bht='PF-B')
 
         job = self.run_import(upload)
 
@@ -451,7 +451,7 @@ class PartialFailureTest(ImportTestBase):
     def test_status_page_lists_the_failed_patients(self):
         from backup.views import _restore_status_context
         _a, b, _path, upload = self.two_patient_upload()
-        self.make_patient(self.inst2, baby_name='Collider', bht='PF-B')
+        self.make_patient(self.inst, baby_name='Collider', bht='PF-B')
         self.run_import(upload)
         html = render_to_string('backup/restore_status_partial.html', _restore_status_context(upload))
         self.assertIn('Imported: 1', html)
@@ -462,7 +462,7 @@ class PartialFailureTest(ImportTestBase):
 
     def test_a_collision_gets_the_mapped_reason_and_no_database_text_or_value_in_it(self):
         _a, b, _path, upload = self.two_patient_upload()
-        self.make_patient(self.inst2, baby_name='Collider', bht='PF-B')
+        self.make_patient(self.inst, baby_name='Collider', bht='PF-B')
 
         with self.assertLogs(SECURITY_LOGGER, level='INFO') as logs:
             job = self.run_import(upload)
@@ -549,7 +549,7 @@ class PartialFailureTest(ImportTestBase):
         self.delete_patients(a)
         self.wipe_media()
         _path, upload = self.dated_upload(db_export, media)
-        self.make_patient(self.inst2, baby_name='Collider', bht='AF-A')
+        self.make_patient(self.inst, baby_name='Collider', bht='AF-A')
         count = Patient._base_manager.count()
 
         job = self.run_import(upload)
@@ -604,7 +604,7 @@ class PartialFailureTest(ImportTestBase):
 
     def test_retry_by_re_upload_reclassifies_imported_patients_as_skip_set(self):
         a, b, path, upload = self.two_patient_upload()
-        collider = self.make_patient(self.inst2, baby_name='Collider', bht='PF-B')
+        collider = self.make_patient(self.inst, baby_name='Collider', bht='PF-B')
         job = self.run_import(upload)
         self.assertEqual(job.restore_result['imported'], 1)
         collider.delete()
