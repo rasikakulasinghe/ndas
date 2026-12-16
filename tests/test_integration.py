@@ -178,3 +178,55 @@ class DataConsistencyIntegrationTest(IntegrationBase):
         patient.delete()
         self.assertFalse(Video.objects.filter(pk=video.pk).exists())
         self.assertFalse(GMAssessment.objects.filter(pk=assessment.pk).exists())
+
+
+@STATIC_OVERRIDE
+class SupersededFileAndMoveEditTest(IntegrationBase):
+    """Replacing a file removes the old one and resets the scan; a stale patient edit keeps the institution."""
+
+    PDF = b'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'
+
+    def _attach(self, patient):
+        return self.client.post(
+            reverse('attachment-add', kwargs={'pid': patient.pk}),
+            {'title': 'First', 'description': 'd',
+             'attachment': SimpleUploadedFile('first.pdf', self.PDF, content_type='application/pdf')},
+        )
+
+    def test_replacing_an_attachment_deletes_the_old_file_and_rescans(self):
+        patient = self.make_patient('REPL-001', 'Replace Baby')
+        self._attach(patient)
+        attachment = Attachment.objects.get(patient=patient)
+        old_name, storage = attachment.attachment.name, attachment.attachment.storage
+        self.assertTrue(storage.exists(old_name))
+
+        response = self.client.post(
+            reverse('attachment-edit', kwargs={'pk': attachment.pk}),
+            {'title': 'Second', 'description': 'd',
+             'attachment': SimpleUploadedFile('second.pdf', self.PDF + b' ', content_type='application/pdf')},
+        )
+        self.assertEqual(response.status_code, 302)
+        attachment.refresh_from_db()
+        self.assertNotEqual(attachment.attachment.name, old_name)
+        self.assertFalse(storage.exists(old_name))
+        self.assertTrue(storage.exists(attachment.attachment.name))
+        # scanned again for the new file (the stub scanner marks it clean)
+        self.assertTrue(attachment.is_scanned)
+
+    def test_patient_edit_does_not_write_the_institution_back(self):
+        patient = self.make_patient('MOVE-001', 'Move Baby')
+        other = Institution.objects.create(name='Dest Hospital', slug='dest-hospital')
+        # The form is loaded, then a move happens, then the form is saved.
+        Patient.objects.filter(pk=patient.pk).update(institution=other)
+        data = {
+            'bht': 'MOVE-001', 'baby_name': 'Edited Name', 'mother_name': 'Mother', 'gender': 'Male',
+            'dob_tob': patient.dob_tob.strftime('%Y-%m-%d %H:%M:%S'),
+            'mo_delivery': 'Normal vaginal delivery (NVD)', 'pog_wks': '38', 'pog_days': '0',
+            'apgar_1': '10', 'apgar_5': '10', 'apgar_10': '10', 'birth_weight': '3000',
+            'ofc': '34', 'tp_mobile': '0771234567',
+        }
+        # The staff user's own institution no longer holds the patient, so the
+        # view must refuse rather than edit it; the institution stays "other".
+        self.client.post(reverse('edit-patient', kwargs={'pk': patient.pk}), data)
+        patient.refresh_from_db()
+        self.assertEqual(patient.institution, other)
