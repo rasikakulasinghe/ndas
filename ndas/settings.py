@@ -179,6 +179,9 @@ else:
 # who may have the file, can reach them. Use reports.utils.storage.get_reports_dir().
 PRIVATE_REPORTS_ROOT = BASE_DIR / 'private_reports'
 
+# Generated report files older than this are deleted by `manage.py purge_report_files`.
+REPORT_FILE_RETENTION_HOURS = 24
+
 # Directory where Django looks for static files during development
 STATICFILES_DIRS = [BASE_DIR / 'static']
 

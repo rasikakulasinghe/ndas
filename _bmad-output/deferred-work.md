@@ -13,9 +13,6 @@
   summary: ADV-23 -- Run video metadata extraction in a background command instead of synchronously in `Video.save()`
   evidence: The moviepy 2.x import and the new-upload path (EDGE-46) are fixed, but ffprobe/moviepy still run in the request (up to 30 s).
 - source_plan: `_bmad-output/plan-remaining-review-findings.md`
-  summary: ADV-32 -- Purge generated report files under `PRIVATE_REPORTS_ROOT` periodically (or stream PDFs from memory)
-  evidence: Files are private now, but nothing deletes them; `reports/tasks.py` has an unused Celery cleanup.
-- source_plan: `_bmad-output/plan-remaining-review-findings.md`
   summary: ADV-48 -- Paginate the problem analysis page and load its patient list via AJAX
   evidence: Filter values are validated now; results are still unpaginated.
 - source_plan: `_bmad-output/plan-remaining-review-findings.md`

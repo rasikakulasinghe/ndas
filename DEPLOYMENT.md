@@ -388,6 +388,9 @@ their own cron entries -- they do not share cPanel Cron Jobs automatically):
 
 # Recover stalled in-app backup/restore jobs - Every 15 minutes (see section 1.8.1 below)
 */15 * * * * cd /home/username/ndas-demo && /home/username/virtualenv/www.demo.ndas.lk/3.11/bin/python manage.py sweep_stale_jobs
+
+# Purge generated report/export files older than REPORT_FILE_RETENTION_HOURS (default 24) - Hourly
+0 * * * * cd /home/username/ndas-demo && /home/username/virtualenv/www.demo.ndas.lk/3.11/bin/python manage.py purge_report_files
 ```
 
 Repeat with `ndas-live` / `www.ndas.lk` paths for the live site's own cron entries.
