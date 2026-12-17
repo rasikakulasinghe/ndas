@@ -1,5 +1,6 @@
 from django.urls import path
 from institution import views
+from reports import views as report_views
 
 app_name = 'institution'
 
@@ -21,6 +22,11 @@ urlpatterns = [
 
     # Story 2.5 — Cross-Institution Aggregate Reports
     path('superadmin/reports/', views.superadmin_reports, name='superadmin-reports'),
+    # ADV-33: the same status/download views, under /institution/ so a superadmin
+    # with no active institution is not bounced to the selector.
+    path('superadmin/reports/export/<str:job_id>/', report_views.export_status, name='superadmin-export-status'),
+    path('superadmin/reports/export/<str:job_id>/download/', report_views.export_download,
+         name='superadmin-export-download'),
 
     # Story 2.6 — Patient Move Between Institutions
     path('patient-move/<int:patient_id>/', views.superadmin_patient_move, name='superadmin-patient-move'),

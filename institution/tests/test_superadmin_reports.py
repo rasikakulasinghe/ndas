@@ -22,6 +22,7 @@ from openpyxl import load_workbook
 from institution.models import Institution
 from ndas.custom_codes.choice import UserType, SubscriptionStatus
 from patients.models import CDICRecord, Patient
+from reports.tests.export_helpers import fetch_export, run_inline
 
 User = get_user_model()
 
@@ -126,13 +127,14 @@ class PerInstitutionExcelTest(TestCase):
             subscription_status=SubscriptionStatus.ACTIVE,
         )
         self.client.login(username='superadmin', password='testpass123')
+        self.enterContext(run_inline())
 
     def test_per_institution_export_returns_xlsx(self):
         """AC #1: POST with scope=per_institution returns Excel file attachment."""
-        response = self.client.post(self.url, {
+        response = fetch_export(self, self.client, self.client.post(self.url, {
             'scope': 'per_institution',
             'institution_id': str(self.institution.pk),
-        })
+        }))
         self.assertEqual(response.status_code, 200,
             "per_institution export must return 200 with file content")
         self.assertIn('spreadsheetml.sheet', response.get('Content-Type', ''),
@@ -142,10 +144,10 @@ class PerInstitutionExcelTest(TestCase):
 
     def test_per_institution_filename_contains_slug(self):
         """AC #1: Downloaded filename includes the institution slug."""
-        response = self.client.post(self.url, {
+        response = fetch_export(self, self.client, self.client.post(self.url, {
             'scope': 'per_institution',
             'institution_id': str(self.institution.pk),
-        })
+        }))
         self.assertIn('alpha-hospital', response.get('Content-Disposition', ''),
             "Filename must contain the institution slug")
 
@@ -179,10 +181,10 @@ class PerInstitutionExcelTest(TestCase):
             institution=self.institution, added_by=self.superadmin,
             last_edit_by=self.superadmin,
         )
-        response = self.client.post(self.url, {
+        response = fetch_export(self, self.client, self.client.post(self.url, {
             'scope': 'per_institution',
             'institution_id': str(self.institution.pk),
-        })
+        }))
         # A failed export re-renders the form with status 200, so check the type.
         self.assertIn('spreadsheetml.sheet', response.get('Content-Type', ''))
 
@@ -234,12 +236,12 @@ class CrossInstitutionExcelTest(TestCase):
         self.inst_a = Institution.objects.create(name='Alpha Hospital', slug='alpha')
         self.inst_b = Institution.objects.create(name='Beta Clinic', slug='beta')
         self.client.login(username='superadmin', password='testpass123')
+        self.enterContext(run_inline())
 
     def test_cross_institution_export_returns_xlsx(self):
         """AC #2: POST with scope=cross_institution returns Excel file."""
-        response = self.client.post(self.url, {'scope': 'cross_institution'})
-        self.assertEqual(response.status_code, 200,
-            "cross_institution export must return 200 with file content")
+        response = fetch_export(self, self.client, self.client.post(self.url, {'scope': 'cross_institution'}))
+        self.assertEqual(response.status_code, 200)
         self.assertIn('spreadsheetml.sheet', response.get('Content-Type', ''),
             "Content-Type must be Excel")
 

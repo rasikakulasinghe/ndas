@@ -14,7 +14,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db import transaction, IntegrityError
 from django.db.models import Count, Max
-from django.http import FileResponse, HttpResponse, HttpResponseForbidden
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
@@ -418,39 +418,26 @@ def superadmin_reports(request):
                 'institutions': institutions,
             })
 
-        from reports.utils.excel_generator import ExcelReportGenerator
-        generator = ExcelReportGenerator()
-
+        # ADV-33: the workbook is built by a detached process, not in this request.
+        from reports.utils import export_jobs
         try:
+            params = {}
             if scope == 'per_institution':
                 target_institution = get_object_or_404(Institution, pk=institution_id)
-                output_path, metadata = generator.per_institution_aggregate(
-                    institution=target_institution,
-                )
-                filename = (
-                    f"ndas_{target_institution.slug}_report_"
-                    f"{timezone.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
-                )
-
-            else:  # cross_institution
-                output_path, metadata = generator.cross_institution_aggregate()
-                filename = (
-                    f"ndas_network_report_"
-                    f"{timezone.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
-                )
-
+                params['institution_id'] = target_institution.pk
+            if not request.session.session_key:
+                request.session.create()
+            job_id = export_jobs.create_job(
+                scope, request.user.pk, request.session.session_key, params,
+            )
+            export_jobs.launch(job_id)
             logger.info(
-                "SUPERADMIN '%s' generated %s report → %s",
-                request.user.username, scope, filename
+                "SUPERADMIN '%s' queued %s report (job %s)", request.user.username, scope, job_id,
             )
+            return redirect('institution:superadmin-export-status', job_id=job_id)
 
-            response = FileResponse(
-                open(output_path, 'rb'),
-                content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            )
-            response['Content-Disposition'] = f'attachment; filename="{filename}"'
-            return response
-
+        except Http404:
+            raise
         except Exception as e:
             logger.error(
                 "Report generation failed for SUPERADMIN '%s', scope='%s': %s",

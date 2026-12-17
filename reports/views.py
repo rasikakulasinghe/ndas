@@ -10,6 +10,7 @@ import re
 from datetime import datetime, timedelta
 
 from django.shortcuts import render, redirect, get_object_or_404
+from django.urls import reverse
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse, FileResponse, Http404
 from django.core.cache import cache
@@ -23,6 +24,7 @@ from reports.utils.pdf_generator import (
     CDICAssessmentPDFGenerator, GPAAssessmentPDFGenerator
 )
 from reports.utils.excel_generator import ExcelReportGenerator
+from reports.utils import export_jobs
 from reports.utils.storage import get_reports_dir
 from patients.models import (
     Patient, GMAssessment, HINEAssessment,
@@ -167,36 +169,23 @@ def report_builder(request):
             'filters': filters,
         }
 
-        # Generate Excel research export (synchronous for now)
+        # The workbook is built outside the request (ADV-33): record the
+        # request, start the detached export, and show a status page.
         try:
-            generator = ExcelReportGenerator()
-            file_path, metadata = generator.generate(
-                start_date=start_date,
-                end_date=end_date,
-                parameters=parameters,
-                institution=get_scoped_institution(request),
-            )
-            # Extract just the filename (with .xlsx extension already included)
-            file_id = os.path.basename(file_path)
-
+            institution = get_scoped_institution(request)
             if not request.session.session_key:
                 request.session.create()
-            cache.set(
-                f"report_owner_{file_id}_{request.session.session_key}",
-                request.user.pk,
-                timeout=24 * 3600,
+            job_id = export_jobs.create_job(
+                export_jobs.KIND_BUILDER, request.user.pk, request.session.session_key,
+                {
+                    'start_date': start_date.isoformat() if start_date else None,
+                    'end_date': end_date.isoformat() if end_date else None,
+                    'parameters': parameters,
+                    'institution_id': institution.pk if institution else None,
+                },
             )
-
-            # Add success message with metadata
-            from django.contrib import messages
-            total_records = metadata.get('total_records', 0)
-            sheet_count = len(metadata.get('sheets', {}))
-            messages.success(
-                request,
-                f'Report generated successfully! {total_records} total records across {sheet_count} sheets.'
-            )
-
-            return redirect('reports:download', file_id=file_id)
+            export_jobs.launch(job_id)
+            return redirect('reports:export-status', job_id=job_id)
 
         except Exception as e:
             logger.error(f'Report generation error: {str(e)}', exc_info=True)
@@ -360,6 +349,86 @@ def download_report(request, file_id):
     try:
         response = FileResponse(f, content_type=content_type)
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
+    except Exception:
+        f.close()
+        raise
+
+
+# Background Excel exports (ADV-33)
+
+def _owned_job(request, job_id):
+    """(spec, status) for a job the current user and session started, else 404.
+    Anything else looks the same as a job that does not exist."""
+    spec = export_jobs.read_spec(job_id)
+    status = export_jobs.read_status(job_id)
+    session_key = request.session.session_key
+    if (
+        spec is None or status is None or not session_key
+        or spec.get('user_id') != request.user.pk or spec.get('session_key') != session_key
+    ):
+        raise Http404("Export not found")
+    if spec['kind'] != export_jobs.KIND_BUILDER and not request.user.is_superuser:
+        from ndas.custom_codes.choice import UserType
+        if getattr(request.user, 'user_type', None) != UserType.SUPERADMIN:
+            raise Http404("Export not found")
+    return spec, status
+
+
+def _export_urls(kind, job_id):
+    """(status url, download url): superadmin exports live under /institution/."""
+    ns = 'reports:export' if kind == export_jobs.KIND_BUILDER else 'institution:superadmin-export'
+    return reverse(f'{ns}-status', args=[job_id]), reverse(f'{ns}-download', args=[job_id])
+
+
+def _owner_cache_key(job_id, request):
+    return f"report_owner_{job_id}_{request.session.session_key}"
+
+
+@login_required(login_url='user-login')
+@ratelimit(key='user', rate='300/h')
+def export_status(request, job_id):
+    """Status page for a background export; `?json=1` answers the poll."""
+    spec, status = _owned_job(request, job_id)
+    state = status.get('state')
+    if state == export_jobs.DONE:
+        # Done is recorded by another process, so ownership is cached here,
+        # where the download view will look for it.
+        cache.set(_owner_cache_key(job_id, request), request.user.pk, timeout=24 * 3600)
+    payload = {'state': state, 'message': status.get('message', '')}
+    if state == export_jobs.DONE:
+        payload['download_url'] = _export_urls(spec['kind'], job_id)[1]
+        payload['total_records'] = status.get('total_records', 0)
+        payload['sheet_count'] = status.get('sheet_count', 0)
+    if request.GET.get('json'):
+        return JsonResponse(payload)
+    return render(request, 'reports/export_status.html', {
+        'job_id': job_id, 'status': payload, 'kind': spec['kind'],
+        'poll_url': _export_urls(spec['kind'], job_id)[0],
+        'back_url': reverse('reports:builder') if spec['kind'] == export_jobs.KIND_BUILDER
+        else reverse('institution:superadmin-reports'),
+    })
+
+
+@login_required(login_url='user-login')
+@ratelimit(key='user', rate='100/h')
+def export_download(request, job_id):
+    """Download a finished export. Needs the `report_owner_*` cache key that
+    `export_status` sets, as well as the job's own user and session."""
+    spec, status = _owned_job(request, job_id)
+    owner_pk = cache.get(_owner_cache_key(job_id, request))
+    if owner_pk is None or owner_pk != request.user.pk:
+        raise PermissionDenied("You are not authorized to download this report.")
+    path = export_jobs.output_path(status) if status.get('state') == export_jobs.DONE else None
+    if path is None:
+        raise Http404("Report file not found or has expired")
+    f = open(path, 'rb')
+    try:
+        response = FileResponse(
+            f, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        name = re.sub(r'[^A-Za-z0-9._-]', '_', status.get('download_name') or 'report.xlsx')
+        response['Content-Disposition'] = f'attachment; filename="{name}"'
         return response
     except Exception:
         f.close()

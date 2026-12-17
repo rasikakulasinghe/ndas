@@ -14,6 +14,10 @@ urlpatterns = [
     path('download/<str:file_id>/', views.download_report, name='download'),
     path('delete/<str:file_id>/', views.delete_report, name='delete'),
 
+    # Background Excel exports (ADV-33)
+    path('export/<str:job_id>/', views.export_status, name='export-status'),
+    path('export/<str:job_id>/download/', views.export_download, name='export-download'),
+
     # Assessment PDF downloads
     path('pdf/gm/<int:assessment_id>/', views.download_gm_assessment_pdf, name='pdf-gm'),
     path('pdf/hine/<int:assessment_id>/', views.download_hine_assessment_pdf, name='pdf-hine'),
