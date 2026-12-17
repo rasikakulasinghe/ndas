@@ -16,9 +16,6 @@
   summary: ADV-32 -- Purge generated report files under `PRIVATE_REPORTS_ROOT` periodically (or stream PDFs from memory)
   evidence: Files are private now, but nothing deletes them; `reports/tasks.py` has an unused Celery cleanup.
 - source_plan: `_bmad-output/plan-remaining-review-findings.md`
-  summary: ADV-50 -- Stop `patient_view` loading every relation and the timeline re-querying them (`patients/views.py`, `patients/timeline_utils.py`)
-  evidence: Cards are sliced to 5 but the lists are still fully materialised and `get_patient_timeline_events` queries the same 7 relations again.
-- source_plan: `_bmad-output/plan-remaining-review-findings.md`
   summary: ADV-48 -- Paginate the problem analysis page and load its patient list via AJAX
   evidence: Filter values are validated now; results are still unpaginated.
 - source_plan: `_bmad-output/plan-remaining-review-findings.md`

@@ -114,7 +114,17 @@ def get_event_age_at_time(birth_date: Optional[datetime], event_date: Optional[d
     return ", ".join(age_parts) if age_parts else "0 days"
 
 
-def get_patient_timeline_events(patient) -> List[Dict[str, Any]]:
+def get_patient_timeline_events(
+    patient,
+    *,
+    gma=None,
+    hine=None,
+    developmental=None,
+    cdic=None,
+    gpa=None,
+    videos=None,
+    attachments=None,
+) -> List[Dict[str, Any]]:
     """
     Aggregate all timeline events for a patient from multiple sources.
 
@@ -130,6 +140,10 @@ def get_patient_timeline_events(patient) -> List[Dict[str, Any]]:
 
     Args:
         patient: Patient model instance
+        gma, hine, developmental, cdic, gpa, videos, attachments: optional
+            already-loaded iterables of that patient's records (with added_by
+            loaded, and video_file for gma). When given, they replace the
+            timeline's own query for that relation; None means query it.
 
     Returns:
         List of event dictionaries sorted by datetime (newest first), each containing:
@@ -177,7 +191,7 @@ def get_patient_timeline_events(patient) -> List[Dict[str, Any]]:
 
     # Task 1.5: Add GM Assessment events
     try:
-        gma_assessments = patient.gm_assessments.select_related('video_file', 'added_by').all()
+        gma_assessments = gma if gma is not None else patient.gm_assessments.select_related('video_file', 'added_by').all()
         for gma in gma_assessments:
             if gma.date_of_assessment:
                 assessment_datetime = gma.date_of_assessment
@@ -212,7 +226,7 @@ def get_patient_timeline_events(patient) -> List[Dict[str, Any]]:
 
     # Task 1.6: Add HINE Assessment events
     try:
-        hine_assessments = patient.hine_assessments.select_related('added_by').all()
+        hine_assessments = hine if hine is not None else patient.hine_assessments.select_related('added_by').all()
         for hine in hine_assessments:
             if hine.date_of_assessment:
                 assessment_datetime = hine.date_of_assessment
@@ -239,7 +253,7 @@ def get_patient_timeline_events(patient) -> List[Dict[str, Any]]:
 
     # Task 1.7: Add Developmental Assessment events
     try:
-        dev_assessments = patient.developmental_assessments.select_related('added_by').all()
+        dev_assessments = developmental if developmental is not None else patient.developmental_assessments.select_related('added_by').all()
         for dev in dev_assessments:
             if dev.date_of_assessment:
                 assessment_datetime = dev.date_of_assessment
@@ -266,7 +280,7 @@ def get_patient_timeline_events(patient) -> List[Dict[str, Any]]:
 
     # Task 1.8: Add CDIC Record events
     try:
-        cdic_records = patient.cdic_records.select_related('added_by').all()
+        cdic_records = cdic if cdic is not None else patient.cdic_records.select_related('added_by').all()
         for cdic in cdic_records:
             if cdic.assessment_date:
                 # CDIC uses DateField, convert to datetime
@@ -294,7 +308,7 @@ def get_patient_timeline_events(patient) -> List[Dict[str, Any]]:
 
     # Task 1.9: Add GPA Assessment events
     try:
-        gpa_assessments = patient.gpa_assessments.select_related('added_by').all()
+        gpa_assessments = gpa if gpa is not None else patient.gpa_assessments.select_related('added_by').all()
         for gpa in gpa_assessments:
             if gpa.assessment_date:
                 assessment_datetime = gpa.assessment_date
@@ -321,8 +335,8 @@ def get_patient_timeline_events(patient) -> List[Dict[str, Any]]:
 
     # Task 1.10: Add Video events
     try:
-        videos = patient.videos.select_related('added_by').all()
-        for video in videos:
+        video_rows = videos if videos is not None else patient.videos.select_related('added_by').all()
+        for video in video_rows:
             if video.recorded_on:
                 video_datetime = video.recorded_on
 
@@ -344,8 +358,8 @@ def get_patient_timeline_events(patient) -> List[Dict[str, Any]]:
 
     # Task 1.11: Add Attachment events
     try:
-        attachments = patient.attachments.select_related('added_by').all()
-        for attachment in attachments:
+        attachment_rows = attachments if attachments is not None else patient.attachments.select_related('added_by').all()
+        for attachment in attachment_rows:
             if attachment.created_at:
                 upload_datetime = attachment.created_at
 

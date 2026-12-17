@@ -392,7 +392,12 @@ def patient_view(request, pk):
     gpa_assessments = var_gpa[:5]
 
     # Get timeline events
-    timeline_events = get_patient_timeline_events(selected_patient)
+    # Reuse the lists loaded above instead of re-querying the same 7 relations.
+    timeline_events = get_patient_timeline_events(
+        selected_patient,
+        gma=var_gma, hine=var_hine, developmental=var_da, cdic=var_cdic,
+        gpa=var_gpa, videos=var_file_video, attachments=var_file_attachments,
+    )
 
     # check bookmark
     bm = Bookmark.get_for_object(selected_patient, "Patient", request.user)

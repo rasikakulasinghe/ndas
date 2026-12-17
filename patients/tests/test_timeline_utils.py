@@ -105,3 +105,42 @@ class GmaTimelineEventTest(TestCase):
         self.assertEqual(len(gma_events), 1)
         preview = json.loads(gma_events[0]['preview_data'])
         self.assertEqual(preview['notes'], '')
+
+
+class TimelinePrefetchedRelationsTest(TestCase):
+    """ADV-50: supplied lists replace the timeline's own relation queries."""
+
+    def test_supplied_lists_skip_relation_queries_and_match_default(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        self.user = User.objects.create_user(
+            username='prefetch_user', password='Testpass1!',
+            email='prefetch_user@example.com', is_staff=True)
+        self.patient = Patient.objects.create(
+            bht='BHT-TL-002', baby_name='Prefetch Baby', mother_name='M',
+            gender='Male', dob_tob=timezone.now() - timezone.timedelta(days=60),
+            mo_delivery='Normal vaginal delivery (NVD)', pog_wks=38, pog_days=0,
+            birth_weight=3000, ofc=34, tp_mobile='0771234567', added_by=self.user)
+        video = Video.objects.create(
+            patient=self.patient, title='V', added_by=self.user,
+            recorded_on=timezone.now() - timezone.timedelta(days=3),
+        )
+        gma = GMAssessment.objects.create(
+            patient=self.patient, video_file=video, added_by=self.user,
+            date_of_assessment=timezone.now() - timezone.timedelta(days=3),
+            diagnosis_conclusion='NORMAL',
+        )
+        default_events = get_patient_timeline_events(self.patient)
+
+        # Load rows first (their queries are the view's, not the timeline's), then measure.
+        gma_rows = list(GMAssessment.objects.select_related('video_file', 'added_by').filter(pk=gma.pk))
+        video_rows = list(Video.objects.select_related('added_by').filter(pk=video.pk))
+        with CaptureQueriesContext(connection) as ctx:
+            events = get_patient_timeline_events(
+                self.patient, gma=gma_rows, hine=[], developmental=[],
+                cdic=[], gpa=[], videos=video_rows, attachments=[],
+            )
+        self.assertEqual(len(ctx), 0)
+        strip = lambda evs: [(e['type'], e['title'], e['detail_url']) for e in evs]
+        self.assertEqual(strip(events), strip(default_events))
