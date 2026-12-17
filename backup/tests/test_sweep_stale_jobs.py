@@ -18,7 +18,9 @@ from django.utils import timezone
 
 from backup.job_lock import create_job_unless_overlapping
 from backup.management.commands.sweep_stale_jobs import STALE_JOB_AFTER, Command
+from backup import restore_liveness
 from backup.models import BackupJob, RestoreUpload
+from backup.tests.restore_helpers import IsolatedBaseDirMixin
 from institution.models import Institution
 from ndas.custom_codes.choice import (
     BackupJobScopeType, BackupJobStatus, BackupJobType, NotificationType, RestoreUploadStatus,
@@ -241,6 +243,79 @@ class StaleRestoreJobTest(SweepStaleJobsTestBase):
 
         upload.refresh_from_db()
         self.assertEqual(upload.status, RestoreUploadStatus.APPLYING)
+
+
+class LiveRestoreSweepTest(IsolatedBaseDirMixin, SweepStaleJobsTestBase):
+    """EDGE-50: a slow but live restore is not failed, and an upload with
+    committed patients is never sent back for a retry."""
+
+    make_upload = StaleRestoreJobTest.make_upload
+
+    def make_stale_restore(self):
+        upload = self.make_upload()
+        job = self.make_job(job_type=BackupJobType.RESTORE, status=BackupJobStatus.RUNNING, restore_upload=upload)
+        self.backdate(job)
+        return upload, job
+
+    def test_fresh_heartbeat_keeps_a_stale_looking_job_running(self):
+        upload, job = self.make_stale_restore()
+        with restore_liveness.Heartbeat(upload):
+            call_command('sweep_stale_jobs')
+
+        job.refresh_from_db()
+        upload.refresh_from_db()
+        self.assertEqual(job.status, BackupJobStatus.RUNNING)
+        self.assertEqual(upload.status, RestoreUploadStatus.APPLYING)
+
+    def test_old_heartbeat_does_not_protect_a_dead_job(self):
+        import os
+        upload, job = self.make_stale_restore()
+        with restore_liveness.Heartbeat(upload):
+            pass
+        path = restore_liveness._marker(upload, restore_liveness.HEARTBEAT_NAME)
+        old = timezone.now().timestamp() - STALE_JOB_AFTER.total_seconds() * 2
+        os.utime(path, (old, old))
+
+        call_command('sweep_stale_jobs')
+
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackupJobStatus.FAILED)
+
+    def test_fresh_heartbeat_protects_an_orphaned_applying_upload(self):
+        upload = self.make_upload()
+        self.backdate(upload)
+        with restore_liveness.Heartbeat(upload):
+            call_command('sweep_stale_jobs')
+
+        upload.refresh_from_db()
+        self.assertEqual(upload.status, RestoreUploadStatus.APPLYING)
+
+    def test_committed_patients_close_the_upload_instead_of_reverting_it(self):
+        upload, job = self.make_stale_restore()
+        restore_liveness.mark_committed(upload, job.id)
+
+        call_command('sweep_stale_jobs')
+
+        job.refresh_from_db()
+        upload.refresh_from_db()
+        self.assertEqual(job.status, BackupJobStatus.FAILED)
+        self.assertIn('already been imported', job.error_message)
+        self.assertEqual(upload.status, RestoreUploadStatus.APPLIED)
+
+    def test_no_commit_marker_still_reverts_to_confirmed(self):
+        upload, job = self.make_stale_restore()
+
+        call_command('sweep_stale_jobs')
+
+        upload.refresh_from_db()
+        self.assertEqual(upload.status, RestoreUploadStatus.CONFIRMED)
+
+    def test_heartbeat_thread_touches_file_and_stops(self):
+        upload, _job = self.make_stale_restore()
+        hb = restore_liveness.Heartbeat(upload, interval=0.05)
+        with hb:
+            self.assertTrue(restore_liveness.heartbeat_is_fresh(upload, timezone.now() - STALE_JOB_AFTER))
+        self.assertFalse(hb._thread.is_alive())
 
 
 class NoStaleJobsTest(SweepStaleJobsTestBase):

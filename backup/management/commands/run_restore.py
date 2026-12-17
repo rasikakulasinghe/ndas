@@ -22,7 +22,7 @@ import logging
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from backup import restore_apply, restore_audit, restore_import
+from backup import restore_apply, restore_audit, restore_import, restore_liveness
 from backup.models import BackupJob
 from backup.notifications import notify_job_finished
 from ndas.custom_codes.choice import BackupJobStatus, BackupJobType
@@ -122,10 +122,13 @@ class Command(BaseCommand):
                 logger.exception("BackupJob %s: failed to persist progress update.", job.id)
 
         try:
-            if date_scoped:
-                result = restore_import.execute_import(job, progress_callback=_on_progress)
-            else:
-                result = restore_apply.execute_restore(job, progress_callback=_on_progress)
+            # EDGE-50: a file heartbeat keeps the stale-job sweep off a live
+            # restore through a long stage that reports no progress.
+            with restore_liveness.Heartbeat(job.restore_upload):
+                if date_scoped:
+                    result = restore_import.execute_import(job, progress_callback=_on_progress)
+                else:
+                    result = restore_apply.execute_restore(job, progress_callback=_on_progress)
         except (restore_apply.RestoreError, restore_apply.ExportFormatError) as e:
             logger.warning("BackupJob %s: restore refused or failed: %s", job.id, e.message)
             audit_message = e.audit_message

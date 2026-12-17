@@ -50,7 +50,7 @@ from django.core.serializers.base import DeserializationError
 from django.db import DataError, IntegrityError, connection, transaction
 from django.utils._os import safe_join
 
-from backup import restore_apply, restore_validation
+from backup import restore_apply, restore_liveness, restore_validation
 from backup.export_stream import START, ExportFormatError, iter_export_records
 from backup.models import RestoreUpload
 from backup.restore_apply import (
@@ -718,6 +718,9 @@ def _import_all(upload, job, target, import_pks, progress, identifiers=None):
                 else:
                     outcome.imported += 1
                     outcome.patients.append([archive_pk, patient_pk])
+                    if outcome.imported == 1:
+                        # EDGE-50: from here the upload must never go back to `confirmed`.
+                        restore_liveness.mark_committed(upload, job.id)
                     for key, file_field, new_pk, name in media:
                         warning = _place_media(zf, checksums, key, file_field, new_pk, name)
                         if warning:

@@ -15,6 +15,3 @@
 - source_plan: `_bmad-output/plan-remaining-review-findings.md`
   summary: ADV-48 -- Paginate the problem analysis page and load its patient list via AJAX
   evidence: Filter values are validated now; results are still unpaginated.
-- source_plan: `_bmad-output/plan-remaining-review-findings.md`
-  summary: EDGE-50 -- Stop the stale-job sweep failing a slow but live restore (heartbeat or re-check under `select_for_update`), and never revert an upload with committed patients
-  evidence: `sweep_stale_jobs.py` judges staleness by `updated_at` only; a restore with a long silent final stage is marked failed, its lock freed, and a retry can re-import duplicates.

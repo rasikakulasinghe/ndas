@@ -56,7 +56,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
-from backup import restore_apply, restore_audit, restore_validation
+from backup import restore_apply, restore_audit, restore_liveness, restore_validation
 from backup.models import BackupJob, RestoreUpload
 from backup.notifications import notify_job_finished
 from ndas.custom_codes.choice import BackupJobStatus, BackupJobType, RestoreUploadStatus
@@ -94,6 +94,18 @@ class Command(BaseCommand):
             )
             if job is None:
                 return None
+
+            upload = job.restore_upload if job.job_type == BackupJobType.RESTORE else None
+            if upload is not None:
+                # EDGE-50: a live restore touches its heartbeat even in a long silent stage.
+                if restore_liveness.heartbeat_is_fresh(upload, cutoff):
+                    return None
+                if restore_liveness.has_committed(upload, job.id):
+                    message += (
+                        " Some patients had already been imported before it stopped, so the upload "
+                        "was closed rather than returned for a retry (a retry would import them "
+                        "again). Check the patient list before re-uploading the archive."
+                    )
 
             job.status = BackupJobStatus.FAILED
             job.error_message = message
@@ -140,7 +152,10 @@ class Command(BaseCommand):
                 continue  # no longer stale, already claimed by a concurrent sweep, or save failed
 
             if job.job_type == BackupJobType.RESTORE and job.restore_upload is not None:
-                restore_apply.revert_upload_to_confirmed(job.restore_upload)
+                if restore_liveness.has_committed(job.restore_upload, job.id):
+                    restore_apply.mark_applied(job.restore_upload)
+                else:
+                    restore_apply.revert_upload_to_confirmed(job.restore_upload)
 
             notify_job_finished(job)
             security_logger.warning(
@@ -160,6 +175,9 @@ class Command(BaseCommand):
             RestoreUpload.objects.filter(status=RestoreUploadStatus.APPLYING, updated_at__lt=cutoff)
             .exclude(restore_jobs__status__in=ACTIVE_STATUSES)
         )
+        orphaned_uploads = [
+            u for u in orphaned_uploads if not restore_liveness.heartbeat_is_fresh(u, cutoff)
+        ]
         for upload in orphaned_uploads:
             restore_apply.revert_upload_to_confirmed(upload)
             self.stdout.write(
