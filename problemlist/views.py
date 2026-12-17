@@ -4,7 +4,8 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django_ratelimit.decorators import ratelimit
 from django.db import transaction
-from django.db.models import Case, When, Value, IntegerField
+from django.core.paginator import Paginator
+from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from django.utils import timezone
 from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
@@ -25,6 +26,8 @@ from ndas.custom_codes.delete_helpers import (
 )
 
 logger = logging.getLogger(__name__)
+
+ANALYSIS_PAGE_SIZE = 50
 
 
 def _parse_analysis_filters(request):
@@ -556,25 +559,35 @@ def problem_analysis(request):
         problems = problems.filter(date_identified__lte=date_to)
 
     # Order by date
-    problems = problems.order_by('-date_identified')
+    problems = problems.order_by('-date_identified', '-pk')
 
-    # Get all patients for Select2 dropdown
-    # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
-    patients = Patient.objects.for_institution(getattr(request, 'institution', None)).values('pk', 'baby_name', 'bht', 'mother_name')
+    # ADV-48: the patient picker loads over AJAX (problem_analysis_patients);
+    # only the patient already chosen is rendered, so it stays selected.
+    selected_patient = None
+    if patient_id:
+        selected_patient = _patients_qs.filter(pk=patient_id).values('pk', 'baby_name', 'bht', 'mother_name').first()
 
-    count = getCountZeroIfNone(problems)
+    # One query for the four status counts over the whole filtered set
+    totals = problems.aggregate(
+        count=Count('pk'),
+        active=Count('pk', filter=Q(status='active')),
+        chronic=Count('pk', filter=Q(status='chronic')),
+        resolved=Count('pk', filter=Q(status='resolved')),
+        inactive=Count('pk', filter=Q(status='inactive')),
+    )
+    count = totals.pop('count')
+    stats = totals
 
-    # Calculate summary statistics
-    stats = {
-        'active': problems.filter(status='active').count(),
-        'chronic': problems.filter(status='chronic').count(),
-        'resolved': problems.filter(status='resolved').count(),
-        'inactive': problems.filter(status='inactive').count(),
-    }
+    # Only one page of rows is rendered
+    page_obj = Paginator(problems, ANALYSIS_PAGE_SIZE).get_page(request.GET.get('page'))
+    query = request.GET.copy()
+    query.pop('page', None)
 
     context = {
-        "problems": problems,
-        "patients": patients,
+        "problems": page_obj,
+        "page_obj": page_obj,
+        "page_query": query.urlencode(),
+        "selected_patient": selected_patient,
         "count": count,
         "stats": stats,
         "filters": {
@@ -586,6 +599,35 @@ def problem_analysis(request):
         }
     }
     return render(request, "problemlist/analysis.html", context)
+
+
+@ratelimit(key='user', rate='120/m')
+@require_GET
+@login_required(login_url="user-login")
+def problem_analysis_patients(request):
+    """
+    Select2 AJAX source for the analysis patient filter (ADV-48): institution-scoped
+    patients matching `q` on BHT, baby name or mother's name, 25 per page.
+    """
+    term = (request.GET.get('q') or '').strip()[:100]
+    try:
+        page = max(int(request.GET.get('page', 1)), 1)
+    except (TypeError, ValueError):
+        page = 1
+    # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
+    patients = Patient.objects.for_institution(getattr(request, 'institution', None))
+    if term:
+        patients = patients.filter(
+            Q(bht__icontains=term) | Q(baby_name__icontains=term) | Q(mother_name__icontains=term)
+        )
+    page_obj = Paginator(patients.order_by('baby_name', 'pk').values('pk', 'baby_name', 'bht', 'mother_name'), 25).get_page(page)
+    return JsonResponse({
+        'results': [
+            {'id': p['pk'], 'text': f"{p['bht'] or 'No BHT'} - {p['baby_name']} ({p['mother_name']})"}
+            for p in page_obj
+        ],
+        'pagination': {'more': page_obj.has_next()},
+    })
 
 
 @ratelimit(key='user', rate='5/m')

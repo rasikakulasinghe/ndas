@@ -20,5 +20,6 @@ urlpatterns = [
 
     # Analysis and export
     path("analysis/", views.problem_analysis, name='problem-analysis'),
+    path("analysis/patients/", views.problem_analysis_patients, name='problem-analysis-patients'),
     path("analysis/export/", views.problem_analysis_export, name='problem-analysis-export'),
 ]

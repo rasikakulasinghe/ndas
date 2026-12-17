@@ -479,6 +479,86 @@ class ProblemAnalysisViewTest(TestCase):
         self.assertContains(response, 'Inactive Problems')
 
 
+class ProblemAnalysisPaginationAndPatientsTest(TestCase):
+    """ADV-48: the analysis page is paginated and its patient list loads over AJAX."""
+
+    def setUp(self):
+        from problemlist.views import ANALYSIS_PAGE_SIZE
+        self.page_size = ANALYSIS_PAGE_SIZE
+        self.inst = Institution.objects.create(name='Page Hosp', slug='page-hosp')
+        self.other = Institution.objects.create(name='Other Hosp', slug='other-hosp')
+        self.user = User.objects.create_user(
+            username='page_user', password='testpass123', is_staff=True, institution=self.inst,
+        )
+        self.patient = self._patient('PG-1', 'Alpha Baby', 'Mum A', self.inst)
+        self.other_patient = self._patient('PG-2', 'Beta Baby', 'Mum B', self.other)
+        for i in range(self.page_size + 5):
+            Problem.objects.create(patient=self.patient, name=f'P{i:03d}', status='active', added_by=self.user)
+        Problem.objects.create(patient=self.patient, name='Done', status='resolved', added_by=self.user)
+        self.client.login(username='page_user', password='testpass123')
+
+    def _patient(self, bht, name, mother, inst):
+        return Patient.objects.create(
+            baby_name=name, mother_name=mother, bht=bht, gender='Male', dob_tob=timezone.now(),
+            mo_delivery='Normal vaginal delivery (NVD)', birth_weight=3000, ofc=34.0,
+            tp_mobile='0771234567', pog_wks=38, pog_days=0, institution=inst, added_by=self.user,
+        )
+
+    def test_only_one_page_of_rows_is_rendered_but_totals_cover_all(self):
+        response = self.client.get(reverse('problem-analysis'))
+        self.assertEqual(len(response.context['problems']), self.page_size)
+        self.assertEqual(response.context['count'], self.page_size + 6)
+        self.assertEqual(response.context['stats']['active'], self.page_size + 5)
+        self.assertEqual(response.context['stats']['resolved'], 1)
+
+    def test_second_page_has_the_rest_and_links_keep_filters(self):
+        response = self.client.get(reverse('problem-analysis'), {'page': 2, 'status': 'active'})
+        self.assertEqual(len(response.context['problems']), 5)
+        first = self.client.get(reverse('problem-analysis'), {'status': 'active'})
+        self.assertContains(first, 'status=active&page=2')
+
+    def test_bad_page_number_falls_back(self):
+        for bad in ('abc', '999', '-1'):
+            self.assertEqual(self.client.get(reverse('problem-analysis'), {'page': bad}).status_code, 200)
+
+    def test_page_does_not_embed_the_patient_list(self):
+        self._patient('PG-3', 'Gamma Baby', 'Mum C', self.inst)  # has no problems
+        response = self.client.get(reverse('problem-analysis'))
+        self.assertNotContains(response, 'Gamma Baby')
+        self.assertNotIn('patients', response.context)
+
+    def test_selected_patient_stays_selected(self):
+        response = self.client.get(reverse('problem-analysis'), {'patient': self.patient.pk})
+        self.assertContains(response, 'Alpha Baby')
+
+    def test_selected_patient_from_another_institution_is_not_rendered(self):
+        response = self.client.get(reverse('problem-analysis'), {'patient': self.other_patient.pk})
+        self.assertNotContains(response, 'Beta Baby')
+
+    def test_patients_endpoint_searches_and_is_institution_scoped(self):
+        url = reverse('problem-analysis-patients')
+        data = self.client.get(url, {'q': 'alpha'}).json()
+        self.assertEqual([r['id'] for r in data['results']], [self.patient.pk])
+        self.assertIn('PG-1', data['results'][0]['text'])
+        everyone = self.client.get(url).json()
+        self.assertNotIn(self.other_patient.pk, [r['id'] for r in everyone['results']])
+        self.assertFalse(everyone['pagination']['more'])
+
+    def test_patients_endpoint_pages(self):
+        for i in range(30):
+            self._patient(f'PGX-{i}', f'Extra {i:02d}', 'Mum', self.inst)
+        url = reverse('problem-analysis-patients')
+        first = self.client.get(url).json()
+        self.assertEqual(len(first['results']), 25)
+        self.assertTrue(first['pagination']['more'])
+        self.assertEqual(len(self.client.get(url, {'page': 2}).json()['results']), 6)
+        self.assertEqual(self.client.get(url, {'page': 'x'}).status_code, 200)
+
+    def test_patients_endpoint_requires_login(self):
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse('problem-analysis-patients')).status_code, 302)
+
+
 class ProblemXSSPreventionTest(TestCase):
     """Test XSS prevention in problem forms and data sanitization"""
 

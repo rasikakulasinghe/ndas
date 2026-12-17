@@ -6,6 +6,3 @@
 - source_plan: `_bmad-output/plan-t13-institution-access.md`
   summary: EDGE-14 -- Convert direct `getattr(request, 'institution', None)` reads in views to `get_scoped_institution`
   evidence: About 45 sites; the helper raises PermissionDenied for users with an institution when MULTI_INSTITUTION_ENABLED=False, so Phase 1 needs handling first.
-- source_plan: `_bmad-output/plan-remaining-review-findings.md`
-  summary: ADV-48 -- Paginate the problem analysis page and load its patient list via AJAX
-  evidence: Filter values are validated now; results are still unpaginated.
