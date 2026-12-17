@@ -148,7 +148,7 @@ class ExportJobTest(ReportFlowBase):
         from unittest.mock import patch
         client = Client()
         client.force_login(self.staff_a)
-        with patch('reports.utils.export_jobs.subprocess.Popen', side_effect=OSError('nope')):
+        with patch('ndas.custom_codes.detached.subprocess.Popen', side_effect=OSError('nope')):
             response = client.post(reverse('reports:generate'), {'patients': 'on'})
         self.assertEqual(response.status_code, 200)
         self.assertIn('Error generating report', response.content.decode())

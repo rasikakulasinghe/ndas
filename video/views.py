@@ -19,6 +19,7 @@ from django.core.exceptions import ValidationError
 
 from institution.media_move import rehome_if_moved
 from patients.models import Bookmark, Patient
+from . import metadata_jobs
 from .models import Video
 from ndas.custom_codes.custom_methods import institution_scope
 from .forms import VideoForm
@@ -60,6 +61,7 @@ def video_add(request, patient_id):
                 video.save()
                 # The patient may have been moved while the file was uploading
                 rehome_if_moved(video)
+                metadata_jobs.schedule(video.id)
 
                 logger.info(f"Video uploaded successfully: {video.id} by user {request.user.id}")
 

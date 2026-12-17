@@ -16,13 +16,12 @@ import json
 import logging
 import os
 import re
-import subprocess
-import sys
 import time
 import uuid
 
 from django.conf import settings
 
+from ndas.custom_codes.detached import launch_manage_command
 from reports.utils.storage import get_reports_dir
 
 logger = logging.getLogger(__name__)
@@ -118,18 +117,8 @@ def output_path(status):
 def launch(job_id):
     """Start `run_report_export <job_id>` detached from this worker. Marks the
     job failed (and re-raises) when the process cannot be started."""
-    manage_py = str(settings.BASE_DIR / 'manage.py')
-    kwargs = {'cwd': str(settings.BASE_DIR)}
-    if os.name == 'nt':
-        kwargs['creationflags'] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
-    else:
-        kwargs['start_new_session'] = True
     try:
-        with open(_path(job_id, '.log'), 'ab') as log_file:
-            subprocess.Popen(
-                [sys.executable, manage_py, 'run_report_export', job_id],
-                stdout=log_file, stderr=log_file, stdin=subprocess.DEVNULL, **kwargs,
-            )
+        launch_manage_command(['run_report_export', job_id], _path(job_id, '.log'))
     except OSError:
         logger.exception('Could not start the export process for job %s.', job_id)
         write_status(job_id, FAILED, message='The export could not be started. Please try again.')

@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils.html import format_html
 from ndas.custom_codes.Custom_abstract_class import TimeStampedModel, UserTrackingMixin
 from ndas.custom_codes.validators import validate_video_file, validate_recording_date, get_institution_video_path
-from ndas.custom_codes.custom_methods import calculate_age_string, extract_video_metadata, simple_video_duration_estimate
+from ndas.custom_codes.custom_methods import calculate_age_string
 
 from ndas.custom_codes.choice import PROCESSING_STATUS
 
@@ -224,53 +224,9 @@ class Video(TimeStampedModel, UserTrackingMixin):
                     extra={'video_title': self.title}
                 )
 
-        # FIX 1.2 & 3.4: Extract video metadata with better exception handling and logging
-        if self.video_file and not self.duration_seconds:
-            try:
-                file_path = self._get_video_file_path()
-
-                if file_path:
-                    metadata = extract_video_metadata(file_path)
-                    if metadata:
-                        self._apply_video_metadata(metadata)
-                        logger.info(
-                            f"Video metadata extracted successfully",
-                            extra={
-                                'video_title': self.title,
-                                'duration': self.duration_seconds,
-                                'resolution': self.resolution,
-                                'file_size': self.file_size_bytes
-                            }
-                        )
-                    else:
-                        # Try simple estimation as fallback
-                        self._try_estimate_metadata(file_path)
-
-            except (IOError, OSError) as e:
-                logger.warning(
-                    f"I/O error during video metadata extraction for {self.title}: {e}",
-                    extra={'video_title': self.title, 'error_type': 'IOError'}
-                )
-                self._try_fallback_estimation()
-
-            except (AttributeError, ValueError, TypeError) as e:
-                logger.warning(
-                    f"Data error during video metadata extraction for {self.title}: {e}",
-                    extra={'video_title': self.title, 'error_type': type(e).__name__}
-                )
-                self._try_fallback_estimation()
-
-            except Exception as e:
-                logger.error(
-                    f"Unexpected error during video metadata extraction",
-                    extra={
-                        'video_title': self.title,
-                        'error': str(e),
-                        'error_type': type(e).__name__
-                    },
-                    exc_info=True
-                )
-                self._try_fallback_estimation()
+        # ADV-23: duration/resolution are filled after the upload by
+        # `manage.py extract_video_metadata` (see video/metadata_jobs.py), never
+        # in the request.
 
         # === PHASE 2: Atomic DB write (validation + save are a single unit) ===
         with transaction.atomic():
@@ -285,73 +241,6 @@ class Video(TimeStampedModel, UserTrackingMixin):
                     Video.objects.using(db_alias).select_for_update().filter(pk=self.pk).first()
             self.clean()
             super().save(*args, **kwargs)
-
-    def _get_video_file_path(self):
-        """Helper method to get video file path for metadata extraction"""
-        if not getattr(self.video_file, '_committed', True):
-            # A new upload is not stored yet, so FieldFile.path points at a
-            # file that does not exist. Read the uploaded file itself.
-            uploaded = getattr(self.video_file, 'file', None)
-            if hasattr(uploaded, 'temporary_file_path'):
-                return uploaded.temporary_file_path()
-            # In-memory upload: metadata is applied from a temp copy
-            return self._create_temp_file_for_metadata()
-        try:
-            return self.video_file.path
-        except (ValueError, NotImplementedError):
-            return None
-
-    def _create_temp_file_for_metadata(self):
-        """Create temporary file for metadata extraction from uploaded file"""
-        import tempfile
-
-        with tempfile.NamedTemporaryFile(delete=False, suffix='.tmp') as temp_file:
-            for chunk in self.video_file.chunks():
-                temp_file.write(chunk)
-            temp_file.flush()
-            file_path = temp_file.name
-
-        try:
-            metadata = extract_video_metadata(file_path)
-            if metadata:
-                self._apply_video_metadata(metadata)
-        finally:
-            # Clean up temporary file
-            try:
-                os.unlink(file_path)
-            except (OSError, IOError, PermissionError) as e:
-                logger.warning(f"Failed to delete temporary file {file_path}: {e}")
-
-        return None  # Skip normal metadata extraction
-
-    def _apply_video_metadata(self, metadata):
-        """Apply extracted metadata to video instance"""
-        if metadata.get('duration_seconds'):
-            self.duration_seconds = metadata['duration_seconds']
-        if metadata.get('resolution') and not self.resolution:
-            self.resolution = metadata['resolution']
-
-    def _try_estimate_metadata(self, file_path):
-        """Try simple estimation as fallback"""
-        try:
-            estimation = simple_video_duration_estimate(file_path)
-            if estimation and estimation.get('duration_seconds'):
-                self.duration_seconds = estimation['duration_seconds']
-                logger.info(
-                    f"Video duration estimated for {self.title}",
-                    extra={'video_title': self.title, 'duration': self.duration_seconds}
-                )
-        except (IOError, OSError, ValueError) as e:
-            logger.warning(f"Failed to estimate video duration for {self.title}: {e}")
-
-    def _try_fallback_estimation(self):
-        """Try estimation as absolute fallback"""
-        try:
-            if hasattr(self.video_file, 'path'):
-                self._try_estimate_metadata(self.video_file.path)
-        except Exception as e:
-            logger.debug(f"Fallback estimation also failed for {self.title}: {e}")
-            # Continue without duration - not critical for saving
 
     @property
     def age_on_recording(self):
