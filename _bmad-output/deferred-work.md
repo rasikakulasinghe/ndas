@@ -3,6 +3,3 @@
 - source_plan: `_bmad-output/plan-remaining-review-findings.md`
   summary: EDGE-10 -- decide whether admin_required should admit plain is_staff users or only ADMIN/SUPERADMIN/superuser
   evidence: User chose on 2026-12-11 to keep staff access to admin user pages for now; unchanged.
-- source_plan: `_bmad-output/plan-t13-institution-access.md`
-  summary: EDGE-14 -- Convert direct `getattr(request, 'institution', None)` reads in views to `get_scoped_institution`
-  evidence: About 45 sites; the helper raises PermissionDenied for users with an institution when MULTI_INSTITUTION_ENABLED=False, so Phase 1 needs handling first.

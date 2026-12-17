@@ -57,6 +57,7 @@ from ndas.custom_codes.custom_methods import (
     getFileSizeInMb,
     getPatientList,
     getCountZeroIfNone,
+    get_scoped_institution,
     institution_scope,
     visible_bookmarks,
 )
@@ -106,7 +107,7 @@ def dashboard(request):
         - Load time: <1s with 1000+ patients
     """
     # Efficient counting - use .count() instead of loading all records
-    _inst = getattr(request, 'institution', None)
+    _inst = get_scoped_institution(request)
     _patients_qs = Patient.objects.for_institution(_inst)
 
     patients_total_count = _patients_qs.count()
@@ -245,7 +246,7 @@ def patient_manager(request, filter_type='all'):
     }
 
     # Get base filtered list using optimized getPatientList, scoped to institution
-    _inst = getattr(request, 'institution', None)
+    _inst = get_scoped_institution(request)
     pts_type = FILTER_MAP.get(filter_type, PtStatus.ALL)
     patients_list = getPatientList(pts_type, institution=_inst)
 
@@ -284,7 +285,7 @@ def patient_manager(request, filter_type='all'):
 @require_http_methods(["GET", "POST"])
 def patient_add(request):
     if request.method == "POST":
-        data_form = PatientForm(request.POST, institution=getattr(request, 'institution', None))
+        data_form = PatientForm(request.POST, institution=get_scoped_institution(request))
 
         if data_form.is_valid():
             # Form-level clean() already validated all fields (POG, APGAR, birth weight,
@@ -292,7 +293,7 @@ def patient_add(request):
             try:
                 with transaction.atomic():
                     var_pt_add = data_form.save(commit=False)
-                    var_pt_add.institution = getattr(request, 'institution', None)
+                    var_pt_add.institution = get_scoped_institution(request)
                     var_pt_add.added_by = request.user
                     var_pt_add.last_edit_by = request.user
                     var_pt_add.save()
@@ -336,7 +337,7 @@ def patient_add(request):
 @login_required(login_url="user-login")
 @require_GET
 def patient_view(request, pk):
-    selected_patient = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), id=pk)
+    selected_patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), id=pk)
     indications = selected_patient.indecation_for_gma
 
     # Evaluate each queryset once into a list — template iterates var_* in delete modals,
@@ -477,7 +478,7 @@ def patient_delete(request, pk):
 
     try:
         # 1. Retrieve patient
-        patient = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), id=pk)
+        patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), id=pk)
 
         # 2. Check permissions
         if not has_delete_permission(request.user, patient):
@@ -578,7 +579,7 @@ def patient_delete(request, pk):
 @handle_view_errors(redirect_url='manage-patients', error_message='Error loading delete confirmation')
 @login_required(login_url="user-login")
 def patient_delete_confirm(request, pk):
-    patient = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), id=pk)
+    patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), id=pk)
     user = request.user
     if user.is_superuser:
         return render(request, "patients/delete-confirm.html", {"patient": patient})
@@ -602,7 +603,7 @@ def patient_delete_confirm(request, pk):
 @login_required(login_url="user-login")
 @require_http_methods(["GET", "POST"])
 def patient_edit(request, pk):
-    selected_patient = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), id=pk)
+    selected_patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), id=pk)
 
     if request.method == "POST":
         data_form_modified = PatientForm(request.POST, instance=selected_patient)
@@ -660,7 +661,7 @@ def patient_edit(request, pk):
 
 @login_required(login_url="user-login")
 def search_start(request):
-    _inst = getattr(request, 'institution', None)
+    _inst = get_scoped_institution(request)
     username_list = (
         CustomUser.objects.filter(institution=_inst).only('username')
         if _inst else CustomUser.objects.only('username')
@@ -684,7 +685,7 @@ def search_results(request):
     pagn = ""
 
     # Load user list once — reused across all validation error return paths
-    _inst = getattr(request, 'institution', None)
+    _inst = get_scoped_institution(request)
     username_list = (
         CustomUser.objects.filter(institution=_inst).only('username')
         if _inst else CustomUser.objects.only('username')
@@ -709,7 +710,7 @@ def search_results(request):
         # Search by BHT
         if combo_pt_param_type == "pts_bht" and BHT_validation(request, search_text):
             pagn = f"Patients > BHT > {search_text}"
-            _inst = getattr(request, 'institution', None)
+            _inst = get_scoped_institution(request)
             _bht_results = list(Patient.objects.for_institution(_inst).filter(bht=search_text)[:2])
             if len(_bht_results) > 1:
                 logger.warning(
@@ -731,7 +732,7 @@ def search_results(request):
         # Search by PHN
         elif combo_pt_param_type == "pts_phn" and PHN_validation(request, search_text):
             pagn = f"Patients > PHN > {search_text}"
-            _inst = getattr(request, 'institution', None)
+            _inst = get_scoped_institution(request)
             _phn_results = list(Patient.objects.for_institution(_inst).filter(pin=search_text)[:2])
             if len(_phn_results) > 1:
                 logger.warning(
@@ -753,7 +754,7 @@ def search_results(request):
         # Search by NNC number
         elif combo_pt_param_type == "pts_nnc_no" and NNC_validation(request, search_text):
             pagn = f"Patients > Clinic Number > {search_text}"
-            _inst = getattr(request, 'institution', None)
+            _inst = get_scoped_institution(request)
             _nnc_results = list(Patient.objects.for_institution(_inst).filter(nnc_no=search_text)[:2])
             if len(_nnc_results) > 1:
                 logger.warning(
@@ -776,7 +777,7 @@ def search_results(request):
         elif combo_pt_param_type == "pts_name_baby" and Name_baby_validation(request, search_text):
             pagn = f"Patients > Baby Name > {search_text}"
             # Use indexed fields for better performance
-            patients = Patient.objects.for_institution(getattr(request, 'institution', None)).filter(
+            patients = Patient.objects.for_institution(get_scoped_institution(request)).filter(
                 Q(baby_name__istartswith=search_text) | Q(baby_name__icontains=search_text)
             ).order_by("baby_name")
 
@@ -817,7 +818,7 @@ def search_results(request):
         elif combo_pt_param_type == "pts_name_mother" and Name_mother_validation(request, search_text):
             pagn = f"Patients > Mother Name > {search_text}"
             # Use indexed fields for better performance
-            patients = Patient.objects.for_institution(getattr(request, 'institution', None)).filter(
+            patients = Patient.objects.for_institution(get_scoped_institution(request)).filter(
                 Q(mother_name__istartswith=search_text) | Q(mother_name__icontains=search_text)
             ).order_by("mother_name")
 
@@ -886,7 +887,7 @@ def search_results(request):
 @ratelimit(key='user_or_ip', rate='10/m', method='POST', block=True)
 def assessment_add(request, ptid, fid):
     """Enhanced assessment creation with proper validation and error handling"""
-    _inst = getattr(request, 'institution', None)
+    _inst = get_scoped_institution(request)
     patient = get_object_or_404(Patient.objects.for_institution(_inst), pk=ptid)
     _pts_qs = Patient.objects.for_institution(_inst)
     # Institution scope is enforced via patient__in=_pts_qs (for_institution scoped).
@@ -1314,7 +1315,7 @@ def assessment_manager(request, filter_type='all'):
 
 @login_required(login_url="user-login")
 def assessment_manager_by_patients(request, pk):
-    patient = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), id=pk)
+    patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), id=pk)
     # Get search parameter
     search_query = request.GET.get('search', '').strip()
 
@@ -1468,7 +1469,7 @@ def bookmark_add(request, item_id, bookmark_type):
     # bookmark_type present in one and missing from the other is a bug
     # (exactly the class of drift that caused the Video/app_label mismatch
     # Bookmark.MODEL_MAPPING itself was introduced to prevent).
-    _inst = getattr(request, 'institution', None)
+    _inst = get_scoped_institution(request)
     if _inst is not None:
         _type_model_map = {
             'Patient':    (Patient, {'institution': _inst}),
@@ -1944,7 +1945,7 @@ def attachment_manager(request):
 @login_required(login_url="user-login")
 def attachment_manager_patient(request, pid):
     """Enhanced patient-specific attachment manager with filtering and search"""
-    patient = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), pk=pid)
+    patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
 
     # Get search and filter parameters with proper defaults
     search_query = request.GET.get("search", "").strip()
@@ -2071,7 +2072,7 @@ def attachment_add(request, pid):
     Handle attachment upload for a patient.
     Updated to support new Attachment model fields and proper error handling.
     """
-    selected_patient = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), pk=pid)
+    selected_patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
 
     attachment_form = AttachmentkForm()
 
@@ -2401,7 +2402,7 @@ def attachment_delete(request, pk):
 @ratelimit(key='ip', rate='20/m', method='POST')
 @login_required(login_url="user-login")
 def cdic_assessment_add(request, pid):
-    selected_patient = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), pk=pid)
+    selected_patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
     cdic_assemnt_form = CDICRecordForm()
 
     if request.method == "POST":
@@ -2611,7 +2612,7 @@ def cdic_assessment_manager(request):
 def cdic_assessment_manager_by_patients(request, pid):
     try:
         # Get patient with error handling
-        sp = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), pk=pid)
+        sp = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
         
         # Get CDIC records for this patient
         var_cdic_list = CDICRecord.objects.select_related('patient', 'added_by', 'last_edit_by').filter(patient=sp.id).order_by("-id")
@@ -2827,7 +2828,7 @@ def cdic_assessment_delete(request, aid):
 @ratelimit(key='ip', rate='20/m', method='POST')
 @login_required(login_url="user-login")
 def hine_assessment_add(request, pid):
-    sp = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), pk=pid)
+    sp = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
     
     if request.method == "POST":
         hine_form = HINEAssessmentForm(request.POST, patient=sp)
@@ -3031,7 +3032,7 @@ def hine_assessment_manager(request):
 def hine_assessment_manager_by_patients(request, pid):
     try:
         # Get patient with error handling
-        sp = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), pk=pid)
+        sp = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
         
         # Get HINE assessments for this patient
         var_hine_list = HINEAssessment.objects.select_related('patient', 'added_by', 'last_edit_by').filter(patient=sp.id).order_by("-id")
@@ -3231,7 +3232,7 @@ def hine_assessment_delete(request, hine_id):
 @ratelimit(key='ip', rate='20/m', method='POST')
 @login_required(login_url="user-login")
 def da_assessment_add(request, pid):
-    sp = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), pk=pid)
+    sp = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
 
     if request.method == "POST":
         da_form_data = DevelopmentalAssessmentForm(request.POST, patient=sp)
@@ -3454,7 +3455,7 @@ def da_assessment_manager(request):
 def da_assessment_manager_by_patients(request, pid):
     try:
         # Get patient with error handling
-        sp = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), pk=pid)
+        sp = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
         
         # Get developmental assessments for this patient
         var_da_list = DevelopmentalAssessment.objects.select_related('patient', 'added_by', 'last_edit_by').filter(patient=sp.id).order_by("-id")
@@ -3691,7 +3692,7 @@ def print(request):
 @login_required(login_url="user-login")
 def gpa_add(request, pid):
     """Create a new General Paediatric Assessment record for a patient"""
-    patient = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), pk=pid)
+    patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
 
     if request.method == "POST":
         form = GeneralPaediatricAssessmentForm(request.POST)
@@ -3835,7 +3836,7 @@ def gpa_manager(request):
 @login_required(login_url="user-login")
 def gpa_manager_by_patient(request, pid):
     """List all GPA records for a specific patient with search and pagination"""
-    patient = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), pk=pid)
+    patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
 
     # Get search parameter
     search_query = request.GET.get("search", "").strip()

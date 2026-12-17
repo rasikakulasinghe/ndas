@@ -21,7 +21,7 @@ from institution.media_move import rehome_if_moved
 from patients.models import Bookmark, Patient
 from . import metadata_jobs
 from .models import Video
-from ndas.custom_codes.custom_methods import institution_scope
+from ndas.custom_codes.custom_methods import get_scoped_institution, institution_scope
 from .forms import VideoForm
 from ndas.custom_codes.choice import PROCESSING_STATUS
 from ndas.custom_codes.error_handlers import handle_view_errors
@@ -40,7 +40,7 @@ class _RecordingBeforeBirth(Exception):
 def video_add(request, patient_id):
     """Enhanced video upload with proper form handling and progress tracking"""
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
-    patient = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), id=patient_id)
+    patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), id=patient_id)
 
     if request.method == "POST":
         form = VideoForm(request.POST, request.FILES)
@@ -279,7 +279,7 @@ def video_manager(request):
     page_number = request.GET.get("page", 1)
 
     # Base queryset with optimized related data loading, scoped to institution
-    _inst = getattr(request, 'institution', None)
+    _inst = get_scoped_institution(request)
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
     _patients_qs = Patient.objects.for_institution(_inst)
     queryset = (
@@ -401,7 +401,7 @@ def video_manager_new_only(request):
     from patients.models import GMAssessment
 
     used_video_ids = GMAssessment.objects.values_list('video_file_id', flat=True)
-    _inst = getattr(request, 'institution', None)
+    _inst = get_scoped_institution(request)
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
     _patients_qs = Patient.objects.for_institution(_inst)
     queryset = (
@@ -446,10 +446,10 @@ def video_manager_by_patient(request, patient_id):
     """Video manager filtered by specific patient"""
     # Get patient object or 404
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
-    patient = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), id=patient_id)
+    patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), id=patient_id)
 
     # Base queryset for specific patient
-    _inst = getattr(request, 'institution', None)
+    _inst = get_scoped_institution(request)
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
     _patients_qs = Patient.objects.for_institution(_inst)
     queryset = (

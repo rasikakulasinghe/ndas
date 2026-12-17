@@ -27,14 +27,19 @@ _ALLOWED_SCOPE_FIELDS = frozenset({
 def get_scoped_institution(request):
     """Return the institution to scope this request's data access to.
 
-    None in Phase 1 (institution context not in use) or for a superuser's
-    unfiltered aggregate view. Raises PermissionDenied for a non-superuser
+    None in Phase 1 (MULTI_INSTITUTION_ENABLED=False, institution context not in
+    use) or for a superuser's unfiltered aggregate view. With the flag on, raises
+    PermissionDenied for a non-superuser
     who has an institution assigned but whose request.institution failed to
     resolve — that combination indicates a middleware misconfiguration, not
     a legitimate "no institution" state, and must never silently fall back
     to an unfiltered (cross-institution) query or export.
     """
     inst = getattr(request, 'institution', None)
+    if not getattr(settings, 'MULTI_INSTITUTION_ENABLED', False):
+        # Phase 1: InstitutionContextMiddleware never sets request.institution, so
+        # its absence is not a misconfiguration and there is nothing to scope to.
+        return inst
     if inst is None and not request.user.is_superuser:
         if getattr(request.user, 'institution_id', None) is not None:
             logger.warning(

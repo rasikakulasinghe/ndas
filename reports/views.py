@@ -444,7 +444,7 @@ def download_gm_assessment_pdf(request, assessment_id):
     assessment = get_object_or_404(GMAssessment, id=assessment_id, **institution_scope(request))
 
     # Generate PDF
-    generator = GMAssessmentPDFGenerator(institution=getattr(request, 'institution', None))
+    generator = GMAssessmentPDFGenerator(institution=get_scoped_institution(request))
     file_path = generator.generate(assessment_id)
 
     filename = f"GM_Assessment_{assessment_id}_{datetime.now().strftime('%Y%m%d')}.pdf"
@@ -465,7 +465,7 @@ def download_hine_assessment_pdf(request, assessment_id):
     assessment = get_object_or_404(HINEAssessment, id=assessment_id, **institution_scope(request))
 
     # Generate PDF
-    generator = HINEAssessmentPDFGenerator(institution=getattr(request, 'institution', None))
+    generator = HINEAssessmentPDFGenerator(institution=get_scoped_institution(request))
     file_path = generator.generate(assessment_id)
 
     filename = f"HINE_Assessment_{assessment_id}_{datetime.now().strftime('%Y%m%d')}.pdf"
@@ -486,7 +486,7 @@ def download_da_assessment_pdf(request, assessment_id):
     assessment = get_object_or_404(DevelopmentalAssessment, id=assessment_id, **institution_scope(request))
 
     # Generate PDF
-    generator = DAAssessmentPDFGenerator(institution=getattr(request, 'institution', None))
+    generator = DAAssessmentPDFGenerator(institution=get_scoped_institution(request))
     file_path = generator.generate(assessment_id)
 
     filename = f"DA_Assessment_{assessment_id}_{datetime.now().strftime('%Y%m%d')}.pdf"
@@ -507,7 +507,7 @@ def download_cdic_assessment_pdf(request, assessment_id):
     assessment = get_object_or_404(CDICRecord, id=assessment_id, **institution_scope(request))
 
     # Generate PDF
-    generator = CDICAssessmentPDFGenerator(institution=getattr(request, 'institution', None))
+    generator = CDICAssessmentPDFGenerator(institution=get_scoped_institution(request))
     file_path = generator.generate(assessment_id)
 
     filename = f"CDIC_Record_{assessment_id}_{datetime.now().strftime('%Y%m%d')}.pdf"
@@ -528,7 +528,7 @@ def download_gpa_assessment_pdf(request, assessment_id):
     assessment = get_object_or_404(GeneralPaediatricAssessment, id=assessment_id, **institution_scope(request))
 
     # Generate PDF
-    generator = GPAAssessmentPDFGenerator(institution=getattr(request, 'institution', None))
+    generator = GPAAssessmentPDFGenerator(institution=get_scoped_institution(request))
     file_path = generator.generate(assessment_id)
 
     filename = f"GPA_Assessment_{assessment_id}_{datetime.now().strftime('%Y%m%d')}.pdf"

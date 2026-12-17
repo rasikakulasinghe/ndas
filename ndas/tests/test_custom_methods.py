@@ -327,6 +327,31 @@ class InstitutionScopeFailClosedTest(TestCase):
         with self.assertRaises(PermissionDenied):
             get_scoped_institution(request)
 
+    def test_phase_1_flag_off_never_raises_and_does_not_scope(self):
+        """EDGE-14: with the flag off nothing sets request.institution, so there is nothing to deny."""
+        from django.test import override_settings
+        from institution.models import Institution
+        from ndas.custom_codes.custom_methods import get_scoped_institution, institution_scope
+        inst = Institution.objects.create(name='Scope Hosp P1', slug='scope-hosp-p1')
+        user = User.objects.create_user(username='scoped_p1', password='x', institution=inst)
+        with override_settings(MULTI_INSTITUTION_ENABLED=False):
+            request = self._request(user, None)
+            self.assertIsNone(get_scoped_institution(request))
+            self.assertEqual(institution_scope(request), {})
+
+    def test_converted_views_fail_closed_without_context(self):
+        """EDGE-14: a view that used to read request.institution directly now denies, not unfilters."""
+        from django.core.exceptions import PermissionDenied
+        from institution.models import Institution
+        from problemlist.views import problem_manager, problem_analysis_patients
+        inst = Institution.objects.create(name='Scope Hosp V', slug='scope-hosp-v')
+        user = User.objects.create_user(username='scoped_v', password='x', institution=inst)
+        request = self._request(user, None)
+        with self.assertRaises(PermissionDenied):
+            problem_manager(request, '1')
+        with self.assertRaises(PermissionDenied):
+            problem_analysis_patients(request)
+
     def test_superuser_without_context_gets_empty_scope(self):
         from ndas.custom_codes.custom_methods import institution_scope
         admin = User.objects.create_superuser(username='scope_admin', password='x', email='sa@t.com')

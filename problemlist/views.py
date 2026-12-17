@@ -18,7 +18,7 @@ import logging
 from patients.models import Patient
 from problemlist.models import Problem, ProblemAction
 from problemlist.forms import ProblemForm, ProblemActionForm
-from ndas.custom_codes.custom_methods import escape_excel_row, getCountZeroIfNone, institution_scope
+from ndas.custom_codes.custom_methods import escape_excel_row, getCountZeroIfNone, get_scoped_institution, institution_scope
 from ndas.custom_codes.choice import PROBLEM_STATUS, SEVERITY_CHOICES
 from ndas.custom_codes.delete_helpers import (
     has_delete_permission,
@@ -79,7 +79,7 @@ def problem_manager(request, pid):
         Rendered template with patient problems
     """
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
-    patient = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), pk=pid)
+    patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
 
     # Active problems first, then resolved (core design principle)
     problems = Problem.objects.filter(patient=patient).annotate(
@@ -117,7 +117,7 @@ def problem_add(request, pid):
         Rendered add form or redirect to manager on success
     """
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
-    patient = get_object_or_404(Patient.objects.for_institution(getattr(request, 'institution', None)), pk=pid)
+    patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
 
     if request.method == "POST":
         form = ProblemForm(request.POST)
@@ -537,7 +537,7 @@ def problem_analysis(request):
     date_to = filters['date_to']
 
     # Start with all problems (institution-scoped)
-    _inst = getattr(request, 'institution', None)
+    _inst = get_scoped_institution(request)
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
     _patients_qs = Patient.objects.for_institution(_inst)
     problems = Problem.objects.select_related('patient', 'added_by').filter(patient__in=_patients_qs)
@@ -615,7 +615,7 @@ def problem_analysis_patients(request):
     except (TypeError, ValueError):
         page = 1
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
-    patients = Patient.objects.for_institution(getattr(request, 'institution', None))
+    patients = Patient.objects.for_institution(get_scoped_institution(request))
     if term:
         patients = patients.filter(
             Q(bht__icontains=term) | Q(baby_name__icontains=term) | Q(mother_name__icontains=term)
@@ -654,7 +654,7 @@ def problem_analysis_export(request):
     date_to = filters['date_to']
 
     # Start with all problems (institution-scoped)
-    _inst = getattr(request, 'institution', None)
+    _inst = get_scoped_institution(request)
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
     _patients_qs = Patient.objects.for_institution(_inst)
     problems = Problem.objects.select_related('patient', 'added_by').filter(patient__in=_patients_qs)

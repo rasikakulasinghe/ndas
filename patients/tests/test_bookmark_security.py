@@ -22,6 +22,8 @@ CODE_REVIEW_FINDINGS.md: `owner` is the only ownership key, and only the owner
 import json
 from datetime import timedelta
 
+from unittest.mock import patch
+
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import TestCase, Client, override_settings
@@ -791,8 +793,14 @@ class BookmarkVisibilityTest(BookmarkOwnershipTestBase):
         self.assertEqual(self._delete(own).status_code, 200)
 
     def test_missing_institution_context_is_denied_not_swallowed(self):
-        """A user with an institution but no request context is a misconfiguration."""
-        with override_settings(MULTI_INSTITUTION_ENABLED=False):
+        """A user with an institution but no request context is a misconfiguration.
+
+        With the flag on the middleware always sets the context, so simulate it
+        failing to (flag off no longer counts: Phase 1 has no context by design).
+        """
+        with override_settings(MULTI_INSTITUTION_ENABLED=True), patch(
+            'institution.middleware.InstitutionContextMiddleware.process_request', return_value=None,
+        ):
             self._login(self.a)
             for url in (reverse('bookmark-manager'), self._link(self.mine)):
                 with self.subTest(url=url):
