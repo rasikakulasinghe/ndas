@@ -44,7 +44,7 @@ class UserTestBase(TestCase):
             username='staff',
             password=self.PASSWORD,
             email='staff@test.com',
-            is_staff=True,
+            is_staff=True, user_type='ADMIN',
             institution=self.institution,
         )
         self.regular_user = User.objects.create_user(
@@ -334,7 +334,7 @@ class AdminUserAddEditInstitutionScopingTest(UserTestBase):
             username='staff_admin',
             password=self.PASSWORD,
             email='staff_admin@test.com',
-            is_staff=True,
+            is_staff=True, user_type='ADMIN',
             institution=self.default_institution,
             mobile_primary='0771234561',
         )

@@ -453,7 +453,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** `if user.is_superuser and not request.user.is_superuser: raise PermissionDenied`
 - **Impact:** A non-superuser can deactivate a superuser or change their `is_staff`.
 
-### EDGE-10 · security · `admin_required` admits any staff user
+### ~~EDGE-10~~ · security · `admin_required` admits any staff user
 - **Location:** `users/views.py:1-5`; `users/decorators.py:14-17`
 - **Problem:** `admin_required` admits any `is_staff` clinician, not only ADMIN users.
 - **Fix:** Require `user_type` in (ADMIN, SUPERADMIN) or `is_superuser` for the user-management views.

@@ -41,15 +41,15 @@ class UserSecurityBase(TestCase):
         )
         self.staff_a = User.objects.create_user(
             username='staff_a', password='StaffPass123!', email='staff_a@test.com',
-            is_staff=True, institution=self.inst_a, mobile_primary='0700000002',
+            is_staff=True, institution=self.inst_a, mobile_primary='0700000002', user_type='ADMIN',
         )
         self.staff_b = User.objects.create_user(
             username='staff_b', password='StaffPass123!', email='staff_b@test.com',
-            is_staff=True, institution=self.inst_b, mobile_primary='0700000003',
+            is_staff=True, institution=self.inst_b, mobile_primary='0700000003', user_type='ADMIN',
         )
         self.staff_a2 = User.objects.create_user(
             username='staff_a2', password='StaffPass123!', email='staff_a2@test.com',
-            is_staff=True, institution=self.inst_a, mobile_primary='0700000004',
+            is_staff=True, institution=self.inst_a, mobile_primary='0700000004', user_type='ADMIN',
         )
 
         # CustomUser.save() now syncs user_type=SUPERADMIN for every
@@ -195,7 +195,7 @@ class AdminActivityLogPhase1Test(UserSecurityBase):
     def test_admin_without_institution_sees_no_logs(self):
         orphan = User.objects.create_user(
             username='orphan', password='StaffPass123!', email='orphan@test.com',
-            is_staff=True, institution=None, mobile_primary='0700000009',
+            is_staff=True, institution=None, mobile_primary='0700000009', user_type='ADMIN',
         )
         self.assertEqual(self._logged_user_ids(orphan), set())
 

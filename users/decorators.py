@@ -6,14 +6,13 @@ from ndas.custom_codes.choice import UserType
 
 
 def admin_required(view_func):
-    """Decorator to require admin access (staff, superuser, or ADMIN/SUPERADMIN user_type)."""
+    """Decorator to require admin access (superuser, or ADMIN/SUPERADMIN user_type; plain is_staff is not enough)."""
     @wraps(view_func)
     @login_required(login_url='user-login')
     def wrapper(request, *args, **kwargs):
         user = request.user
         if not (
-            user.is_staff
-            or user.is_superuser
+            user.is_superuser
             or getattr(user, 'user_type', None) in (UserType.ADMIN, UserType.SUPERADMIN)
         ):
             messages.error(request, 'You do not have permission to access this area.')
