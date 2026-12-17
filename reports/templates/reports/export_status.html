@@ -1,0 +1,54 @@
+{% extends 'src/base.html' %}
+{% load static %}
+{% block title %}Reports - Export{% endblock %}
+{% block main_content %}
+<div class="container-fluid">
+    <div class="card card-outline card-primary">
+        <div class="card-header">
+            <h3 class="card-title"><i class="fas fa-file-excel"></i> Excel export</h3>
+        </div>
+        <div class="card-body" id="export-status"
+             data-poll-url="{{ poll_url }}" data-state="{{ status.state }}">
+            <div id="export-working" {% if status.state != 'pending' and status.state != 'running' %}style="display:none"{% endif %}>
+                <p><i class="fas fa-spinner fa-spin"></i> Your export is being prepared. This page updates by itself.</p>
+            </div>
+            <div id="export-done" {% if status.state != 'done' %}style="display:none"{% endif %}>
+                <p class="text-success"><i class="fas fa-check-circle"></i> Your export is ready.</p>
+                <a id="export-link" class="btn btn-success" href="{{ status.download_url|default:'#' }}">
+                    <i class="fas fa-download"></i> Download Excel file
+                </a>
+            </div>
+            <div id="export-failed" {% if status.state != 'failed' %}style="display:none"{% endif %}>
+                <p class="text-danger"><i class="fas fa-exclamation-circle"></i>
+                    <span id="export-message">{{ status.message }}</span></p>
+            </div>
+        </div>
+        <div class="card-footer">
+            <a href="{{ back_url }}" class="btn btn-default"><i class="fas fa-arrow-left"></i> Back</a>
+        </div>
+    </div>
+</div>
+<script nonce="{{ request.csp_nonce }}">
+(function () {
+    var box = document.getElementById('export-status');
+    var timer = null;
+    function show(state, data) {
+        document.getElementById('export-working').style.display = (state === 'pending' || state === 'running') ? '' : 'none';
+        document.getElementById('export-done').style.display = state === 'done' ? '' : 'none';
+        document.getElementById('export-failed').style.display = state === 'failed' ? '' : 'none';
+        if (state === 'done') { document.getElementById('export-link').href = data.download_url; }
+        if (state === 'failed') { document.getElementById('export-message').textContent = data.message || 'The export failed.'; }
+    }
+    function poll() {
+        fetch(box.dataset.pollUrl + '?json=1', {credentials: 'same-origin'})
+            .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
+            .then(function (data) {
+                show(data.state, data);
+                if (data.state === 'done' || data.state === 'failed') { clearInterval(timer); }
+            })
+            .catch(function () {});
+    }
+    if (box.dataset.state === 'pending' || box.dataset.state === 'running') { timer = setInterval(poll, 3000); }
+}());
+</script>
+{% endblock %}

@@ -550,25 +550,24 @@ class PrivateReportStorageTest(ReportSecurityBase):
     def test_report_is_stored_privately_and_downloads_in_the_same_session_only(self):
         """M9."""
         self.client.force_login(self.staff_a)
-        response = self.client.post(reverse('reports:builder'), {'patients': 'on'})
-        self.assertEqual(response.status_code, 302)
+        from reports.tests.export_helpers import fetch_export, run_inline
+        with run_inline():
+            response = self.client.post(reverse('reports:builder'), {'patients': 'on'})
+        download = fetch_export(self, self.client, response)
+        self.assertEqual(download.status_code, 200)
+        job_id = response.url.rstrip('/').rsplit('/', 1)[1]
+        url = reverse('reports:export-download', args=[job_id])
 
         self.assertEqual(self._files(self.media_root), [])
-        stored = self._files(self.private_root)
+        stored = [f for f in self._files(self.private_root) if os.sep + 'jobs' + os.sep not in f]
         self.assertEqual(len(stored), 1)
-        file_id = os.path.basename(stored[0])
-        url = reverse('reports:download', kwargs={'file_id': file_id})
-        self.assertEqual(response.url, url)
-
-        download = self.client.get(url)
-        self.assertEqual(download.status_code, 200)
         with open(stored[0], 'rb') as f:
             self.assertEqual(b''.join(download.streaming_content), f.read())
 
         # Same user, different session.
         other_session = Client()
         other_session.force_login(self.staff_a)
-        self.assertEqual(other_session.get(url).status_code, 403)
+        self.assertEqual(other_session.get(url).status_code, 404)
 
     def test_no_generator_writes_under_media_root(self):
         from reports.utils import pdf_generator
@@ -615,7 +614,7 @@ class ExceptionTextNotEchoedTest(ReportSecurityBase):
         self.client.force_login(self.staff_a)
         secret = "OperationalError at C:/zq7leak/path/db.sqlite3"
         with patch(
-            'reports.views.ExcelReportGenerator.generate',
+            'reports.views.export_jobs.launch',
             side_effect=Exception(secret),
         ):
             response = self.client.post(reverse('reports:builder'), {'patients': 'on'})
