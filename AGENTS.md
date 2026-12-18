@@ -2,10 +2,10 @@
 
 Workflow guidance for AI agents. For project patterns and architecture, see `CLAUDE.md`.
 
-**Last Updated:** 2026-12-10
+**Last Updated:** 2026-12-19
 
 <!-- bmad:context -->
-<!-- Verified 2026-12-11 against d9d4cc5. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+<!-- Verified 2026-12-19 against 9f243d2. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
 
 ## NDAS
 
@@ -41,14 +41,14 @@ Django medical system for patient records, video-based neurodevelopmental assess
 
 - `added_by`/`last_edit_by` (`UserTrackingMixin`) are plain nullable FKs — nothing auto-populates them: not `UserActivityMiddleware` (it only throttles session-activity timestamps), no signal, no `save()` override. Every create/edit view must set `obj.added_by = request.user` (create) and `obj.last_edit_by = request.user` (create and edit) before `.save()`, or `has_delete_permission()` silently denies the creating staff user and timelines show "Unknown".
 - Inline `<script>` tags need `nonce="{{ request.csp_nonce }}"` in DEBUG too, not just production — `unsafe-inline`/`unsafe-eval` are removed from `CSP_SCRIPT_SRC` in both; a script without a nonce silently fails everywhere.
-- `institution_scope()` (`ndas/custom_codes/custom_methods.py`) raises `PermissionDenied` when a non-superuser has `institution_id` set but `request.institution` is `None` — that signals a middleware misconfiguration; never swallow it.
+- Read the request's institution with `get_scoped_institution(request)` (`ndas/custom_codes/custom_methods.py`), never `getattr(request, 'institution', None)` — for a non-superuser with `institution_id` set but `request.institution` `None` it raises `PermissionDenied`, which flags a middleware misconfiguration; never swallow it. `institution_scope()` calls it; with `MULTI_INSTITUTION_ENABLED=False` it returns `request.institution` as is.
 - With `MULTI_INSTITUTION_ENABLED=True` (the default), `InstitutionContextMiddleware` logs out any non-superuser whose institution is missing or deactivated and redirects to login; `/media/` returns 403 instead. Non-superuser test users need an active institution (and the patients they open need the same one), or every request is a 302 to `user-login` — which a loose `assertIn(status, [200, 302])` hides.
 - Staff may only edit/delete videos they personally uploaded (`video.added_by == request.user`); a bare `is_staff` bypass was a real security defect here once — gate unrestricted access on `is_superuser`, not `is_staff`.
 - `InstitutionScopedManager.for_institution(None)` returns ALL records — intentional Phase 1-compatibility fallback, not a bug. Don't "fix" it; call sites that must treat `None` as "nothing" use `for_institution_or_none(institution)` instead (`institution/managers.py`).
 - Any new report-download endpoint must verify the `report_owner_{file_id}_{session_key}` cache key set by `report_builder` before serving the file — a UUID/file_id alone is not access control.
 - Any view that changes a user's own password must call `update_session_auth_hash(request, user)` right after `form.save()` — Django invalidates the session's auth hash on password change, so skipping this silently logs the user out on their very next request (`userChangePassword` shipped without it once).
-- Superuser bypass checks use `request.user.is_superuser` everywhere except `institution/middleware.py`, which keys off `user_type == UserType.SUPERADMIN`. `User.save()` forces `is_superuser` → `SUPERADMIN`, but the reverse isn't enforced and `QuerySet.update()` bypasses `save()` — don't assume `SUPERADMIN` implies `is_superuser`, and promote superusers through `.save()`.
-- `reports/tasks.py` holds Celery tasks, but nothing imports it and `celery` isn't in `requirements.txt` (only its deps `amqp`, `billiard`, `kombu`, `vine`) — there is no working task queue; don't route work through it.
+- Superuser bypass checks use `request.user.is_superuser` everywhere except `InstitutionContextMiddleware._resolve_institution_context` (`institution/middleware.py`), which keys off `user_type == UserType.SUPERADMIN` (the access check beside it honors both). `User.save()` forces `is_superuser` → `SUPERADMIN`, but the reverse isn't enforced and `QuerySet.update()` bypasses `save()` — an `is_superuser` account without SUPERADMIN gets `request.institution = user.institution` (possibly `None`); promote superusers through `.save()`.
+- `reports/tasks.py` holds Celery tasks, but nothing imports it and `celery` isn't in `requirements.txt` (only its deps `amqp`, `billiard`, `kombu`, `vine`) — there is no working task queue; don't route work through it. For work outside the request, start a detached `manage.py` command with `launch_manage_command` (`ndas/custom_codes/detached.py`), as `reports/utils/export_jobs.py` (`run_report_export`) and `video/metadata_jobs.py` do.
 - No `psycopg`/`psycopg2` or `redis`/`django-redis` driver is pinned in `requirements.txt`, despite `settings.py` having full Postgres and Redis branches — pin the driver explicitly before a VPS or Redis-enabled deploy; it isn't already covered.
 
 <!-- /bmad:context -->

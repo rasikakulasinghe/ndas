@@ -191,7 +191,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Use `patient__baby_name` and `patient__mother_name`, and call `self.file_size_display(obj)`.
 - **Impact:** Admin search raises `FieldError`, and the change form returns 500.
 
-### ADV-23 · performance · moviepy 2.x import always fails, so uploads fall through to ffprobe
+### ~~ADV-23~~ · performance · moviepy 2.x import always fails, so uploads fall through to ffprobe
 - **Location:** `ndas/custom_codes/custom_methods.py:395`; `video/models.py:237-256`
 - **Problem:** moviepy 2.2.1 removed `moviepy.editor`. Every `Video.save()` falls through to ffprobe (30-second timeout) synchronously.
 - **Fix:** `from moviepy import VideoFileClip`, and move extraction to a background command.
@@ -245,7 +245,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** `from xml.sax.saxutils import escape`, then `Paragraph(f"...{escape(x)}")`.
 - **Impact:** A note like `HC < 3rd centile & ...` crashes the PDF (500), and markup tags alter the output.
 
-### ADV-32 · security · Assessment PDFs left on disk indefinitely
+### ~~ADV-32~~ · security · Assessment PDFs left on disk indefinitely
 - **Location:** `reports/views.py:366-468`; `reports/utils/pdf_generator.py:188-196`
 - **Problem:** Every download writes a PHI PDF to `MEDIA_ROOT/reports/temp`, and nothing deletes it.
 - **Fix:** Build the PDF in a `BytesIO` and stream it, and add a periodic purge.
@@ -353,7 +353,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** `@require_POST` plus a rate limit on the mutators; `@require_GET` plus a rate limit on the reads.
 - **Impact:** Unthrottled PHI export and state changes.
 
-### ADV-50 · performance · `patient_view` loads everything, then the timeline re-queries it
+### ~~ADV-50~~ · performance · `patient_view` loads everything, then the timeline re-queries it
 - **Location:** `patients/views.py:341-392`; `patients/timeline_utils.py:180-381`
 - **Problem:** Unbounded lists are materialized, then the same 7 relations are queried again.
 - **Fix:** Use `.count()` plus a `[:5]` slice per card, and pass the fetched data into the timeline builder.
@@ -477,7 +477,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** If the institution is None and the user isn't a superuser, redirect or set a deny flag.
 - **Impact:** `for_institution(None)` returns every institution's patients (`patients/views.py:336`, `video/views.py:36`, and others).
 
-### EDGE-14 · security · Views bypass `get_scoped_institution`
+### ~~EDGE-14~~ · security · Views bypass `get_scoped_institution`
 - **Location:** `patients/views.py:336`
 - **Problem:** Views call `for_institution(getattr(request,'institution',None))` directly.
 - **Fix:** `Patient.objects.for_institution(get_scoped_institution(request))`
@@ -693,7 +693,7 @@ Overlap between lenses is signal, not duplication. Fix each theme once and close
 - **Fix:** Raise `ValueError` when `scope_type == SINGLE` and `len(institutions) != 1`.
 - **Impact:** An `IndexError` gives a 500.
 
-### EDGE-50 · bug · Stale-job sweep vs a live restore
+### ~~EDGE-50~~ · bug · Stale-job sweep vs a live restore
 - **Location:** `backup/management/commands/sweep_stale_jobs.py:142-143`; `run_restore.py:152-170`
 - **Problem:** The sweep fails a restore that is slow but still running.
 - **Fix:** Re-check the status under `select_for_update` before the terminal save, and never revert an upload with committed patients.
