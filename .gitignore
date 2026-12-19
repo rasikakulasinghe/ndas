@@ -3,12 +3,25 @@
 # Python
 __pycache__/
 *.py[cod]
+*$py.class
 /venv/
+/.venv/
+/env/
+*.egg-info/
+/build/
+/dist/
+.python-version
 
 # Test and coverage output
 .coverage
 .coverage.*
 htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+coverage.xml
+nosetests.xml
 
 # Secrets - never commit (the *.example templates stay tracked)
 .env
@@ -16,9 +29,28 @@ htmlcov/
 !.env*.example
 !.env.README.md
 .env_backups/
+# Keys, certificates and credentials
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.jks
+id_rsa*
+id_ed25519*
+credentials.json
+client_secret*.json
+service-account*.json
 
 # Databases - may hold patient data
 *.sqlite3*
+*.sqlite
+*.sqlite-journal
+*.db
+*.sql
+*.dump
+*.bak
+*.backup
 /db backup/
 
 # Runtime data - uploads, reports, backups, collected static files, logs
@@ -29,6 +61,7 @@ htmlcov/
 /staticfiles/
 /logs/
 *.log
+*.log.*
 
 # Server-specific WSGI entry point (copy from passenger_wsgi.py.example)
 /passenger_wsgi.py
@@ -40,7 +73,24 @@ htmlcov/
 .bmad-loop/cache/
 .bmad-loop/policy.toml
 
+# Editors and IDEs (.vscode/settings.json is tracked; other local files are not)
+.vscode/*
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
+*~
+
+# Node tooling, if ever used for frontend assets
+node_modules/
+
+# Scratch / temp files
+*.tmp
+tmp/
+temp/
+
 # OS artifacts ("nul" appears when a Windows NUL redirect runs in a POSIX shell)
 nul
 .DS_Store
 Thumbs.db
+Desktop.ini
