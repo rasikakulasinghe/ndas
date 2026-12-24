@@ -62,6 +62,10 @@ class AttachmentScanStatusTest(TestCase):
         )
         self.attachment.refresh_from_db()
 
+    @staticmethod
+    def csp_directives(response):
+        return [d.strip() for d in response['Content-Security-Policy'].split(';')]
+
     def get_page(self, name):
         response = self.client.get(reverse(name, args=[self.attachment.pk]))
         self.assertEqual(response.status_code, 200)
@@ -85,6 +89,32 @@ class AttachmentScanStatusTest(TestCase):
         self.assertIn(f'<a href="{url}" download', html)
         self.assertIn('This file has not been scanned for viruses', html)
         self.assertNotIn('Security Alert!', html)
+
+    def test_pdf_preview_may_be_framed_by_this_site_only(self):
+        """The page and the file must both allow the frame, or browsers block it."""
+        page = self.client.get(reverse('attachment-view', args=[self.attachment.pk]))
+        self.assertIn("frame-src 'self'", self.csp_directives(page))
+        self.assertEqual(page['X-Frame-Options'], 'DENY')
+
+        for mode in ('django', 'x-accel'):
+            with self.subTest(mode=mode), override_settings(MEDIA_SERVE_MODE=mode):
+                file = self.client.get(self.attachment.attachment.url)
+                file.getvalue()  # reads to the end, which closes the file
+                self.assertEqual(file.status_code, 200)
+                self.assertEqual(file['X-Frame-Options'], 'SAMEORIGIN')
+
+    def test_framing_stays_blocked_everywhere_else(self):
+        other_page = self.client.get(reverse('attachment-edit', args=[self.attachment.pk]))
+        self.assertIn("frame-src 'none'", self.csp_directives(other_page))
+
+        image = self.attachment.attachment.storage.save(
+            'scan-hospital/attachments/x.png', SimpleUploadedFile('x.png', b'png'))
+        for mode in ('django', 'x-accel'):
+            with self.subTest(mode=mode), override_settings(MEDIA_SERVE_MODE=mode):
+                file = self.client.get(f'/media/{image}')
+                file.getvalue()  # reads to the end, which closes the file
+                self.assertEqual(file.status_code, 200)
+                self.assertEqual(file['X-Frame-Options'], 'DENY')
 
     def test_infected_file_is_blocked(self):
         """S3."""

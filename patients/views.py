@@ -33,6 +33,7 @@ from ndas.custom_codes.choice import BOOKMARK_TYPE
 from django.core.paginator import Paginator
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
+from csp.decorators import csp_replace
 from django_ratelimit.decorators import ratelimit
 from ndas.custom_codes.validators import (
     Name_baby_validation,
@@ -2158,6 +2159,8 @@ def attachment_add(request, pid):
         )
 
 
+# The page frames its own PDF from /media/; protected_media_view allows the other half.
+@csp_replace(FRAME_SRC="'self'")
 @login_required(login_url="user-login")
 def attachment_view(request, pk):
     try:

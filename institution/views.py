@@ -1039,14 +1039,21 @@ def protected_media_view(request, path):
         return HttpResponseForbidden("Access denied: you are not authorized to view this file.")
 
     if settings.MEDIA_SERVE_MODE != 'x-accel':
-        return serve_media_file(request, path)
+        response = serve_media_file(request, path)
+    else:
+        # Authorization already passed above. Delegate the actual file transfer to
+        # Nginx's internal 'x-accel-media' location, which is unreachable from
+        # outside except via this header. Nginx then handles Range requests itself
+        # and no Django worker is held for the length of the transfer.
+        content_type, _encoding = mimetypes.guess_type(path)
+        response = HttpResponse(content_type=content_type or 'application/octet-stream')
+        response['X-Accel-Redirect'] = f'/x-accel-media/{quote(path)}'
+        response['Content-Disposition'] = 'inline'
 
-    # Authorization already passed above. Delegate the actual file transfer to
-    # Nginx's internal 'x-accel-media' location, which is unreachable from
-    # outside except via this header. Nginx then handles Range requests itself
-    # and no Django worker is held for the length of the transfer.
-    content_type, _encoding = mimetypes.guess_type(path)
-    response = HttpResponse(content_type=content_type or 'application/octet-stream')
-    response['X-Accel-Redirect'] = f'/x-accel-media/{quote(path)}'
-    response['Content-Disposition'] = 'inline'
+    # The attachment page previews PDFs in an iframe. Everything else keeps the
+    # site-wide X_FRAME_OPTIONS (XFrameOptionsMiddleware leaves a set header alone).
+    # In 'x-accel' mode Nginx sends its own headers, not these, unless its config
+    # copies them.
+    if response['Content-Type'] == 'application/pdf':
+        response['X-Frame-Options'] = 'SAMEORIGIN'
     return response
