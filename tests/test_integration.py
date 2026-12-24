@@ -193,12 +193,17 @@ class SupersededFileAndMoveEditTest(IntegrationBase):
              'attachment': SimpleUploadedFile('first.pdf', self.PDF, content_type='application/pdf')},
         )
 
-    def test_replacing_an_attachment_deletes_the_old_file_and_rescans(self):
+    def test_replacing_an_attachment_deletes_the_old_file_and_resets_the_scan(self):
         patient = self.make_patient('REPL-001', 'Replace Baby')
         self._attach(patient)
         attachment = Attachment.objects.get(patient=patient)
         old_name, storage = attachment.attachment.name, attachment.attachment.storage
         self.assertTrue(storage.exists(old_name))
+        # No scanner runs, so an upload is never marked as scanned
+        self.assertFalse(attachment.is_scanned)
+        self.assertEqual(attachment.scan_result, 'pending')
+        # A verdict on the old file must not carry over to the new one
+        Attachment.objects.filter(pk=attachment.pk).update(is_scanned=True, scan_result='clean')
 
         response = self.client.post(
             reverse('attachment-edit', kwargs={'pk': attachment.pk}),
@@ -210,8 +215,8 @@ class SupersededFileAndMoveEditTest(IntegrationBase):
         self.assertNotEqual(attachment.attachment.name, old_name)
         self.assertFalse(storage.exists(old_name))
         self.assertTrue(storage.exists(attachment.attachment.name))
-        # scanned again for the new file (the stub scanner marks it clean)
-        self.assertTrue(attachment.is_scanned)
+        self.assertFalse(attachment.is_scanned)
+        self.assertEqual(attachment.scan_result, 'pending')
 
     def test_patient_edit_does_not_write_the_institution_back(self):
         patient = self.make_patient('MOVE-001', 'Move Baby')

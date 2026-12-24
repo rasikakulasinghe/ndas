@@ -10,11 +10,16 @@
       {% include 'src/form_error.html' %}
       
       <!-- Security Warning -->
-      {% if not attachment.is_safe_to_view %}
+      {% if attachment.scan_result == 'infected' %}
       <div class="alert alert-danger alert-dismissible">
         <button type="button" class="close" data-dismiss="alert" aria-hidden="true">×</button>
         <h4><i class="icon fas fa-ban"></i> Security Alert!</h4>
-        This file has not been scanned for viruses or contains suspicious content. View with caution.
+        This file has been flagged as infected. Preview and download are blocked.
+      </div>
+      {% elif attachment.scan_result != 'clean' and attachment.file_exists %}
+      <div class="alert alert-warning">
+        <i class="icon fas fa-exclamation-triangle"></i>
+        This file has not been scanned for viruses. Open or download it with caution.
       </div>
       {% endif %}
 
@@ -195,7 +200,7 @@
                   {% elif attachment.scan_result == 'infected' %}
                     <span class="badge badge-danger"><i class="fas fa-times"></i> Infected</span>
                   {% else %}
-                    <span class="badge badge-warning"><i class="fas fa-clock"></i> Pending</span>
+                    <span class="badge badge-warning"><i class="fas fa-exclamation-triangle"></i> {{ attachment.get_scan_result_display }}</span>
                   {% endif %}
                 </div>
                 <div class="d-flex justify-content-between align-items-center">

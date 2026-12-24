@@ -2,6 +2,7 @@
 referral/tests/test_lifecycle.py
 Tests for Referral Lifecycle & Closure (Story 4.5 — FR64, FR48).
 """
+import re
 import uuid
 from django.test import TestCase, Client, override_settings
 from django.urls import reverse
@@ -118,6 +119,52 @@ class ClosureTest(LifecycleTestBase):
         self.assertTrue(response.context['is_closed'])
         self.assertIsNone(response.context['reply_form'])
         self.assertEqual(response.context['status'], ReferralStatus.CLOSED)
+
+    def _close_form(self, client):
+        """The close form as rendered for the sender, or None."""
+        close_url = reverse('referral:referral-close', args=[self.shared_uuid])
+        response = client.get(reverse('referral:referral-thread-panel', args=[self.shared_uuid]))
+        self.assertEqual(response.status_code, 200)
+        return next(
+            (form for form in re.findall(r'<form.*?</form>', response.content.decode(), re.DOTALL)
+             if f'hx-post="{close_url}"' in form),
+            None,
+        )
+
+    def test_close_with_the_rendered_token_passes_csrf(self):
+        """C1: the rendered close form carries a token that the CSRF check accepts."""
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.clin_a)
+        form = self._close_form(client)
+        self.assertIsNotNone(form, "The close button must be inside a form")
+        self.assertIn('Close Referral', form)
+        token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', form)
+        self.assertIsNotNone(token, "The close form must hold a CSRF token")
+
+        response = client.post(
+            reverse('referral:referral-close', args=[self.shared_uuid]),
+            {'csrfmiddlewaretoken': token.group(1)},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.sent.refresh_from_db()
+        self.received.refresh_from_db()
+        self.assertEqual(self.sent.status, ReferralStatus.CLOSED)
+        self.assertEqual(self.received.status, ReferralStatus.CLOSED)
+
+    def test_close_without_a_token_is_rejected(self):
+        """C2."""
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.clin_a)
+        client.get(reverse('referral:referral-thread-panel', args=[self.shared_uuid]))
+        before = (self.sent.status, self.received.status)
+
+        response = client.post(reverse('referral:referral-close', args=[self.shared_uuid]))
+
+        self.assertEqual(response.status_code, 403)
+        self.sent.refresh_from_db()
+        self.received.refresh_from_db()
+        self.assertEqual((self.sent.status, self.received.status), before)
 
 
 @STATIC_OVERRIDE

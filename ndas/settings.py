@@ -2,6 +2,7 @@ from pathlib import Path
 import os
 import sys
 from django.contrib.messages import constants as messages
+from django.core.exceptions import ImproperlyConfigured
 from decouple import config, Csv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -173,6 +174,17 @@ if MEDIA_ROOT_ENV and MEDIA_ROOT_ENV.strip() and 'Program Files/Git' not in MEDI
     MEDIA_ROOT = MEDIA_ROOT_ENV
 else:
     MEDIA_ROOT = BASE_DIR / 'media'
+
+# Who sends the bytes of an authorized /media/ file (institution.views.protected_media_view):
+# 'django'  - Django streams the file itself. Works on any web server.
+# 'x-accel' - Django sends an X-Accel-Redirect header and Nginx streams the file. Only for
+#             servers with the internal /x-accel-media/ location (DEPLOYMENT.md 2.6);
+#             anywhere else every file arrives empty.
+MEDIA_SERVE_MODE = config('MEDIA_SERVE_MODE', default='django').strip().lower()
+if MEDIA_SERVE_MODE not in ('django', 'x-accel'):
+    raise ImproperlyConfigured(
+        f"MEDIA_SERVE_MODE must be 'django' or 'x-accel', not {MEDIA_SERVE_MODE!r}."
+    )
 
 # Generated reports and exports hold patient data, so they live outside
 # MEDIA_ROOT, where no URL maps to them. Only the download views, which check

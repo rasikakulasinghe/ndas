@@ -407,6 +407,7 @@ def _import_patient(archive_pk, records, ctx):
                             f"{label} {source_pk} refers to a video that is not this patient's.",
                         )
 
+                restore_apply.reset_scan_fields(key, fields)
                 ctx.users.null_missing(model, [data])
                 _check_m2m(ctx, key, data)
 

@@ -318,43 +318,47 @@ onto one line during a hand-edit (as happened once on demo.ndas.lk), is one
 of the most common causes of a 500 error with no application-level log
 output on cPanel.
 
-### 1.6.1 ⚠ Media File Serving Needs Verification on This Host (Apache/LiteSpeed vs. Nginx)
+### 1.6.1 Media File Delivery (`MEDIA_SERVE_MODE`)
 
-**This has not been verified against the actual demo.ndas.lk/ndas.lk hosting
-stack and should be checked before going live with patient video/image
-uploads.** `ndas/urls.py` routes every `/media/<path>` request -- in *both*
-`DEBUG=True` and `DEBUG=False` -- through
-`institution.views.protected_media_view`, which enforces per-institution
-access control. In production (`DEBUG=False`) that view does not serve the
-bytes itself: it returns an empty body with an `X-Accel-Redirect` response
-header, which only **Nginx** knows how to act on (see
-[2.6](#26-configure-nginx) for the matching `/x-accel-media/` internal
-location). This repo's own cPanel troubleshooting section further down
-refers to "the account's general **Apache** error log," and cPanel's
-"Setup Python App" (Passenger) is conventionally fronted by Apache or
-LiteSpeed, not Nginx.
+Every `/media/<path>` request goes through
+`institution.views.protected_media_view`, which checks the login and the
+institution before any file is opened. `MEDIA_SERVE_MODE` in `.env` then
+decides who sends the bytes:
 
-If demo.ndas.lk/ndas.lk's cPanel account is fronted by stock Apache (no
-`mod_xsendfile`-equivalent `X-Accel-Redirect` support), this header is
-simply ignored and **every patient video/image/document request returns an
-empty 200 response** in production -- with no error anywhere, since
-`protected_media_view`'s authorization check still passes. (LiteSpeed Web
-Server, which many cPanel hosts use instead of stock Apache, does
-understand `X-Accel-Redirect` for Nginx-compatibility, so this may already
-be fine -- but that has not been confirmed for this account.) Before
-relying on cPanel Option 1 in production:
+| Value | Who sends the file | Use it on |
+|-------|--------------------|-----------|
+| `django` (default) | Django, with Range support for video seeking | cPanel, and any server without the Nginx location below |
+| `x-accel` | Nginx, through an `X-Accel-Redirect` header | A VPS set up as in [2.6](#26-configure-nginx) |
 
-1. Confirm which web server actually fronts the Passenger app for each
-   domain (check cPanel's server info, or `curl -I` the `Server:` header).
-2. If it is Nginx or LiteSpeed, the existing `/x-accel-media/` approach
-   should work the same way it does under [Option 2](#26-configure-nginx)
-   -- but confirm with an actual authenticated request for a known video,
-   not just a 200/404 check.
-3. If it is stock Apache with no equivalent internal-redirect support,
-   `protected_media_view` needs an Apache-compatible path (e.g. streaming
-   the file through Django directly in production too, accepting the
-   performance/Range-request cost, or an `mod_xsendfile`-based header)
-   before this app root can serve media correctly.
+Any other value stops the app at startup with an `ImproperlyConfigured` error.
+
+**On cPanel, keep `django`.** A web server that does not support
+`X-Accel-Redirect` ignores the header, and every video, image and document
+then arrives as an empty 200 response with no error in any log.
+
+In `django` mode each transfer holds one Passenger worker until it ends, so
+several people watching long videos at once can make the site slow. If that
+happens, move to a server with Nginx and `x-accel`.
+
+Under Gunicorn, `django` mode can also cut off long downloads: a sync worker
+(the default type) is killed when one transfer runs longer than `--timeout`
+(300 seconds in [2.5](#25-configure-gunicorn-service)). Use `x-accel` there.
+
+After deploying, log in, then play and seek a known video and open a known
+attachment, to confirm that the bytes arrive.
+
+### 1.6.2 Attachment Scan Status
+
+NDAS has no virus scanner. Every uploaded attachment is labelled "Not
+Scanned" and can still be opened and downloaded, with a notice on its page.
+An attachment whose status is `infected` cannot be previewed or downloaded
+from its page.
+
+Earlier versions marked every attachment "Clean" without scanning it.
+Migration `patients.0012` resets those to "Not Scanned". NDAS backup archives
+made before that migration cannot be restored after it (see
+[Update Procedure](#update-procedure)). Scan files on the staff computers if
+you need that protection.
 
 ### 1.7 Setup SSL Certificate
 
@@ -580,6 +584,7 @@ DB_PORT=5432
 
 STATIC_ROOT=/var/www/yourdomain.com/static/
 MEDIA_ROOT=/var/www/yourdomain.com/media/
+MEDIA_SERVE_MODE=x-accel
 
 REDIS_URL=redis://localhost:6379/0
 
@@ -670,6 +675,11 @@ sudo systemctl status ndas
 ```
 
 ### 2.6 Configure Nginx
+
+Set `MEDIA_SERVE_MODE=x-accel` in `.env` so that Nginx, not a Gunicorn worker,
+streams uploaded files through the `/x-accel-media/` location below (see
+[1.6.1](#161-media-file-delivery-media_serve_mode)). The default is `django`,
+which can cut off downloads that run longer than Gunicorn's `--timeout`.
 
 Create `/etc/nginx/sites-available/ndas`:
 
@@ -953,7 +963,8 @@ git pull origin main
 source venv/bin/activate
 pip install -r requirements.txt --upgrade
 
-# 4. Run migrations
+# 4. Run migrations. NDAS backup archives (section 1.8.1) made before a migration
+#    cannot be restored through NDAS after it; step 10 replaces them.
 python manage.py migrate
 
 # 5. Collect static files
@@ -964,15 +975,22 @@ sudo mkdir -p /opt/ndas/private_reports
 sudo chown -R www-data:www-data /opt/ndas/private_reports
 sudo chmod 700 /opt/ndas/private_reports
 
-# 7. Restart service
+# 7. Once only, on a server with the Nginx /x-accel-media/ location (2.6): add
+#    MEDIA_SERVE_MODE=x-accel to .env. Without it Django sends the files itself:
+#    each transfer holds a Gunicorn worker, and one that runs longer than
+#    --timeout is cut off.
+
+# 8. Restart service
 sudo systemctl start ndas
 sudo systemctl status ndas
 
-# 8. Verify deployment
+# 9. Verify deployment
 python manage.py check --deploy
 
-# 9. Once only, when upgrading from a version that kept generated reports under
-#    MEDIA_ROOT: delete the old patient files (see 1.8.2)
+# 10. If step 4 applied any migration: take a new NDAS backup in the app (1.8.1)
+
+# 11. Once only, when upgrading from a version that kept generated reports under
+#     MEDIA_ROOT: delete the old patient files (see 1.8.2)
 ```
 
 ### Emergency Rollback

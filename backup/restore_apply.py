@@ -88,6 +88,7 @@ _clip = restore_validation._clip
 RESTORE_MODEL_KEYS = tuple(key for key in EXPORT_MODEL_KEYS if key not in REFERRAL_MODEL_KEYS)
 
 PATIENT_KEY = 'patients.patient'
+ATTACHMENT_KEY = 'patients.attachment'
 PATIENT_IDENTIFIER_FIELDS = ('bht', 'nnc_no', 'ptc_no', 'pc_no', 'pin')
 # (model key, file field) of the models whose files are restored after commit.
 MEDIA_FIELDS = (('video.video', 'video_file'), ('patients.attachment', 'attachment'))
@@ -856,6 +857,14 @@ class _UserResolver:
                     record['fields'][name] = None
 
 
+def reset_scan_fields(key, fields):
+    """Mark an archived attachment as not scanned. Older archives say 'clean'
+    although no scan ever ran. 'infected' is kept, so the file stays blocked."""
+    if key == ATTACHMENT_KEY and fields.get('scan_result') != 'infected':
+        fields['is_scanned'] = False
+        fields['scan_result'] = 'pending'
+
+
 def _delete_scope(plan):
     """Delete the scope's rows for the ten models in reverse load order with
     `_raw_delete`: no cascade into rows that belong elsewhere (`PatientMoveLog`,
@@ -890,6 +899,8 @@ def _load_records(upload):
         key = state['key']
         model = apps.get_model(key)
         users.null_missing(model, batch)
+        for record in batch:
+            reset_scan_fields(key, record['fields'])
         for obj in serializers.deserialize('python', batch):
             # The scope's rows are gone, so every row is a new INSERT; forcing
             # it means an unexpected pk clash fails instead of overwriting.

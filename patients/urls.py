@@ -13,11 +13,14 @@ urlpatterns = [
 
     # Unified patient manager with filter type
     path("manager/patient/", views.patient_manager, {'filter_type': 'all'}, name='manage-patients'),
+    # Must stay above the generic route: 'normal' is not a filter name, so the generic
+    # route would list every patient. Do not move 'new' or 'discharged' up here too:
+    # they redirect to their own URL and would loop.
+    path("manager/patient/normal/", RedirectView.as_view(pattern_name='manage-patients-filtered', permanent=False), {'filter_type': 'dx_normal'}, name='manage-patients-diagnosis-normal'),
     path("manager/patient/<str:filter_type>/", views.patient_manager, name='manage-patients-filtered'),
 
     # Legacy URLs (redirects for backward compatibility - 6 month deprecation)
     path("manager/patient/new/", RedirectView.as_view(pattern_name='manage-patients-filtered', permanent=False), {'filter_type': 'new'}, name='manage-patients-new'),
-    path("manager/patient/normal/", RedirectView.as_view(pattern_name='manage-patients-filtered', permanent=False), {'filter_type': 'dx_normal'}, name='manage-patients-diagnosis-normal'),
     path("manager/patient/diagnosed/any/", RedirectView.as_view(pattern_name='manage-patients-filtered', permanent=False), {'filter_type': 'diagnosed'}, name='manage-patients-diagnosed-any'),
     path("manager/patient/diagnosed/gma/normal/", RedirectView.as_view(pattern_name='manage-patients-filtered', permanent=False), {'filter_type': 'gma_normal'}, name='manage-patients-diagnosed-gma-normal'),
     path("manager/patient/diagnosed/gma/abnormal/", RedirectView.as_view(pattern_name='manage-patients-filtered', permanent=False), {'filter_type': 'gma_abnormal'}, name='manage-patients-diagnosed-gma-abnormal'),

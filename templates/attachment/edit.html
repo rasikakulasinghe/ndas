@@ -54,7 +54,7 @@
           </div>
 
           <!-- Security Information -->
-          <div class="card card-{{ attachment.is_safe_to_view|yesno:'success,warning' }}">
+          <div class="card card-{% if attachment.scan_result == 'clean' %}success{% elif attachment.scan_result == 'infected' %}danger{% else %}warning{% endif %}">
             <div class="card-header">
               <h3 class="card-title"><i class="fas fa-shield-alt"></i> Security Status</h3>
             </div>
@@ -67,7 +67,7 @@
                   {% elif attachment.scan_result == 'infected' %}
                     <span class="badge badge-danger"><i class="fas fa-times"></i> Infected</span>
                   {% else %}
-                    <span class="badge badge-warning"><i class="fas fa-clock"></i> Pending</span>
+                    <span class="badge badge-warning"><i class="fas fa-exclamation-triangle"></i> {{ attachment.get_scan_result_display }}</span>
                   {% endif %}
                 </dd>
                 <dt class="col-sm-6">Access Level:</dt>

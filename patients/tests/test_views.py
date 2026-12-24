@@ -255,6 +255,25 @@ class PatientManagerTestCase(TestCase):
         self.assertNotIn(self.patient_dx_abnormal, patients)
         self.assertNotIn(self.patient_new, patients)
 
+    def test_legacy_normal_url_shows_only_normal_patients(self):
+        """F1: 'normal' is not a filter name, so the URL must redirect to 'dx_normal'
+        instead of reaching the generic route, which lists every patient."""
+        response = self.client.get('/manager/patient/normal/')
+        self.assertRedirects(response, '/manager/patient/dx_normal/')
+
+        response = self.client.get('/manager/patient/normal/', follow=True)
+        self.assertEqual(response.context['filter_type'], 'dx_normal')
+        patients = list(response.context['patients_page_obj'].paginator.object_list)
+        self.assertEqual(patients, [self.patient_dx_pending])
+
+    def test_legacy_new_and_discharged_urls_do_not_redirect(self):
+        """F2: these share their URL with the generic route, so a redirect would loop."""
+        for filter_type in ('new', 'discharged'):
+            with self.subTest(filter_type=filter_type):
+                response = self.client.get(f'/manager/patient/{filter_type}/')
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.context['filter_type'], filter_type)
+
     def test_patient_manager_search_by_baby_name(self):
         """Test patient_manager search by baby name."""
         response = self.client.get(reverse('manage-patients'), {'search': 'New Baby'})

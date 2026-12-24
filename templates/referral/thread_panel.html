@@ -19,13 +19,16 @@
       {% endif %}
       {# Close button — added in Story 4.5 once referral-close URL is registered #}
       {% if is_sender and not is_closed and close_url %}
-        <button class="btn btn-xs btn-danger ml-2"
-                hx-post="{{ close_url }}"
-                hx-target="#thread-panel-container"
-                hx-swap="innerHTML"
-                hx-confirm="Close this referral? This cannot be undone.">
-          Close Referral
-        </button>
+        <form method="post"
+              action="{{ close_url }}"
+              class="d-inline"
+              hx-post="{{ close_url }}"
+              hx-target="#thread-panel-container"
+              hx-swap="innerHTML"
+              hx-confirm="Close this referral? This cannot be undone.">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-xs btn-danger ml-2">Close Referral</button>
+        </form>
       {% endif %}
     </div>
   </div>

@@ -158,7 +158,7 @@ ATTACHMENT_ACCESS_LEVEL_CHOICES = [
 ]
 
 SCAN_RESULT_CHOICES = [
-    ("pending", "Scan Pending"),
+    ("pending", "Not Scanned"),
     ("clean", "Clean"),
     ("infected", "Infected"),
     ("error", "Scan Error"),

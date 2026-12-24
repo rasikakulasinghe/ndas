@@ -18,9 +18,9 @@ from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidd
 from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
-from django.views.static import serve as django_serve_static
 from django_ratelimit.decorators import ratelimit
 
+from institution.media_serving import serve_media_file
 from institution.middleware import get_access_denial_message
 from institution.models import Institution, InstitutionSwitchLog
 from ndas.custom_codes.choice import UserType, SubscriptionStatus
@@ -1017,13 +1017,13 @@ def protected_media_view(request, path):
     Everything else gets 403 without touching the file. Generated reports are
     not stored under MEDIA_ROOT at all (see reports/utils/storage.py).
 
-    In DEBUG, Django serves the file bytes directly. In production, this view
-    only performs the authorization check above and hands the actual byte
-    serving off to Nginx via X-Accel-Redirect (see DEPLOYMENT.md §2.6 for the
-    required 'internal' Nginx location) — this keeps every /media/ request
-    passing through the check below while still letting Nginx stream the
-    file. Nginx must NEVER `alias` /media/ straight to disk: that bypasses
-    this view, and with it all institution isolation, entirely.
+    After the authorization check, settings.MEDIA_SERVE_MODE decides who sends
+    the bytes. 'django' (the default) streams the file from here, on any web
+    server. 'x-accel' hands it to Nginx via X-Accel-Redirect (see DEPLOYMENT.md
+    §2.6 for the required 'internal' Nginx location). Either way every /media/
+    request passes through the check below. Nginx must NEVER `alias` /media/
+    straight to disk: that bypasses this view, and with it all institution
+    isolation, entirely.
     """
     # request.institution is not populated here: InstitutionContextMiddleware
     # exempts '/media/' from context resolution (to avoid running the
@@ -1038,14 +1038,13 @@ def protected_media_view(request, path):
     if not _can_access_media(request.user, _inst, path):
         return HttpResponseForbidden("Access denied: you are not authorized to view this file.")
 
-    if settings.DEBUG:
-        return django_serve_static(request, path, document_root=settings.MEDIA_ROOT)
+    if settings.MEDIA_SERVE_MODE != 'x-accel':
+        return serve_media_file(request, path)
 
-    # Production: authorization already passed above. Delegate the actual
-    # file transfer to Nginx's internal 'x-accel-media' location, which is
-    # unreachable from outside except via this header — this is what lets
-    # Nginx (not Django) stream large video files, including Range requests
-    # for video seeking, without re-implementing that in Python.
+    # Authorization already passed above. Delegate the actual file transfer to
+    # Nginx's internal 'x-accel-media' location, which is unreachable from
+    # outside except via this header. Nginx then handles Range requests itself
+    # and no Django worker is held for the length of the transfer.
     content_type, _encoding = mimetypes.guess_type(path)
     response = HttpResponse(content_type=content_type or 'application/octet-stream')
     response['X-Accel-Redirect'] = f'/x-accel-media/{quote(path)}'

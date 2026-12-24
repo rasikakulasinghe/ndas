@@ -316,6 +316,7 @@ class MediaMoveMixin:
             client = Client()
             client.force_login(user)
             response = client.get(f'/media/{name}')
+            response.getvalue()  # reading to the end closes the file (Windows cannot delete open files)
             self.assertEqual(response.status_code, status, f'{institution.slug}: {name}')
 
     def assert_nothing_moved(self, response, names, files):

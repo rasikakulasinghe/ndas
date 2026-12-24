@@ -666,6 +666,25 @@ class ApplyRestoreTest(RestoreApplyTestBase):
         self.assertNotIn('not_a_real_field', err.message)
         self.assertEqual(err.message, err.audit_message)
 
+    def test_archived_clean_scan_result_is_reset_and_infected_is_kept(self):
+        """Older archives hold 'clean' although no scan ever ran."""
+        patient = self.make_patient(self.inst, baby_name='Scan', bht='SCN-1')
+        clean = self.make_attachment(patient, name='clean.txt')
+        infected = self.make_attachment(patient, name='infected.txt')
+        db_export, media, _manifest = self.export_json(self.inst)
+        for rec in db_export['patients.attachment']:
+            rec['fields']['is_scanned'] = True
+            rec['fields']['scan_result'] = 'infected' if rec['pk'] == infected.pk else 'clean'
+        upload, job = self._upload_and_job(db_export, media)
+
+        restore_apply.apply_restore(upload, job)
+
+        self.assertEqual(
+            {pk: (result, scanned) for pk, result, scanned
+             in Attachment.objects.values_list('pk', 'scan_result', 'is_scanned')},
+            {clean.pk: ('pending', False), infected.pk: ('infected', True)},
+        )
+
     def test_missing_user_fk_is_nulled_and_restore_proceeds(self):
         patient = self.make_patient(self.inst, baby_name='HasUser', bht='USR-1')
         db_export, media, _manifest = self.export_json(self.inst)

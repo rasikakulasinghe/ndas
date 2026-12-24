@@ -1704,7 +1704,8 @@ class Attachment(TimeStampedModel, UserTrackingMixin):
         if self.scan_result == "infected":
             return False
 
-        # Allow viewing if clean or pending (with warning)
+        # Allow viewing otherwise. No scanner exists, so files are normally
+        # "pending" (Not Scanned); the attachment page shows a notice for them.
         return True
 
     @property
@@ -1767,10 +1768,6 @@ class Attachment(TimeStampedModel, UserTrackingMixin):
         # Perform validation
         self.full_clean()
         super().save(*args, **kwargs)
-
-        # Trigger virus scan for new or replaced files
-        if (is_new or file_replaced) and self.attachment:
-            self._schedule_virus_scan()
 
     def _extract_file_metadata(self):
         """Extract metadata from the uploaded file"""
@@ -1866,14 +1863,6 @@ class Attachment(TimeStampedModel, UserTrackingMixin):
                 }
             )
 
-    def _schedule_virus_scan(self):
-        """Schedule virus scan for the uploaded file"""
-        # TODO: Implement actual virus scanning with ClamAV or similar
-        # For now, mark as clean (in production, this should be async)
-        self.is_scanned = True
-        self.scan_result = "clean"
-        self.save(update_fields=["is_scanned", "scan_result"])
-
     # Properties for better data access
     @property
     def file_size_mb(self):
@@ -1909,11 +1898,6 @@ class Attachment(TimeStampedModel, UserTrackingMixin):
     def is_pdf(self):
         """Check if attachment is a PDF"""
         return self.attachment_type == "pdf"
-
-    @property
-    def is_safe_to_view(self):
-        """Check if file is safe to view (virus-free)"""
-        return self.is_scanned and self.scan_result == "clean"
 
     @property
     def can_be_previewed(self):

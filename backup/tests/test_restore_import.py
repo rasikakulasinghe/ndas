@@ -185,6 +185,26 @@ class HappyPathTest(ImportTestBase):
         self.assertIn('Imported 2, skipped 0, excluded 0, failed 0', notification.body)
         self.assertEqual(notification.link, reverse('backup:restore-status', args=[upload.id]))
 
+    def test_archived_clean_scan_result_is_reset_and_infected_is_kept(self):
+        """Older archives hold 'clean' although no scan ever ran."""
+        alpha = self.make_full_patient('Alpha', 'SCN-1')
+        beta = self.make_full_patient('Beta', 'SCN-2')
+        db_export, media, _ = self.export_json(self.inst)
+        for rec in db_export['patients.attachment']:
+            rec['fields']['is_scanned'] = True
+            rec['fields']['scan_result'] = 'infected' if rec['fields']['patient'] == beta.pk else 'clean'
+        self.delete_patients(alpha, beta)
+        _path, upload = self.dated_upload(db_export, media)
+
+        job = self.run_import(upload)
+
+        self.assertEqual(job.status, BackupJobStatus.COMPLETED, job.error_message)
+        self.assertEqual(
+            {bht: (result, scanned) for bht, result, scanned
+             in Attachment.objects.values_list('patient__bht', 'scan_result', 'is_scanned')},
+            {'SCN-1': ('pending', False), 'SCN-2': ('infected', True)},
+        )
+
     def test_progress_is_monotonic_capped_and_advances_through_the_import(self):
         a = self.make_full_patient('Alpha', 'PG-1')
         b = self.make_full_patient('Beta', 'PG-2')
