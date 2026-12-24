@@ -351,8 +351,9 @@ attachment, to confirm that the bytes arrive.
 
 NDAS has no virus scanner. Every uploaded attachment is labelled "Not
 Scanned" and can still be opened and downloaded, with a notice on its page.
-An attachment whose status is `infected` cannot be previewed or downloaded
-from its page.
+An attachment whose status is `infected` cannot be opened through NDAS by
+anyone, super admins included: its page has no links to the file, and
+`/media/` answers 403 for it. It can still be replaced or deleted.
 
 Earlier versions marked every attachment "Clean" without scanning it.
 Migration `patients.0012` resets those to "Not Scanned". NDAS backup archives
@@ -723,6 +724,9 @@ server {
     location /x-accel-media/ {
         internal;
         alias /var/www/yourdomain.com/media/;
+        # Nginx drops most of Django's headers here, so copy these two back.
+        add_header X-Frame-Options $upstream_http_x_frame_options always;
+        add_header X-Content-Type-Options $upstream_http_x_content_type_options always;
     }
 
     location / {
@@ -979,6 +983,9 @@ sudo chmod 700 /opt/ndas/private_reports
 #    MEDIA_SERVE_MODE=x-accel to .env. Without it Django sends the files itself:
 #    each transfer holds a Gunicorn worker, and one that runs longer than
 #    --timeout is cut off.
+#    If that location is already there, check that it has the two add_header
+#    lines from 2.6; without them files arrive without X-Frame-Options. Then run
+#    sudo nginx -t && sudo systemctl reload nginx
 
 # 8. Restart service
 sudo systemctl start ndas

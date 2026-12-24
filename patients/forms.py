@@ -746,7 +746,8 @@ class AttachmentkForm(forms.ModelForm):
                     "id": "title_id",
                 }
             ),
-            "attachment": forms.ClearableFileInput(
+            # Not ClearableFileInput: it links to the current file, even an infected one
+            "attachment": forms.FileInput(
                 attrs={"class": "form-control-file", "id": "attachment_file_id"}
             ),
             "description": forms.Textarea(

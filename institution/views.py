@@ -1012,7 +1012,8 @@ def protected_media_view(request, path):
     - Anything else (pending/ and pre-partition uploads): users who can see
       the Video or Attachment record that holds exactly this name.
 
-    Users with a deactivated or no institution get 403 for every path.
+    Users with a deactivated or no institution get 403 for every path, and an
+    attachment marked infected gets 403 for every user.
 
     Everything else gets 403 without touching the file. Generated reports are
     not stored under MEDIA_ROOT at all (see reports/utils/storage.py).
@@ -1025,6 +1026,8 @@ def protected_media_view(request, path):
     straight to disk: that bypasses this view, and with it all institution
     isolation, entirely.
     """
+    from patients.models import Attachment
+
     # request.institution is not populated here: InstitutionContextMiddleware
     # exempts '/media/' from context resolution (to avoid running the
     # subscription check, which can log the user out, on asset requests like
@@ -1038,6 +1041,10 @@ def protected_media_view(request, path):
     if not _can_access_media(request.user, _inst, path):
         return HttpResponseForbidden("Access denied: you are not authorized to view this file.")
 
+    # The pages hide links to these (Attachment.is_safe_to_view); this stops old links.
+    if Attachment.objects.filter(attachment=path, scan_result='infected').exists():
+        return HttpResponseForbidden("Access denied: this file was flagged as potentially harmful.")
+
     if settings.MEDIA_SERVE_MODE != 'x-accel':
         response = serve_media_file(request, path)
     else:
@@ -1049,11 +1056,17 @@ def protected_media_view(request, path):
         response = HttpResponse(content_type=content_type or 'application/octet-stream')
         response['X-Accel-Redirect'] = f'/x-accel-media/{quote(path)}'
         response['Content-Disposition'] = 'inline'
+        # Nginx passes this on. Without it browsers may reuse a file without asking,
+        # so without the checks above. Not for video ranges: see serve_media_file.
+        if 'Range' not in request.headers:
+            response['Cache-Control'] = 'private, no-cache'
 
     # The attachment page previews PDFs in an iframe. Everything else keeps the
     # site-wide X_FRAME_OPTIONS (XFrameOptionsMiddleware leaves a set header alone).
+    # Decided by the path, not the response: a 304 has no Content-Type, and its
+    # headers replace the ones the browser cached with the PDF.
     # In 'x-accel' mode Nginx sends its own headers, not these, unless its config
-    # copies them.
-    if response['Content-Type'] == 'application/pdf':
+    # copies them (DEPLOYMENT.md §2.6 does).
+    if mimetypes.guess_type(path) == ('application/pdf', None):
         response['X-Frame-Options'] = 'SAMEORIGIN'
     return response

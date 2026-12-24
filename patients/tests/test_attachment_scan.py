@@ -127,6 +127,48 @@ class AttachmentScanStatusTest(TestCase):
         self.assertIn('flagged as potentially harmful', html)
         self.assertNotIn('has not been scanned', html)
 
+    def test_edit_page_never_links_to_the_file(self):
+        for scan_result in ('pending', 'infected'):
+            with self.subTest(scan_result=scan_result):
+                self.set_scan(scan_result, scan_result == 'infected')
+                html = self.get_page('attachment-edit')
+                self.assertIn('type="file"', html)
+                self.assertNotIn(self.attachment.attachment.url, html)
+
+    def test_infected_file_is_refused_by_url(self):
+        clean = self.make_attachment('Other File')
+        self.set_scan('infected', True)
+        superadmin = User.objects.create_superuser(
+            username='scan_admin', password='testpass123', mobile_primary='0771230061',
+        )
+        for user in (self.user, superadmin):
+            self.client.force_login(user)
+            for mode in ('django', 'x-accel'):
+                with self.subTest(user=user.username, mode=mode), override_settings(MEDIA_SERVE_MODE=mode):
+                    response = self.client.get(self.attachment.attachment.url)
+                    self.assertEqual(response.status_code, 403)
+                    self.assertNotIn('X-Accel-Redirect', response)
+                    other = self.client.get(clean.attachment.url)
+                    other.getvalue()  # reads to the end, which closes the file
+                    self.assertEqual(other.status_code, 200)
+
+    def test_revalidated_pdf_may_still_be_framed(self):
+        """A 304 replaces the cached headers, so it must repeat SAMEORIGIN."""
+        url = self.attachment.attachment.url
+        first = self.client.get(url)
+        first.getvalue()
+        response = self.client.get(url, headers={'If-None-Match': first['ETag']})
+        self.assertEqual(response.status_code, 304)
+        self.assertEqual(response['X-Frame-Options'], 'SAMEORIGIN')
+
+    def test_infected_file_is_not_revalidated(self):
+        url = self.attachment.attachment.url
+        first = self.client.get(url)
+        first.getvalue()
+        self.set_scan('infected', True)
+        response = self.client.get(url, headers={'If-None-Match': first['ETag']})
+        self.assertEqual(response.status_code, 403)
+
     def test_missing_file_is_not_safe_to_view(self):
         self.attachment.attachment.storage.delete(self.attachment.attachment.name)
         self.assertFalse(self.attachment.is_safe_to_view)

@@ -1,5 +1,5 @@
 """
-Send a media file from Django, with support for a single byte range.
+Send a media file from Django, with support for a single byte range and an ETag.
 
 Django's own FileResponse ignores the Range header, and some browsers (notably
 Safari) will not play video without it. These functions do NOT check access:
@@ -13,6 +13,7 @@ from django.conf import settings
 from django.core.exceptions import SuspiciousFileOperation
 from django.http import Http404, HttpResponse, StreamingHttpResponse
 from django.utils._os import safe_join
+from django.utils.cache import get_conditional_response
 
 CHUNK_SIZE = 64 * 1024
 
@@ -91,13 +92,30 @@ def serve_media_file(request, path):
         raise Http404("File not found.")
 
     try:
-        size = os.fstat(file.fileno()).st_size
+        stat = os.fstat(file.fileno())
+        size = stat.st_size
         start, length, status = 0, size, 200
 
-        # If-Range asks for the range only if the file is unchanged. No validator
-        # (ETag, Last-Modified) is ever sent, so it cannot match: send the whole file.
+        # A strong ETag, because If-Range never matches a weak one. 'no-cache' lets
+        # the browser keep the file but ask first, so access is checked every time.
+        etag = f'"{stat.st_mtime_ns:x}-{size:x}"'
+        validators = {'ETag': etag, 'Cache-Control': 'private, no-cache'}
+        conditional = get_conditional_response(request, etag=etag, last_modified=int(stat.st_mtime))
+        if conditional is not None:  # 304, or 412 for a failed precondition
+            file.close()
+            for name, value in validators.items():
+                conditional[name] = value
+            return conditional
+
+        # A plain range request, which is how browsers play video, gets no ETag. With
+        # one, Chrome revalidates a video chunk by chunk, in three times the requests.
         range_header = request.headers.get('Range')
-        if request.method == 'GET' and range_header and 'If-Range' not in request.headers:
+        if not range_header or 'If-Range' in request.headers:
+            headers.update(validators)
+
+        # If-Range asks for the range only if the file is unchanged; otherwise the
+        # whole file is sent. A date never matches: no Last-Modified is ever sent.
+        if request.method == 'GET' and range_header and request.headers.get('If-Range', etag) == etag:
             try:
                 byte_range = _parse_range(range_header, size)
             except ValueError:

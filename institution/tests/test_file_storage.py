@@ -662,6 +662,7 @@ class DjangoMediaServingTest(TestCase):
                 self.assertEqual(response['Content-Range'], content_range)
                 self.assertEqual(response['Content-Length'], str(len(body)))
                 self.assertEqual(response['Accept-Ranges'], 'bytes')
+                self.assertNotIn('ETag', response)
 
     def test_unsatisfiable_ranges(self):
         """M3."""
@@ -681,6 +682,56 @@ class DjangoMediaServingTest(TestCase):
             with self.subTest(header=header[:20]):
                 self._assert_full(self.client.get(self.URL, headers={'Range': header}))
         self._assert_full(self.client.get(self.URL, headers={'Range': 'bytes=2-4', 'If-Range': '"x"'}))
+
+    def _get_etag(self):
+        response = self.client.get(self.URL)
+        self._assert_full(response)
+        self.assertEqual(response['Cache-Control'], 'private, no-cache')
+        return response['ETag']
+
+    def test_unchanged_file_is_not_sent_again(self):
+        etag = self._get_etag()
+        for method in (self.client.get, self.client.head):
+            for extra in ({}, {'Range': 'bytes=2-4'}):
+                with self.subTest(method=method.__name__, extra=extra):
+                    response = method(self.URL, headers={'If-None-Match': etag, **extra})
+                    self.assertEqual(response.status_code, 304)
+                    self.assertEqual(response.content, b'')
+                    self.assertEqual(response['ETag'], etag)
+                    self.assertEqual(response['Cache-Control'], 'private, no-cache')
+
+    def test_changed_file_is_sent_again(self):
+        etag = self._get_etag()
+        path = os.path.join(self.media_root, 'hospital-a', 'videos', 'f.mp4')
+        os.utime(path, ns=(0, os.stat(path).st_mtime_ns + 10**9))
+        self._assert_full(self.client.get(self.URL, headers={'If-None-Match': etag}))
+        self._assert_full(self.client.get(self.URL, headers={'Range': 'bytes=2-4', 'If-Range': etag}))
+
+    def test_if_range_with_the_current_etag_sends_the_range(self):
+        etag = self._get_etag()
+        response = self.client.get(self.URL, headers={'Range': 'bytes=2-4', 'If-Range': etag})
+        self.assertEqual(response.status_code, 206)
+        self.assertEqual(response.getvalue(), b'234')
+        self.assertEqual(response['ETag'], etag)
+        for value in (f'W/{etag}', 'Thu, 24 Dec 2026 00:00:00 GMT'):
+            with self.subTest(if_range=value):
+                self._assert_full(self.client.get(self.URL, headers={'Range': 'bytes=2-4', 'If-Range': value}))
+
+    def test_if_unmodified_since(self):
+        for date, status in (('Thu, 01 Jan 2099 00:00:00 GMT', 200), ('Thu, 01 Jan 1998 00:00:00 GMT', 412)):
+            with self.subTest(date=date):
+                response = self.client.get(self.URL, headers={'If-Unmodified-Since': date})
+                response.getvalue()  # reads to the end, which closes the file
+                self.assertEqual(response.status_code, status)
+
+    @override_settings(MEDIA_SERVE_MODE='x-accel')
+    def test_x_accel_files_are_checked_again_before_reuse(self):
+        self.assertEqual(self.client.get(self.URL)['Cache-Control'], 'private, no-cache')
+        self.assertNotIn('Cache-Control', self.client.get(self.URL, headers={'Range': 'bytes=0-'}))
+
+    def test_other_institutions_file_is_not_revalidated(self):
+        response = self.client.get('/media/hospital-b/videos/f.mp4', headers={'If-None-Match': '*'})
+        self.assertEqual(response.status_code, 403)
 
     def test_head_sends_headers_only(self):
         response = self.client.head(self.URL)
