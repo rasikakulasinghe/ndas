@@ -1,0 +1,245 @@
+---
+title: "NDAS Backend Architecture"
+status: final
+created: "2026-12-24"
+updated: "2026-12-24"
+code_baseline: "main @ c198f07"
+---
+
+# NDAS Backend Architecture
+
+Companion to the [system architecture](arch-spine-ndas.md). `AD-n` numbers refer to its decisions.
+
+## Request pipeline
+
+Middleware runs in this order (`ndas/settings.py`). Do not reorder it.
+
+| # | Middleware | Job |
+|---|---|---|
+| 1 | `SecurityMiddleware` | HTTPS redirect, HSTS, nosniff |
+| 2 | `WhiteNoiseMiddleware` | Static files |
+| 3 | `CSPMiddleware` | Content Security Policy and script nonce; skips `/admin/` |
+| 4 | `AdditionalSecurityHeadersMiddleware` | Referrer, opener, cross-domain and permissions headers |
+| 5–8 | Session, Common, CSRF, Authentication | Django defaults |
+| 9 | `UserActivityMiddleware` | Updates `UserSession.last_activity`, at most once a minute |
+| 10–12 | Messages, XFrameOptions, UserAgent | Flash messages, `DENY` framing, device parsing |
+| 13 | `SubscriptionCheckMiddleware` | Global subscription; does nothing when multi-institution mode is on |
+| 14 | `InstitutionContextMiddleware` | Sets `request.institution`; enforces access and subscription |
+| 15 | `RatelimitMiddleware` | Turns a rate-limit refusal into the 429 page |
+| 16 | `SecurityHeadersValidationMiddleware` | Production only; logs missing headers |
+
+```mermaid
+flowchart TD
+    A[Authenticated request] --> I{"Path under /institution/?"}
+    I -- yes --> N["Check institution exists and is active,<br/>set no context"]
+    I -- no --> E{"Exempt path?<br/>login, static, media, admin"}
+    E -- yes --> V[View]
+    E -- no --> S{"user_type is SUPERADMIN?"}
+    S -- yes --> T{"Active institution in session?"}
+    T -- no --> SEL[Redirect to institution selector]
+    T -- yes --> V
+    S -- no --> U{"Institution set and active?"}
+    U -- no --> OUT[Log out, back to login]
+    U -- yes --> Q{"Subscription"}
+    Q -- EXPIRED --> EXP[Log out, subscription page]
+    Q -- "GRACE, not GET, not /referral/" --> RO[Blocked with a warning]
+    Q -- otherwise --> V
+```
+
+*How the tenant is settled with `MULTI_INSTITUTION_ENABLED=True`. Superusers pass the institution check.*
+
+Views under `/institution/` get no `request.institution`, so they read the user's institution themselves. `/media/` is also exempt; `protected_media_view` repeats the access check and answers 403 instead of logging the user out.
+
+The order of `@ratelimit` and `@handle_view_errors` changes the result of a refusal. With `@ratelimit` outside, the user gets the 429 page. With `@handle_view_errors` outside, as in adding, editing and deleting patients and videos, the refusal becomes a redirect with an error message.
+
+## Shared code: `ndas/custom_codes/`
+
+| Module | Provides |
+|---|---|
+| `Custom_abstract_class.py` | `TimeStampedModel`, `UserTrackingMixin` |
+| `choice.py` | Every choice list and status enum |
+| `custom_methods.py` | `get_scoped_institution`, `institution_scope`, `visible_bookmarks`, `get_ip_address`, `calculate_age_string`, `getPatientList`, dashboard statistics, `escape_excel_row`, video metadata extraction |
+| `validators.py` | Field and file validators, text sanitizing, institution-partitioned upload paths |
+| `sanitization.py` | Bleach-based HTML and plain-text cleaning |
+| `delete_helpers.py` | Delete permission, business rules, modal content, redirect targets |
+| `error_handlers.py` | `handle_view_errors`, `log_and_suppress` |
+| `detached.py` | `launch_manage_command` |
+| `security_middleware.py` | The two header middlewares |
+| `ndas_enums.py` | `PtStatus` patient filters |
+
+## Applications
+
+### patients
+
+The clinical core and the root URL space.
+
+- **Patient list.** `patient_manager` serves every filter through one view and `getPatientList(PtStatus)`. `Patient.objects.with_status_annotations()` computes the status badges in SQL to avoid a query per row. Ten patients per page.
+- **Patient page.** `patient_view` loads each related type once as a list, shows the latest five, and passes the same lists to `get_patient_timeline_events()`.
+- **Assessments.** Five types with matching add, edit, view, manager and delete views. A GMA belongs to exactly one video and is reached from it. The others belong to the patient.
+- **Attachments.** The model stores type, size, MIME type and original name on save. Content is checked against `ATTACHMENT_ALLOWED_MIMES`.
+- **Bookmarks.** A type string plus an object id, resolved through `Bookmark.MODEL_MAPPING`. There is no database foreign key to the target.
+- **Help.** Articles with rich text and optional tutorial videos.
+
+Clinical thresholds in code: HINE is normal above 73 of 78; GMA is normal when `diagnosis_conclusion` is `NORMAL`; DA uses the clinician's `is_dx_normal` flag. A patient with no assessment of a type counts as normal for badges.
+
+### video
+
+Upload, edit, playback and listing. Upload is an `XMLHttpRequest` with progress and a JSON reply. `Video.save()` records the file size only. Duration and resolution are filled later by `extract_video_metadata`. `fix_video_durations` backfills any that were missed. `rehome_if_moved()` handles a patient who changed institution during the upload.
+
+### problemlist
+
+Problems with status, severity and a log of actions, plus an analysis page with filters, a paged patient drill-down and Excel export.
+
+### referral
+
+Cross-institution referral threads and the notification bell. All referral notifications are created in `referral/signals.py`; `backup/notifications.py` adds job results to the same `Notification` table. Signal failures are logged and never break the action.
+
+### reports
+
+- **PDF:** ReportLab. `BasePDFGenerator` holds header, footer and institution branding; subclasses exist for the patient and each assessment type. Assessment PDFs are generated inside the request.
+- **Excel:** `ExcelReportGenerator` builds one sheet per record type, with filters, optional anonymization and a statistics sheet. Always run as a detached job.
+- `reports/tasks.py` is dead Celery code.
+
+### institution
+
+Selector and context switch for super admins, onboarding of an institution with its first admin, admin dashboard, clinician accounts, branding, cross-institution dashboard and reports, patient moves, and `protected_media_view`.
+
+### users
+
+Login, email verification, password reset, profile, session list and termination, activity log, user administration and subscription. `admin_required` admits superusers and `ADMIN` or `SUPERADMIN` user types; `is_staff` alone is not enough. Account management is limited by institution and by privilege, so an admin cannot act on a protected account. Terminating a session also removes the Django session.
+
+### backup
+
+| Module | Responsibility |
+|---|---|
+| `views.py` | The only entry point: gate, scope, lock, disk check, launch |
+| `job_lock.py` | Overlap rule and job creation |
+| `services.py` | Export plan (13 models), archive writing, checksums |
+| `restore_validation.py` | Staging and validation of uploads |
+| `restore_preview.py` | Preview, digest, confirm, cancel |
+| `restore_apply.py` | Full restore: verify, snapshot, preflight, replace, media |
+| `restore_import.py` | Date-scoped additive import |
+| `export_stream.py` | Streaming JSON reader |
+| `restore_audit.py`, `notifications.py` | Audit record without patient data; user notification |
+
+## Security model
+
+| Threat | Control |
+|---|---|
+| Password guessing | Login limited to 5/min per username and 3/min per IP; passwords of 12 characters or more |
+| Stolen or idle session | HttpOnly, SameSite=Lax cookies; one-hour sliding timeout; ends with the browser; user can end sessions |
+| Cross-institution access | AD-102, AD-103, AD-104, with isolation tests in `institution`, `patients`, `reports` and `referral` |
+| Cross-site scripting | Template escaping, input sanitizing, nonce-only scripts |
+| Malicious files | Extension, size and content-type checks. No virus scan |
+| Formula injection | `escape_excel_row` |
+| Request floods | `django-ratelimit`, counted in the default cache |
+| Spoofed client IP | `get_ip_address` trusts only `CLIENT_IP_META_KEY`, then `REMOTE_ADDR` |
+
+Audit trails: `UserActivityLog` (logins and logouts), `InstitutionSwitchLog`, `PatientMoveLog`, `BackupJob.restore_audit`, and log lines for every deletion. A deletion log line includes the patient's names and BHT, so `logs/` holds patient data and needs the same protection as the database.
+
+### Upload limits
+
+| Type | Limit |
+|---|---|
+| Video | 2 GB; mp4, mov, avi, mkv, webm |
+| Image | 10 MB |
+| Document or other attachment | 100 MB |
+| Profile picture | 5 MB |
+| Restore archive | 50 GiB by default |
+
+Uploads above 5 MB spool to a temporary file. The web server's own body limit must also allow these sizes; the sample Nginx config allows 2 GB, which is less than the restore limit.
+
+## Key runtime flows
+
+### Video upload and playback
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant D as Django
+    participant J as Detached job
+    participant W as Web server
+    B->>D: POST /video/add/{patient} (XHR)
+    D->>D: Scope patient, validate, save under slug/videos/
+    D-->>J: extract_video_metadata, after commit
+    D-->>B: JSON with redirect_url
+    J->>J: Fill duration and resolution
+    B->>W: GET /media/{slug}/videos/{file}
+    W->>D: Proxy
+    D->>D: protected_media_view checks the slug
+    D-->>W: X-Accel-Redirect
+    W-->>B: Bytes, with range support
+```
+
+*Production path. In DEBUG, Django sends the bytes itself.*
+
+### Referral
+
+```mermaid
+sequenceDiagram
+    participant A as Sending clinician
+    participant D as Django
+    participant R as Receiving clinician
+    A->>D: Submit referral
+    D->>D: Build snapshot, then create Sent and Received atomically
+    D-->>R: Notification, seen at the next 60 s poll
+    R->>D: Reply
+    D->>D: Both rows become REPLIED, message added
+    D-->>A: Notification
+    A->>D: Close
+    D->>D: Both rows become CLOSED
+```
+
+*Replies and closes exclude `CLOSED` rows in the update itself, so a race cannot reopen a thread. Only the referring clinician or an admin of the sending institution can close.*
+
+### Excel export
+
+1. The view writes `<job_id>.json` under `private_reports/jobs/` and starts `run_report_export`.
+2. The status page checks `<job_id>.status.json`. Only the same user in the same session may see it.
+3. The command writes the workbook and marks the job `done`.
+4. The download view requires the ownership cache key.
+5. `purge_report_files` deletes everything after 24 hours. A job still active after one hour is reported as failed.
+
+### Backup
+
+1. An admin or super admin picks a scope and an optional date range. Admins always get their own institution.
+2. The view checks free disk space and creates the `BackupJob` through the overlap lock.
+3. `run_backup` streams 13 models and their media into `backups/<id>/<id>.zip`, hashing as it goes.
+4. The archive hash is stored on the job. Each download re-checks it and refuses a corrupted file.
+
+### Restore
+
+```mermaid
+flowchart LR
+    U[Upload] --> V[Validate:<br/>zip, manifest, schema,<br/>origin, checksums]
+    V --> P[Preview and<br/>acknowledged confirmation]
+    P --> H[Re-hash and<br/>re-check digest]
+    H --> S[Automatic snapshot<br/>of current data]
+    S --> M{Date-scoped?}
+    M -- no --> R["Replace 10 models<br/>in one transaction,<br/>then copy media"]
+    M -- yes --> I["Import new patients,<br/>one transaction each"]
+    R --> A[Audit and notify]
+    I --> A
+```
+
+*Super admin only. Referral models and bookmarks are never restored.*
+
+### Patient move
+
+In one transaction the patient's institution changes, files are linked or copied under the new slug, their records are updated and two `PatientMoveLog` rows are written. Original files are removed only after commit. A failure removes the new copies. A move is refused when the destination already has one of the patient's identifiers.
+
+## Management commands
+
+| Command | Started by | Purpose |
+|---|---|---|
+| `run_backup`, `run_restore`, `validate_restore_upload` | `backup` views only | Backup and restore work |
+| `run_report_export` | `reports` and `institution` views | Excel exports |
+| `extract_video_metadata` | `video` views | Duration and resolution |
+| `sweep_stale_jobs` | cron, every 15 min | Fails jobs with no progress for 30 minutes and frees their lock |
+| `purge_report_files` | cron, hourly | Deletes expired reports |
+| `fix_video_durations` | by hand | Backfills video metadata |
+| `repair_moved_patient_media` | by hand | Repairs files of patients moved by older versions |
+
+## Testing
+
+Tests live in `<app>/tests/` packages, except `problemlist/tests.py`, plus project-wide tests in `tests/`. The SQLite test database is a real file so that threaded lock tests behave correctly; only one test run may be active at a time. Commands and fixture rules are in [AGENTS.md](../../AGENTS.md).
