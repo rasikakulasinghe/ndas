@@ -3,7 +3,7 @@ title: "NDAS Routes"
 status: final
 created: "2026-12-24"
 updated: "2026-12-24"
-code_baseline: "main @ c198f07"
+code_baseline: "main @ b9962f8"
 ---
 
 # NDAS Routes
@@ -16,7 +16,7 @@ How to read it:
 - `none` means no auth decorator. `backup_status`, `restore_status_fragment` check sign-in themselves so that HTMX can redirect the whole page. The rest are mostly login, verification and subscription pages.
 - **Methods** `any` means the view has no method guard.
 - `see note` marks class-based or redirect views without NDAS decorators.
-- Routes match in order. `/manager/patient/<filter_type>/` comes before `new/`, `normal/` and `discharged/`, so those three redirects never run. This matters only for `normal`: see `OQ-2` in the [system architecture](arch-spine-ndas.md#open-questions).
+- Routes match in order. `/manager/patient/normal/` must stay above `/manager/patient/<filter_type>/`: `normal` is not a filter name, so the generic route would list every patient. `new/` and `discharged/` must stay below it, where they never run; above it they would redirect to themselves forever.
 - The Django admin is at `/admin/` and is not listed.
 
 ## Patients, assessments, attachments, bookmarks, help
@@ -27,9 +27,9 @@ How to read it:
 | `/` | `home` | `dashboard` | login | any | - |
 | `/print/` | `print` | `print` | login | any | - |
 | `/manager/patient/` | `manage-patients` | `patient_manager` | login | GET | - |
+| `/manager/patient/normal/` | `manage-patients-diagnosis-normal` | `RedirectView` | see note | any | - |
 | `/manager/patient/<str:filter_type>/` | `manage-patients-filtered` | `patient_manager` | login | GET | - |
 | `/manager/patient/new/` | `manage-patients-new` | `RedirectView` | see note | any | - |
-| `/manager/patient/normal/` | `manage-patients-diagnosis-normal` | `RedirectView` | see note | any | - |
 | `/manager/patient/diagnosed/any/` | `manage-patients-diagnosed-any` | `RedirectView` | see note | any | - |
 | `/manager/patient/diagnosed/gma/normal/` | `manage-patients-diagnosed-gma-normal` | `RedirectView` | see note | any | - |
 | `/manager/patient/diagnosed/gma/abnormal/` | `manage-patients-diagnosed-gma-abnormal` | `RedirectView` | see note | any | - |

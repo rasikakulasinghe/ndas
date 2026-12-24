@@ -3,7 +3,7 @@ title: "NDAS Backend Architecture"
 status: final
 created: "2026-12-24"
 updated: "2026-12-24"
-code_baseline: "main @ c198f07"
+code_baseline: "main @ b9962f8"
 ---
 
 # NDAS Backend Architecture
@@ -22,7 +22,7 @@ Middleware runs in this order (`ndas/settings.py`). Do not reorder it.
 | 4 | `AdditionalSecurityHeadersMiddleware` | Referrer, opener, cross-domain and permissions headers |
 | 5–8 | Session, Common, CSRF, Authentication | Django defaults |
 | 9 | `UserActivityMiddleware` | Updates `UserSession.last_activity`, at most once a minute |
-| 10–12 | Messages, XFrameOptions, UserAgent | Flash messages, `DENY` framing, device parsing |
+| 10–12 | Messages, XFrameOptions, UserAgent | Flash messages, `DENY` framing (PDFs from `/media/` set `SAMEORIGIN`), device parsing |
 | 13 | `SubscriptionCheckMiddleware` | Global subscription; does nothing when multi-institution mode is on |
 | 14 | `InstitutionContextMiddleware` | Sets `request.institution`; enforces access and subscription |
 | 15 | `RatelimitMiddleware` | Turns a rate-limit refusal into the 429 page |
@@ -76,7 +76,7 @@ The clinical core and the root URL space.
 - **Patient list.** `patient_manager` serves every filter through one view and `getPatientList(PtStatus)`. `Patient.objects.with_status_annotations()` computes the status badges in SQL to avoid a query per row. Ten patients per page.
 - **Patient page.** `patient_view` loads each related type once as a list, shows the latest five, and passes the same lists to `get_patient_timeline_events()`.
 - **Assessments.** Five types with matching add, edit, view, manager and delete views. A GMA belongs to exactly one video and is reached from it. The others belong to the patient.
-- **Attachments.** The model stores type, size, MIME type and original name on save. Content is checked against `ATTACHMENT_ALLOWED_MIMES`.
+- **Attachments.** The model stores type, size, MIME type and original name on save. Content is checked against `ATTACHMENT_ALLOWED_MIMES`. There is no virus scanner: `scan_result` stays `pending` ("Not Scanned") and the page shows a notice. A file marked `infected` has no links and `/media/` refuses it. PDFs preview in an iframe on the attachment page.
 - **Bookmarks.** A type string plus an object id, resolved through `Bookmark.MODEL_MAPPING`. There is no database foreign key to the target.
 - **Help.** Articles with rich text and optional tutorial videos.
 
@@ -102,7 +102,7 @@ Cross-institution referral threads and the notification bell. All referral notif
 
 ### institution
 
-Selector and context switch for super admins, onboarding of an institution with its first admin, admin dashboard, clinician accounts, branding, cross-institution dashboard and reports, patient moves, and `protected_media_view`.
+Selector and context switch for super admins, onboarding of an institution with its first admin, admin dashboard, clinician accounts, branding, cross-institution dashboard and reports, patient moves, and `protected_media_view`. `media_serving.py` sends the bytes in `django` mode, with single-range and ETag support; it does not check access itself.
 
 ### users
 
@@ -117,7 +117,7 @@ Login, email verification, password reset, profile, session list and termination
 | `services.py` | Export plan (13 models), archive writing, checksums |
 | `restore_validation.py` | Staging and validation of uploads |
 | `restore_preview.py` | Preview, digest, confirm, cancel |
-| `restore_apply.py` | Full restore: verify, snapshot, preflight, replace, media |
+| `restore_apply.py` | Full restore: verify, snapshot, preflight, replace, media. Resets archived scan results to `pending` unless `infected`, as does the import below |
 | `restore_import.py` | Date-scoped additive import |
 | `export_stream.py` | Streaming JSON reader |
 | `restore_audit.py`, `notifications.py` | Audit record without patient data; user notification |
@@ -130,7 +130,7 @@ Login, email verification, password reset, profile, session list and termination
 | Stolen or idle session | HttpOnly, SameSite=Lax cookies; one-hour sliding timeout; ends with the browser; user can end sessions |
 | Cross-institution access | AD-102, AD-103, AD-104, with isolation tests in `institution`, `patients`, `reports` and `referral` |
 | Cross-site scripting | Template escaping, input sanitizing, nonce-only scripts |
-| Malicious files | Extension, size and content-type checks. No virus scan |
+| Malicious files | Extension, size and content-type checks. No virus scan; files marked `infected` are refused |
 | Formula injection | `escape_excel_row` |
 | Request floods | `django-ratelimit`, counted in the default cache |
 | Spoofed client IP | `get_ip_address` trusts only `CLIENT_IP_META_KEY`, then `REMOTE_ADDR` |
@@ -167,11 +167,18 @@ sequenceDiagram
     B->>W: GET /media/{slug}/videos/{file}
     W->>D: Proxy
     D->>D: protected_media_view checks the slug
-    D-->>W: X-Accel-Redirect
+    alt MEDIA_SERVE_MODE is django
+        D-->>W: Bytes, with range support
+    else MEDIA_SERVE_MODE is x-accel
+        D-->>W: X-Accel-Redirect
+        W->>W: Read file from the internal location
+    end
     W-->>B: Bytes, with range support
 ```
 
-*Production path. In DEBUG, Django sends the bytes itself.*
+*`django` is the default and the cPanel setting; `x-accel` is for Nginx.*
+
+Media is sent with `Cache-Control: private, no-cache`, so a browser may keep a file but must ask again, and access is checked each time. In `django` mode an unchanged file then gets a 304. Plain range requests, which browsers use to play video, carry neither header, because an ETag made Chrome send about three times as many requests. In `x-accel` mode Nginx drops most of Django's headers, so its location must copy `X-Frame-Options` and `X-Content-Type-Options` back ([DEPLOYMENT.md](../../DEPLOYMENT.md) section 2.6).
 
 ### Referral
 

@@ -6,7 +6,7 @@ version: 1.0.0
 status: final
 created: "2026-12-24"
 updated: "2026-12-24"
-code_baseline: "main @ c198f07"
+code_baseline: "main @ b9962f8"
 companions:
   - backend.md
   - data-model.md
@@ -16,7 +16,6 @@ sources:
   - ../../CLAUDE.md
   - ../../AGENTS.md
   - ../../DEPLOYMENT.md
-  - ../../CODE_REVIEW_FINDINGS.md
 ---
 
 # NDAS System Architecture
@@ -78,7 +77,7 @@ flowchart TB
     end
     S["SMTP server"]
     B -->|HTTPS| P --> D
-    P -.->|"X-Accel-Redirect after Django authorizes"| M
+    P -.->|"x-accel mode only, after Django authorizes"| M
     D --> DB
     D --> M
     D --> K
@@ -171,7 +170,8 @@ All entries are `[ADOPTED]`: the code already follows them, except where [Open q
 ### AD-104 — All media passes through an authorizing view
 - **Binds:** all file features and deployments
 - **Prevents:** patient videos readable by URL.
-- **Rule:** `/media/<path>` always routes to `protected_media_view`, which denies by default. The institution slug in the path decides access. In production the view returns `X-Accel-Redirect` and the web server sends the bytes. Never alias `/media/` to disk.
+- **Rule:** `/media/<path>` always routes to `protected_media_view`, which denies by default. The institution slug in the path decides access, and an attachment marked `infected` is refused for everyone. After the check, `MEDIA_SERVE_MODE` decides who sends the bytes: `django` (default, any web server) or `x-accel` (Nginx with the internal `/x-accel-media/` location). Never alias `/media/` to disk.
+- **Trade-off:** `django` mode holds one worker for each transfer; `x-accel` frees it but returns empty files on a server without that location.
 - **Consequence:** Moving a patient must also move that patient's files (`institution/media_move.py`).
 
 ### AD-105 — Files with patient data that are not media live outside MEDIA_ROOT
@@ -310,7 +310,7 @@ erDiagram
 | Server | `runserver` | Passenger, one app root per domain | Nginx and Gunicorn, 3 workers |
 | Database | SQLite | SQLite | PostgreSQL |
 | Cache and sessions | LocMem, `cached_db` | LocMem, `cached_db` | Redis cache, once the client is installed |
-| Media bytes | Django | `X-Accel-Redirect`; host support unverified (`OQ-1`) | Nginx internal location |
+| Media bytes (`MEDIA_SERVE_MODE`) | Django (`django`) | Django (`django`) | Nginx internal location (`x-accel`) |
 | Profile | `scripts/switch_env.py development` | `production-demo` or `production-live` | `.env` by hand |
 
 Full steps are in [DEPLOYMENT.md](../../DEPLOYMENT.md). The settings that change behaviour most:
@@ -318,7 +318,8 @@ Full steps are in [DEPLOYMENT.md](../../DEPLOYMENT.md). The settings that change
 | Setting | Default | Effect |
 |---|---|---|
 | `MULTI_INSTITUTION_ENABLED` | `True` | `False` returns to single-institution mode with one global subscription |
-| `DEBUG` | `False` | Selects static storage, email backend, HTTPS defaults and who serves media |
+| `DEBUG` | `False` | Selects static storage, email backend and HTTPS defaults |
+| `MEDIA_SERVE_MODE` | `django` | Who sends authorized media: `django` or `x-accel`. Any other value stops the app at startup |
 | `DB_ENGINE` | unset | Unset means SQLite |
 | `REDIS_URL` | unset | Unset means a cache private to each process |
 | `CLIENT_IP_META_KEY` | `REMOTE_ADDR` | Behind a proxy, set it to a header the proxy overwrites; otherwise audit IPs and rate limits are wrong |
@@ -351,7 +352,7 @@ These formats cross a module, process or browser boundary. Change the producer a
 | Media path `{slug}/videos`, `/attachments`, `/logo` | live | `institution` | `ndas/custom_codes/validators.py`, `institution/views.py` |
 | Bookmark type map | live | `patients` | `Bookmark.MODEL_MAPPING` in `patients/models.py` |
 
-A backup archive restores only into the same database schema. Any new migration therefore makes older archives fail validation with `schema_mismatch`.
+A backup archive restores only into the same database schema. Any new migration therefore makes older archives fail validation with `schema_mismatch`, so take a new in-app backup after each migration.
 
 ## Capability map
 
@@ -375,7 +376,7 @@ No epic owns these yet. The owner is the maintainer.
 | Deferred | State in code | Revisit when |
 |---|---|---|
 | Task queue | `reports/tasks.py` is unused Celery code | Jobs need retries, or run on more than one host |
-| Virus scanning of attachments | `_schedule_virus_scan` marks every file `clean` without scanning | Before anyone relies on `scan_result` |
+| Virus scanning of attachments | No scanner. Files stay `pending`, shown as "Not Scanned", and open with a notice. Nothing sets `infected`, but it is enforced if set | Before anyone relies on `scan_result` |
 | Team and department attachment access | `can_be_accessed_by` treats both as open | Departments become a real concept |
 | Object storage for media | Media moves and backups assume a local filesystem | Video outgrows the host disk |
 | Public or mobile API | None | A client other than the browser is needed |
@@ -388,15 +389,13 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 
 | ID | Question | Evidence and effect |
 |---|---|---|
-| OQ-1 | Does the cPanel web server honour `X-Accel-Redirect`? | [DEPLOYMENT.md](../../DEPLOYMENT.md) section 1.6.1 calls it unverified. If not, videos and attachments come back empty in production |
-| OQ-2 | Fix the "Normal" patient filter? | `/manager/patient/normal/` is caught by the generic `<filter_type>` route in `patients/urls.py`. `normal` is not a known filter, so the page lists **all** patients |
 | OQ-3 | Remove `/test-js-fixes/`? | Public route whose template `test_js_fixes.html` does not exist, so it can only fail |
 | OQ-4 | Should clinicians reach the report builder? | The sidebar shows Reports to admins only, but `report_builder` requires only login. Data stays inside the user's institution |
 | OQ-5 | Is a per-process cache acceptable with several workers? | Without Redis, rate limits, report ownership keys and the backup creation mutex are not shared. A report download can be refused by another worker |
 | OQ-6 | Pin PostgreSQL and Redis clients? | `settings.py` supports both; `requirements.txt` has neither |
 | OQ-7 | Should in-app backups expire? | Admins can delete an archive by hand, but nothing prunes old folders under `backups/` automatically |
-| OQ-8 | Does "Close Referral" work in a browser? | In `templates/referral/thread_panel.html` the button posts from outside any form, with no CSRF token, and no script adds one. Django should refuse it with 403. Found by reading; not tried in a browser |
 | OQ-9 | Correct the older documents? | `DEPLOYMENT.md` still describes a `django_redis` option and cache-only sessions that `settings.py` no longer uses. `CLAUDE.md` omits `RatelimitMiddleware`. `AGENTS.md` still says `db.sqlite3` is tracked |
+| OQ-10 | Do video seeking and the PDF preview work in Safari and Firefox? | Media delivery changed on 2026-12-24 and was tried in Chrome only. `institution/media_serving.py` handles ranges and ETags itself |
 
 ## Keeping this document current
 
@@ -414,9 +413,10 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 
 1. Set `updated` and `code_baseline` in the frontmatter of the files touched.
 2. Keep `AD-n` numbers stable. Amend a decision in place. To retire one, mark it `[RETIRED]` and name its replacement. The next free number is `AD-115`.
-3. Remove an open question once it is settled, and record the outcome in the change log.
+3. Remove an open question once it is settled, and record the outcome in the change log. Do not reuse its number; the next free one is `OQ-11`.
 4. Trust the code over this document when they disagree, then fix the document.
 
 | Date | Baseline | Change |
 |---|---|---|
 | 2026-12-24 | `c198f07` | First version, written from the code |
+| 2026-12-24 | `b9962f8` | Media delivery through `MEDIA_SERVE_MODE`, false `clean` scan results reset, infected files refused, inline PDF preview. Settled: OQ-1 (Django sends the bytes on cPanel, so `X-Accel-Redirect` is not needed), OQ-2 (the Normal filter works), OQ-8 (Close Referral posts from a form with a CSRF token). Added OQ-10 |

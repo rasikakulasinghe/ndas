@@ -3,7 +3,7 @@ title: "NDAS Data Model"
 status: final
 created: "2026-12-24"
 updated: "2026-12-24"
-code_baseline: "main @ c198f07"
+code_baseline: "main @ b9962f8"
 ---
 
 # NDAS Data Model
@@ -199,7 +199,7 @@ Composite and named indexes: `(patient, assessment_date)`, `(is_discharged, asse
 | `is_sensitive` | Boolean |  | indexed |
 | `access_level` | Char(20) |  | indexed; one of restricted, team, department, general |
 | `is_scanned` | Boolean |  |  |
-| `scan_result` | Char(20) |  | one of pending, clean, infected, error |
+| `scan_result` | Char(20) |  | one of pending ("Not Scanned"), clean, infected, error. No scanner sets it; migration `patients.0012` reset the old false `clean` values |
 
 Composite and named indexes: `(patient, -created_at)`, `(attachment_type, -created_at)`, `(added_by, -created_at)`, `(is_sensitive, access_level)`, `(scan_result, is_scanned)`.
 

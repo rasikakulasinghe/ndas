@@ -3,7 +3,7 @@ title: "NDAS Frontend Architecture"
 status: final
 created: "2026-12-24"
 updated: "2026-12-24"
-code_baseline: "main @ c198f07"
+code_baseline: "main @ b9962f8"
 ---
 
 # NDAS Frontend Architecture
@@ -158,7 +158,7 @@ Fonts are Source Sans Pro and, on sign-in pages, Poppins. Icons are Font Awesome
 - Inline event attributes such as `onclick` are blocked. None remain in the templates.
 - Inline styles are allowed.
 - Scripts, styles and fonts must come from this site. Images may also come from any HTTPS source.
-- Frames are not allowed, neither embedding other sites nor being embedded.
+- Frames are not allowed, neither embedding other sites nor being embedded. The one exception is the attachment page, which previews its own PDF: `attachment_view` relaxes `frame-src` to `'self'`, and `protected_media_view` sends PDFs with `X-Frame-Options: SAMEORIGIN`.
 
 ## Static delivery
 
