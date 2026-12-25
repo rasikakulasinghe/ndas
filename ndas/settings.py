@@ -504,16 +504,17 @@ else:
     }
 
 # Session Configuration
-if DEBUG:
-    # Use cached_db in development: sessions persist across server restarts
+if not REDIS_URL:
+    # No shared cache: each worker's LocMemCache would keep its own copy of a
+    # session and still honour it after another worker deleted it (logout,
+    # "terminate session"). Read sessions from the database only.
+    SESSION_ENGINE = 'django.contrib.sessions.backends.db'
+elif DEBUG:
+    # Development with Redis: sessions persist even if the cache is cleared
     SESSION_ENGINE = 'django.contrib.sessions.backends.cached_db'
-elif REDIS_URL:
+else:
     # Shared Redis cache: safe to keep sessions in the cache alone
     SESSION_ENGINE = 'django.contrib.sessions.backends.cache'
-else:
-    # No shared cache: a per-process LocMem cache would drop sessions on
-    # restart and log users out across workers, so keep them in the database.
-    SESSION_ENGINE = 'django.contrib.sessions.backends.cached_db'
 SESSION_CACHE_ALIAS = 'default'
 
 # Rate Limiting and Brute Force Protection

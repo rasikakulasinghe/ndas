@@ -4,9 +4,12 @@ Security tests for users app.
 Covers: AC 3-7 (Fix #3 cross-institution user views, Fix #4 activity log scoping).
 """
 import json
+from unittest import skipIf
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.sessions.models import Session
 from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
@@ -634,7 +637,35 @@ class TerminateSessionTest(UserSecurityBase):
 
 @override_settings(SESSION_ENGINE='django.contrib.sessions.backends.cache')
 class TerminateSessionCacheEngineTest(TerminateSessionTest):
-    """Same behaviour on the production session engine."""
+    """Same behaviour on the production engine with Redis (REDIS_URL set)."""
+
+
+@STATIC_OVERRIDE
+@skipIf(settings.REDIS_URL, 'With Redis the workers share one session cache')
+class SessionEndedByAnotherWorkerTest(UserSecurityBase):
+    """
+    Without Redis each worker has its own LocMemCache. A session deleted by
+    one worker must not live on in another worker's cache.
+    """
+
+    def test_deleted_session_is_refused_by_a_worker_that_already_used_it(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.client.force_login(self.staff_a)
+        url = reverse('user-activity')
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+        # Another worker can delete the shared row, but not this process's cache.
+        deleted, _ = Session.objects.filter(
+            session_key=self.client.session.session_key
+        ).delete()
+        self.assertEqual(deleted, 1)
+
+        self.assertRedirects(
+            self.client.get(url),
+            f"{reverse('user-login')}?next={url}",
+            fetch_redirect_response=False,
+        )
 
 
 @STATIC_OVERRIDE

@@ -510,7 +510,7 @@ def _end_django_session(session_key):
     """
     Delete the real Django session behind a UserSession row, so its cookie is
     no longer authenticated. Goes through the configured SESSION_ENGINE's
-    SessionStore, so it works for both the cached_db and cache backends.
+    SessionStore, so it works for the db, cached_db and cache backends.
     """
     if not session_key:
         return

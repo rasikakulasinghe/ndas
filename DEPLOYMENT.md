@@ -31,12 +31,11 @@ Complete deployment guide for the Neurodevelopmental Assessment System (NDAS).
     `ffprobe` if `moviepy` fails, logging a warning if that binary isn't
     found. Install system FFmpeg only if you want that fallback to work too.
   - Redis (optional, for caching) -- **the Python client is not installed**.
-    `requirements.txt` has no `redis` or `django-redis` package, and neither
-    is importable in this project's venv as of 2026-10-14. `ndas/settings.py`
-    builds `CACHES['default']` with `django.core.cache.backends.redis.RedisCache`
-    and `OPTIONS.CLIENT_CLASS = 'django_redis.client.DefaultClient'` whenever
-    `REDIS_URL` is set -- setting it without first adding both packages will
-    raise `ModuleNotFoundError` at process start. See [1.9](#19-caching-sessions-and-rate-limiting-without-redis).
+    `requirements.txt` has no `redis` package. When `REDIS_URL` is set,
+    `ndas/settings.py` uses Django's built-in
+    `django.core.cache.backends.redis.RedisCache`, which needs `redis` (not
+    `django-redis`). Without it, the first cache access raises
+    `ModuleNotFoundError`. See [1.9](#19-caching-sessions-and-rate-limiting-without-redis).
 
 ### Required Packages
 
@@ -472,35 +471,34 @@ Old media backups may contain copies of them too.
 
 ### 1.9 Caching, Sessions, and Rate Limiting Without Redis
 
-Both `.env.production.demo.example` and `.env.production.live.example` leave
-`REDIS_URL=` empty with a comment saying this gives a "file-based cache."
-That comment is inaccurate: `ndas/settings.py` actually falls back to
-Django's **`LocMemCache`** (an in-process memory cache, not file-based) when
-`REDIS_URL` is unset. In production (`DEBUG=False`), NDAS puts both user
-sessions (`SESSION_ENGINE = 'django.contrib.sessions.backends.cache'`) and
-rate-limit counters (`RATELIMIT_USE_CACHE = 'default'`) in that same cache.
+When `REDIS_URL` is unset, `ndas/settings.py` falls back to Django's
+**`LocMemCache`**, an in-memory cache private to each process. Rate-limit
+counters (`RATELIMIT_USE_CACHE = 'default'`)
+live only in that cache. Sessions use
+`SESSION_ENGINE = 'django.contrib.sessions.backends.db'`: they are read from
+the database on every request, so they survive a restart, work in every
+worker, and end everywhere as soon as a user logs out or a session is
+terminated. Do not switch this to `cached_db` without a shared cache: another
+worker could keep running requests for a session that has already ended.
 
 If cPanel's Passenger app for a domain ever runs more than one worker
 process (common under load), `LocMemCache` is **not shared between them**:
-- A user's session created in one worker is invisible to a request handled
-  by another worker -- they get logged out at random.
 - Rate limiting is enforced per-process instead of per-site, so the
   documented 10/min-create, 5/min-delete limits are effectively looser than
   configured.
+- Report ownership keys are per-process too, so a report download can be
+  refused by a worker other than the one that generated it.
 
 If Redis is available on the hosting account, you cannot just set
-`REDIS_URL` in each domain's `.env` -- as of 2026-10-14, **`requirements.txt`
-pins neither `redis` nor `django-redis`, and neither package is installed**.
-`ndas/settings.py` configures `CACHES['default']` with
-`BACKEND = 'django.core.cache.backends.redis.RedisCache'` and
-`OPTIONS.CLIENT_CLASS = 'django_redis.client.DefaultClient'` whenever
-`REDIS_URL` is set, so simply setting the env var and restarting will raise
-`ModuleNotFoundError` on every request. Add both packages to
-`requirements.txt`, `pip install` them, and smoke-test login/rate-limiting
-end to end before relying on `REDIS_URL` in production. If Redis is not
-available, be aware of the per-worker `LocMemCache` limitation above rather
-than relying on the (currently incorrect) "file-based cache" comment in the
-`.env` templates.
+`REDIS_URL` in each domain's `.env`: **`requirements.txt` does not pin
+`redis`, and it is not installed**. Setting the variable alone makes requests
+fail with `ModuleNotFoundError`. Add `redis` to `requirements.txt`,
+`pip install` it, and smoke-test login and rate limiting before relying on
+`REDIS_URL` in production. `django-redis` is not needed. With `REDIS_URL` set
+and `DEBUG=False`, sessions are kept only in Redis
+(`django.contrib.sessions.backends.cache`), so clearing Redis logs everyone
+out. If Redis is not available, be aware of the per-worker `LocMemCache`
+limits above.
 
 ---
 
@@ -561,7 +559,7 @@ source venv/bin/activate
 
 # 4. Install dependencies
 pip install -r requirements.txt
-pip install gunicorn psycopg2-binary
+pip install gunicorn psycopg2-binary redis
 
 # 5. Configure environment
 cp .env.production.postgresql.example .env

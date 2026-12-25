@@ -2,10 +2,9 @@
 
 Workflow guidance for AI agents. For project patterns and architecture, see `CLAUDE.md`.
 
-**Last Updated:** 2026-12-19
+**Last Updated:** 2026-12-25
 
-<!-- bmad:context -->
-<!-- Verified 2026-12-19 against 9f243d2. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+<!-- Verified 2026-12-25 against 9f30147. -->
 
 ## NDAS
 
@@ -14,11 +13,14 @@ Django medical system for patient records, video-based neurodevelopmental assess
 ## Policy
 
 - Never commit `.env` — real config (including `SECRET_KEY`) was committed here before; it's gitignored now, don't re-add it.
-- Never commit `db.sqlite3` or `passenger_wsgi.py` — both are tracked in git today (a pre-existing gap, not yet remediated) and `db.sqlite3` may hold patient data; don't re-add either once they're removed from tracking.
+- Never commit `db.sqlite3` or `passenger_wsgi.py` — both were tracked here before and `db.sqlite3` may hold patient data; they're gitignored now, don't re-add them (no `git add -f`). For the WSGI entry, edit `passenger_wsgi.py.example` instead.
 - Keep `.bmad-loop/policy.toml` at the standard safe defaults `bmad-loop init` wrote — never loosen gates, raise limits or token budgets, or turn on `rollback_on_failure`, auto-sweep, or `max_parallel` > 1 on your own; propose any change to the user instead. Never hand-edit `.bmad-loop/runs/` or `.bmad-loop/cache/` — that is orchestrator state; resolve a paused run with `/bmad-loop-resolve`.
 
 ## Where things are
 
+- Adding or changing an app, model, route, permission, background job, shared template or vendored library: read `_bmad-output/arch-spine-ndas/arch-spine-ndas.md` (binding `AD-n` decisions; links to `backend.md`, `data-model.md`, `routes.md`, `frontend.md`) and update the matching file in the same commit.
+- Deploying, or a dev server that won't load or ignores `.env`: `DEPLOYMENT.md`. Real OS environment variables silently override `.env`.
+- Adding or changing an environment setting: `env files/.env.README.md`, and add it to the `env files/.env*.example` profiles.
 - Proposals, specs, requirements: use `bmad-agent-pm` (John). Architecture changes: `bmad-agent-architect` (Winston). `bmad-spec`, `bmad-architecture` and OpenSpec no longer exist here.
 - Security test suites `video/tests/test_security.py`, `users/tests/test_security.py`, `reports/tests/test_security.py` cover ownership/isolation/rate-limit checks — run them when touching views or permissions in those apps.
 
@@ -41,7 +43,7 @@ Django medical system for patient records, video-based neurodevelopmental assess
 
 - `added_by`/`last_edit_by` (`UserTrackingMixin`) are plain nullable FKs — nothing auto-populates them: not `UserActivityMiddleware` (it only throttles session-activity timestamps), no signal, no `save()` override. Every create/edit view must set `obj.added_by = request.user` (create) and `obj.last_edit_by = request.user` (create and edit) before `.save()`, or `has_delete_permission()` silently denies the creating staff user and timelines show "Unknown".
 - Inline `<script>` tags need `nonce="{{ request.csp_nonce }}"` in DEBUG too, not just production — `unsafe-inline`/`unsafe-eval` are removed from `CSP_SCRIPT_SRC` in both; a script without a nonce silently fails everywhere.
-- Read the request's institution with `get_scoped_institution(request)` (`ndas/custom_codes/custom_methods.py`), never `getattr(request, 'institution', None)` — for a non-superuser with `institution_id` set but `request.institution` `None` it raises `PermissionDenied`, which flags a middleware misconfiguration; never swallow it. `institution_scope()` calls it; with `MULTI_INSTITUTION_ENABLED=False` it returns `request.institution` as is.
+- Read the request's institution with `get_scoped_institution(request)` (`ndas/custom_codes/custom_methods.py`), never `getattr(request, 'institution', None)` — for a non-superuser with `institution_id` set but `request.institution` `None` it raises `PermissionDenied`, which flags a middleware misconfiguration; never swallow it. Exception: `/institution/` views use `_get_admin_institution(request)` (`institution/views.py`), because the middleware never sets `request.institution` there and `get_scoped_institution` would deny every admin. `institution_scope()` calls it; with `MULTI_INSTITUTION_ENABLED=False` it returns `request.institution` as is.
 - With `MULTI_INSTITUTION_ENABLED=True` (the default), `InstitutionContextMiddleware` logs out any non-superuser whose institution is missing or deactivated and redirects to login; `/media/` returns 403 instead. Non-superuser test users need an active institution (and the patients they open need the same one), or every request is a 302 to `user-login` — which a loose `assertIn(status, [200, 302])` hides.
 - Staff may only edit/delete videos they personally uploaded (`video.added_by == request.user`); a bare `is_staff` bypass was a real security defect here once — gate unrestricted access on `is_superuser`, not `is_staff`.
 - `InstitutionScopedManager.for_institution(None)` returns ALL records — intentional Phase 1-compatibility fallback, not a bug. Don't "fix" it; call sites that must treat `None` as "nothing" use `for_institution_or_none(institution)` instead (`institution/managers.py`).
@@ -50,5 +52,3 @@ Django medical system for patient records, video-based neurodevelopmental assess
 - Superuser bypass checks use `request.user.is_superuser` everywhere except `InstitutionContextMiddleware._resolve_institution_context` (`institution/middleware.py`), which keys off `user_type == UserType.SUPERADMIN` (the access check beside it honors both). `User.save()` forces `is_superuser` → `SUPERADMIN`, but the reverse isn't enforced and `QuerySet.update()` bypasses `save()` — an `is_superuser` account without SUPERADMIN gets `request.institution = user.institution` (possibly `None`); promote superusers through `.save()`.
 - `reports/tasks.py` holds Celery tasks, but nothing imports it and `celery` isn't in `requirements.txt` (only its deps `amqp`, `billiard`, `kombu`, `vine`) — there is no working task queue; don't route work through it. For work outside the request, start a detached `manage.py` command with `launch_manage_command` (`ndas/custom_codes/detached.py`), as `reports/utils/export_jobs.py` (`run_report_export`) and `video/metadata_jobs.py` do.
 - No `psycopg`/`psycopg2` or `redis`/`django-redis` driver is pinned in `requirements.txt`, despite `settings.py` having full Postgres and Redis branches — pin the driver explicitly before a VPS or Redis-enabled deploy; it isn't already covered.
-
-<!-- /bmad:context -->

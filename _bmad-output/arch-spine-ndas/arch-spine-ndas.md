@@ -5,8 +5,8 @@ label: "Architecture Spine"
 version: 1.0.0
 status: final
 created: "2026-12-24"
-updated: "2026-12-24"
-code_baseline: "main @ b9962f8"
+updated: "2026-12-25"
+code_baseline: "main @ 9f30147"
 companions:
   - backend.md
   - data-model.md
@@ -309,7 +309,7 @@ erDiagram
 |---|---|---|---|
 | Server | `runserver` | Passenger, one app root per domain | Nginx and Gunicorn, 3 workers |
 | Database | SQLite | SQLite | PostgreSQL |
-| Cache and sessions | LocMem, `cached_db` | LocMem, `cached_db` | Redis cache, once the client is installed |
+| Cache and sessions | LocMem, database sessions | LocMem, database sessions | Redis for both, once the client is installed |
 | Media bytes (`MEDIA_SERVE_MODE`) | Django (`django`) | Django (`django`) | Nginx internal location (`x-accel`) |
 | Profile | `scripts/switch_env.py development` | `production-demo` or `production-live` | `.env` by hand |
 
@@ -394,7 +394,6 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 | OQ-5 | Is a per-process cache acceptable with several workers? | Without Redis, rate limits, report ownership keys and the backup creation mutex are not shared. A report download can be refused by another worker |
 | OQ-6 | Pin PostgreSQL and Redis clients? | `settings.py` supports both; `requirements.txt` has neither |
 | OQ-7 | Should in-app backups expire? | Admins can delete an archive by hand, but nothing prunes old folders under `backups/` automatically |
-| OQ-9 | Correct the older documents? | `DEPLOYMENT.md` still describes a `django_redis` option and cache-only sessions that `settings.py` no longer uses. `CLAUDE.md` omits `RatelimitMiddleware`. `AGENTS.md` still says `db.sqlite3` is tracked |
 | OQ-10 | Do video seeking and the PDF preview work in Safari and Firefox? | Media delivery changed on 2026-12-24 and was tried in Chrome only. `institution/media_serving.py` handles ranges and ETags itself |
 
 ## Keeping this document current
@@ -420,3 +419,4 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 |---|---|---|
 | 2026-12-24 | `c198f07` | First version, written from the code |
 | 2026-12-24 | `b9962f8` | Media delivery through `MEDIA_SERVE_MODE`, false `clean` scan results reset, infected files refused, inline PDF preview. Settled: OQ-1 (Django sends the bytes on cPanel, so `X-Accel-Redirect` is not needed), OQ-2 (the Normal filter works), OQ-8 (Close Referral posts from a form with a CSRF token). Added OQ-10 |
+| 2026-12-25 | `9f30147` | Without Redis, sessions are read from the database only, so a session ended by one worker ends in all of them. Settled: OQ-9 (`CLAUDE.md` lists `RatelimitMiddleware`, `AGENTS.md` no longer says `db.sqlite3` is tracked, and `DEPLOYMENT.md` describes the current Redis cache and session settings) |
