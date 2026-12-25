@@ -10,3 +10,51 @@
 - **F-216** Old per-user subscription rows can overwrite the global one [users/models.py:878-885] — Saving any leftover row writes over row 1. Settle by counting `Subscription` rows in each deployed database. Evidence: `CODE_REVIEW_REPORT.md`, source 07.23.
 - **F-217** The rich-text editor route may fail [ndas/urls.py:20] — `djrichtextfield` is routed but not installed as an app. Settle by opening `/djrichtextfield/init.js` once. Evidence: `CODE_REVIEW_REPORT.md`, source 09.25.
 - **F-218** Real .doc files may be refused [ndas/custom_codes/validators.py:419,452-476] — A test header was detected as `application/CDFV2`, which is not allowed. Settle by uploading two or three real `.doc` files. Evidence: `CODE_REVIEW_REPORT.md`, source 09.26.
+
+## Deferred from: split of the code review fixes (2026-12-25)
+
+- source_plan: none
+  summary: Fix story CR-02 (Backup and restore) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-001, F-002, F-003, F-011, F-024. Fix: F-030, F-031, F-032, F-033, F-034, F-035, F-077, F-078, F-079, F-080, F-081, F-082, F-083, F-084, F-190.
+- source_plan: none
+  summary: Fix story CR-03 (Patient pages, search and lists) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-012. Fix: F-036, F-037, F-038, F-039, F-040, F-041, F-042, F-085, F-086, F-087, F-088, F-089, F-090, F-091, F-092, F-093, F-094, F-095, F-096, F-097, F-098, F-099, F-100, F-101, F-191, F-192, F-193, F-194.
+- source_plan: none
+  summary: Fix story CR-04 (Assessment pages and records) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-043, F-044, F-045, F-046, F-102, F-103, F-104, F-105, F-106, F-107, F-108, F-109, F-110, F-195, F-196.
+- source_plan: none
+  summary: Fix story CR-05 (Accounts, login and audit) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-004. Fix: F-047, F-048, F-049, F-050, F-051, F-052, F-111, F-112, F-113, F-114, F-115, F-116, F-117, F-118, F-119, F-120, F-121, F-122, F-123, F-124, F-125, F-197, F-198.
+- source_plan: none
+  summary: Fix story CR-06 (Institutions and subscriptions) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-013. Fix: F-053, F-126, F-127, F-128, F-129, F-130, F-131, F-132, F-133, F-199, F-200.
+- source_plan: none
+  summary: Fix story CR-07 (Referrals and notifications) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-014. Fix: F-054, F-055, F-056, F-057, F-058, F-059, F-134, F-135, F-136, F-137, F-138, F-139, F-140, F-141, F-201.
+- source_plan: none
+  summary: Fix story CR-08 (Video, attachments and record admin) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-005, F-015. Fix: F-060, F-061, F-142, F-143, F-144, F-145, F-146, F-147, F-148, F-149, F-150, F-151, F-152, F-202.
+- source_plan: none
+  summary: Fix story CR-09 (Reports and exports) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-006, F-016, F-017, F-018, F-019, F-020. Fix: F-062, F-063, F-064, F-065, F-066, F-067, F-068, F-153, F-154, F-155, F-156, F-157, F-158, F-203.
+- source_plan: none
+  summary: Fix story CR-10 (Shared code: text cleaning, errors, logging) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-069, F-159, F-160, F-161, F-162, F-163, F-164, F-165, F-166, F-204, F-205.
+- source_plan: none
+  summary: Fix story CR-11 (Problem list) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-070, F-167, F-168, F-169, F-170, F-171, F-206.
+- source_plan: none
+  summary: Fix story CR-12 (Page shell and shared interface) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-071, F-172, F-173, F-174, F-175, F-176, F-177, F-178, F-179, F-207, F-208.
+- source_plan: none
+  summary: Fix story CR-13 (Deployment, settings and documents) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-072, F-073, F-180, F-181, F-182, F-183, F-184, F-209.
+- source_plan: none
+  summary: Fix story CR-14 (Tests) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-185, F-186, F-187, F-188, F-189.
+- source_plan: none
+  summary: Fix story CR-15 (Clinical rules) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-007, F-008, F-009, F-010, F-021, F-022, F-023, F-025. Fix: none.
+- source_plan: none
+  summary: Fix story CR-16 (Code cleanup) from `CODE_REVIEW_REPORT.md`.
+  evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-210.
