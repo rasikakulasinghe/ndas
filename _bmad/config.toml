@@ -4,9 +4,9 @@ output_folder = "{project-root}/_bmad-output"
 
 [modules.tea]
 test_artifacts = "{project-root}/_bmad-output/test-artifacts"
-tea_use_playwright_utils = "true"
-tea_use_pactjs_utils = "true"
-tea_pact_mcp = "mcp"
+tea_use_playwright_utils = "false"
+tea_use_pactjs_utils = "false"
+tea_pact_mcp = "none"
 tea_browser_automation = "auto"
 tea_execution_mode = "auto"
 tea_capability_probe = "true"
