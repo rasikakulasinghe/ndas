@@ -2,13 +2,16 @@
 Performance benchmarking script for NDAS dashboard.
 
 Measures query count and response time before/after optimizations.
+
+Development only: refuses to run when DEBUG=False. The test data and the
+benchmark run in one transaction that is always rolled back, so nothing stays
+in the database.
 """
 
 import os
 import sys
 import django
 import time
-from datetime import datetime
 
 # Setup Django environment
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -17,11 +20,13 @@ django.setup()
 
 from django.test import Client, RequestFactory
 from django.contrib.auth import get_user_model
-from django.db import connection, reset_queries
+from django.db import connection, reset_queries, transaction
 from django.conf import settings
+from django.utils import timezone
 
-from patients.models import Patient, GMAssessment, Video
+from patients.models import Patient, GMAssessment
 from patients.views import dashboard
+from video.models import Video
 
 User = get_user_model()
 
@@ -40,7 +45,7 @@ def create_test_data(num_patients=100):
         }
     )
     if created:
-        user.set_password('benchmark123')
+        user.set_unusable_password()
         user.save()
 
     # Create patients
@@ -51,33 +56,35 @@ def create_test_data(num_patients=100):
             defaults={
                 'baby_name': f'Benchmark Baby {i}',
                 'mother_name': f'Benchmark Mother {i}',
-                'dob_tob': datetime.now(),
-                'gender': 'M' if i % 2 == 0 else 'F',
+                'dob_tob': timezone.now(),
+                'gender': 'Male' if i % 2 == 0 else 'Female',
                 'pog_wks': 38,
                 'pog_days': i % 7,
                 'birth_weight': 3000 + (i * 10),
+                'ofc': 34,
+                'mo_delivery': 'Normal vaginal delivery (NVD)',
+                'tp_mobile': '0771234567',
                 'added_by': user,
             }
         )
         if created:
             patients_created += 1
 
-            # Add some assessments and videos
+            # Add some videos and their assessments (an assessment needs a video)
             if i % 5 == 0:
-                GMAssessment.objects.get_or_create(
-                    patient=patient,
-                    defaults={
-                        'date_of_assessment': datetime.now(),
-                        'added_by': user,
-                    }
-                )
-
-            if i % 10 == 0:
-                Video.objects.get_or_create(
+                video, _ = Video.objects.get_or_create(
                     patient=patient,
                     title=f'Video for {patient.baby_name}',
                     defaults={
-                        'recorded_on': datetime.now(),
+                        'recorded_on': timezone.now(),
+                        'added_by': user,
+                    }
+                )
+                GMAssessment.objects.get_or_create(
+                    patient=patient,
+                    video_file=video,
+                    defaults={
+                        'date_of_assessment': timezone.now(),
                         'added_by': user,
                     }
                 )
@@ -203,11 +210,17 @@ def main():
     print("  NDAS Dashboard Performance Benchmark")
     print("="*60)
 
-    # Create test data
-    user = create_test_data(num_patients=100)
+    # Before any write: this creates a superuser and patients
+    if not settings.DEBUG:
+        sys.exit("Refusing to run: DEBUG=False. This benchmark is for development databases only.")
 
-    # Run benchmark
-    results = benchmark_dashboard(user, num_runs=5)
+    with transaction.atomic():
+        try:
+            user = create_test_data(num_patients=100)
+            results = benchmark_dashboard(user, num_runs=5)
+        finally:
+            # Success or failure, keep nothing
+            transaction.set_rollback(True)
 
     print_results(results, "📊 DASHBOARD PERFORMANCE RESULTS (AFTER OPTIMIZATION)")
 

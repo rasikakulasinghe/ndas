@@ -23,6 +23,11 @@
 
 set -e  # Exit on error
 
+# Everything this script creates (database copies, media archives, logs) is
+# private to this account. Files that other users must read, i.e. static files
+# and the virtual environment, are made in a "umask 022" subshell instead.
+umask 077
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -83,7 +88,7 @@ activate_venv() {
         print_success "Virtual environment activated"
     else
         print_warning "Virtual environment not found. Creating one..."
-        python3 -m venv venv
+        ( umask 022; python3 -m venv venv )
         source venv/bin/activate
         print_success "Virtual environment created and activated"
     fi
@@ -91,18 +96,43 @@ activate_venv() {
 
 install_dependencies() {
     print_info "Installing Python dependencies..."
-    pip install --upgrade pip
-    pip install -r requirements.txt
+    # The service may run as another user, which must be able to read these
+    ( umask 022; pip install --upgrade pip && pip install -r requirements.txt )
     print_success "Dependencies installed"
 }
 
-create_directories() {
-    print_info "Creating necessary directories..."
-    mkdir -p logs
-    mkdir -p media
-    mkdir -p backups
-    chmod 755 logs media backups
-    print_success "Directories created"
+# Create the private folders, and make secrets and patient data owner-only.
+# Failures (e.g. a folder owned by the web server user) warn instead of stopping
+# an update halfway.
+secure_private_files() {
+    local failed=0 file
+
+    print_info "Creating and securing private directories..."
+    mkdir -p logs media backups private_reports
+    chmod 700 logs media backups private_reports || failed=1
+
+    for file in .env db.sqlite3 db.sqlite3-wal db.sqlite3-shm db.sqlite3-journal; do
+        if [ -f "$file" ]; then
+            chmod 600 "$file" || failed=1
+        fi
+    done
+    find backups -type f -exec chmod 600 {} + || failed=1
+    # Old .env copies made by scripts/switch_env.py hold real secrets
+    if [ -d ".env_backups" ]; then
+        chmod 700 .env_backups || failed=1
+        find .env_backups -type f -exec chmod 600 {} + || failed=1
+    fi
+
+    if [ "$failed" -eq 0 ]; then
+        print_success "Owner-only in this app root: logs/, media/, backups/, private_reports/, .env, .env_backups/ and the SQLite database"
+    else
+        print_warning "Some private files could NOT be secured (see above). Other accounts may be able to read them."
+        print_warning "As their owner or with sudo: folders 700, files 600."
+    fi
+
+    if [ -f ".env" ] && grep -qE '^[[:space:]]*MEDIA_ROOT[[:space:]]*=.*public_html' .env; then
+        print_warning "MEDIA_ROOT in .env is inside public_html: patient files may be public. See DEPLOYMENT.md 1.6.3."
+    fi
 }
 
 run_migrations() {
@@ -113,7 +143,8 @@ run_migrations() {
 
 collect_static() {
     print_info "Collecting static files..."
-    python manage.py collectstatic --noinput
+    # The web server must be able to read these, so not with umask 077
+    ( umask 022; python manage.py collectstatic --noinput )
     print_success "Static files collected"
 }
 
@@ -192,7 +223,7 @@ setup_deployment() {
     check_env_file
     activate_venv
     install_dependencies
-    create_directories
+    secure_private_files
     run_migrations
     collect_static
 
@@ -224,6 +255,9 @@ update_deployment() {
         exit 0
     fi
 
+    # Before the backup: it needs the backups folder
+    secure_private_files
+
     # Backup before update
     print_info "Creating backup before update..."
     backup_database
@@ -237,6 +271,9 @@ update_deployment() {
     collect_static
     deployment_check
 
+    print_warning ".env is readable only by its owner. If the service runs as another user, give"
+    print_warning "that user read access BEFORE restarting, or the app will not start. For example:"
+    echo "  sudo chgrp www-data .env && sudo chmod 640 .env"
     print_info "\nWould you like to restart services? (y/n)"
     read -r response
     if [[ "$response" =~ ^[Yy]$ ]]; then
@@ -250,7 +287,7 @@ update_deployment() {
 full_backup() {
     print_header "Creating Full Backup"
 
-    mkdir -p backups
+    secure_private_files
     backup_database
     backup_media
 

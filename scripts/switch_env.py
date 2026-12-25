@@ -43,7 +43,6 @@ no such bootstrap dependency, so it can repair a broken `.env`.
 
 import argparse
 import os
-import shutil
 import sys
 from datetime import datetime
 
@@ -141,8 +140,29 @@ def _unique_backup_path(name_prefix):
     return candidate
 
 
+def _copy_private(source_path, target_path):
+    """Copy source_path over target_path, readable only by the owner (0600).
+
+    The mode is set before any content is written, so a secret is never in a
+    file that other accounts on a shared host can read. Raises OSError; if the
+    mode can't be set, the target's content is unchanged. (Windows ignores
+    these modes.)
+    """
+    with open(source_path, 'rb') as fh:
+        content = fh.read()
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, 'O_BINARY', 0)
+    with os.fdopen(os.open(target_path, flags, 0o600), 'wb') as fh:
+        # The mode given to os.open() is ignored for a file that already exists.
+        os.chmod(target_path, 0o600)
+        fh.truncate()
+        fh.write(content)
+
+
 def _backup_existing_file(target_path, name_prefix):
     """Back up target_path (if present) to BACKUP_DIR.
+
+    The folder is made 0700 and the backup 0600, because an old .env holds
+    real secrets.
 
     Returns the backup path, or None if there was nothing to back up.
     Raises SwitchEnvError if the backup directory can't be created or the
@@ -153,16 +173,17 @@ def _backup_existing_file(target_path, name_prefix):
         return None
 
     try:
-        os.makedirs(BACKUP_DIR, exist_ok=True)
+        os.makedirs(BACKUP_DIR, mode=0o700, exist_ok=True)
+        os.chmod(BACKUP_DIR, 0o700)
     except OSError as exc:
         raise SwitchEnvError(
-            f'could not create backup directory {BACKUP_DIR}: {exc}'
+            f'could not create private backup directory {BACKUP_DIR}: {exc}'
         ) from exc
 
     backup_path = _unique_backup_path(name_prefix)
 
     try:
-        shutil.copyfile(target_path, backup_path)
+        _copy_private(target_path, backup_path)
     except OSError as exc:
         raise SwitchEnvError(
             f'could not write backup file {backup_path}: {exc}'
@@ -229,7 +250,7 @@ def switch_env(mode):
         return 1
 
     try:
-        shutil.copyfile(template_path, TARGET_ENV)
+        _copy_private(template_path, TARGET_ENV)
     except OSError as exc:
         print(f'ERROR: could not write {TARGET_ENV}: {exc}', file=sys.stderr)
         if backup_path:
@@ -260,6 +281,10 @@ def switch_env(mode):
         for key in PRODUCTION_REVIEW_ITEMS:
             print(f'  - {key}')
         print('')
+        print('REMINDER: the app will not start until SECRET_KEY is set to a new random key. Generate one with:')
+        print('  python -c "from django.core.management.utils import get_random_secret_key; '
+              'print(get_random_secret_key())"')
+        print('')
         print('REMINDER: switching .env alone does not touch static files. Run, in this app root:')
         print('  python manage.py collectstatic --noinput')
         print('Skipping this leaves old/missing files in STATIC_ROOT, which renders as broken')
@@ -274,10 +299,16 @@ def switch_env(mode):
 
     if mode in ('production-demo', 'production-live'):
         print('')
-        print('REMINDER: confirm STATIC_ROOT and MEDIA_ROOT in .env were updated for this')
-        print('domain\'s own public_html folder (the template ships with an example cPanel')
-        print('username/path) before running collectstatic -- collectstatic silently writes to')
-        print('whatever STATIC_ROOT currently resolves to, including a wrong or default path.')
+        print('REMINDER: confirm STATIC_ROOT in .env was updated for this domain\'s own public_html')
+        print('folder (the template ships with an example cPanel username/path) before running')
+        print('collectstatic -- collectstatic silently writes to whatever STATIC_ROOT currently')
+        print('resolves to, including a wrong or default path.')
+
+    if mode in ('production', 'production-demo', 'production-live'):
+        print('')
+        print('REMINDER: MEDIA_ROOT holds patient files. Point it at this app root\'s own media/')
+        print('folder, never inside public_html: Apache serves files there without a login.')
+        print('If this site already has media in public_html, see DEPLOYMENT.md 1.6.3.')
 
     if mode in PASSENGER_WSGI_MODES:
         try:

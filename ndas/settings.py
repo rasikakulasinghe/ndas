@@ -1,4 +1,5 @@
 from pathlib import Path
+import hashlib
 import os
 import sys
 from django.contrib.messages import constants as messages
@@ -13,6 +14,29 @@ SECRET_KEY = config('SECRET_KEY')
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = config('DEBUG', default=False, cast=bool)
+
+# Keys printed in this repository are public, so production refuses them. The
+# markers catch every template and guide sample; the development key has none of
+# them, so it is matched by its SHA-256 digest to keep the key itself out of here.
+_PLACEHOLDER_KEY_MARKERS = (
+    'change-this',
+    'change-in-production',
+    'your-secret-key',
+    'generated-secret-key',
+    'not-for-production',
+)
+_DEVELOPMENT_KEY_SHA256 = 'e4b8bfed01617879813290fa1ce68d5a927cf42ffa3397738ae2efc98d5578df'
+if not DEBUG and (
+    any(marker in SECRET_KEY.lower() for marker in _PLACEHOLDER_KEY_MARKERS)
+    or hashlib.sha256(SECRET_KEY.strip().encode()).hexdigest() == _DEVELOPMENT_KEY_SHA256
+):
+    # Never put the value in this message: it ends up in server logs.
+    raise ImproperlyConfigured(
+        'SECRET_KEY is a placeholder or the public development key, which is not '
+        'allowed when DEBUG=False. Generate a new one and set it in .env: '
+        'python -c "from django.core.management.utils import get_random_secret_key; '
+        'print(get_random_secret_key())"'
+    )
 
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1', cast=Csv())
 
@@ -399,7 +423,9 @@ if DEBUG:
     CSP_BASE_URI = ("'self'",)
     CSP_FORM_ACTION = ("'self'",)
 else:
-    SECURE_HSTS_SECONDS = 31536000  # 1 year
+    # Browsers remember this for the whole period, so start small and raise it
+    # once HTTPS is proven (DEPLOYMENT.md 1.7).
+    SECURE_HSTS_SECONDS = config('SECURE_HSTS_SECONDS', default=3600, cast=int)
     # Production CSP - Strict policy with nonce-based inline scripts
     # 'unsafe-inline' allowed for styles (templates and libraries use inline styles)
     # No 'unsafe-inline' or 'unsafe-eval' for scripts for XSS protection

@@ -153,15 +153,22 @@ App", its own venv) rather than pointing both domains at one checkout:
   |-- ndas-demo/            # cPanel Python App root for demo.ndas.lk
   |   |-- .env               (from env files/.env.production.demo.example)
   |   |-- passenger_wsgi.py  (from passenger_wsgi.py.example)
+  |   |-- media/             (uploaded patient files -- private)
   |   `-- db.sqlite3
   |-- ndas-live/            # cPanel Python App root for ndas.lk
   |   |-- .env               (from env files/.env.production.live.example)
   |   |-- passenger_wsgi.py  (from passenger_wsgi.py.example)
+  |   |-- media/             (uploaded patient files -- private)
   |   `-- db.sqlite3
-  `-- public_html/
-      |-- demo.ndas.lk/{static,media}/
-      `-- ndas.lk/{static,media}/
+  `-- public_html/           # static files only, never media
+      |-- demo.ndas.lk/static/
+      `-- ndas.lk/static/
 ```
+
+> **Never put `media/` inside `public_html`.** Apache serves files there itself,
+> before the app runs, so patient videos and documents would open without a
+> login. If a site already has them there, follow
+> [1.6.3](#163-existing-sites-move-patient-files-out-of-public_html) now.
 
 Each app root is a full copy of this repo. Inside each one:
 
@@ -215,10 +222,11 @@ cp .env.production.example .env
 nano .env
 
 # Update these critical settings:
-# - SECRET_KEY (generate new one)
+# - SECRET_KEY (generate new one -- the app refuses to start in production
+#   with a sample key from this repository)
 # - ALLOWED_HOSTS (your domain)
 # - EMAIL settings
-# - STATIC_ROOT and MEDIA_ROOT paths
+# - STATIC_ROOT (in public_html) and MEDIA_ROOT (in the app root, NOT public_html)
 ```
 
 **Example .env for cPanel:**
@@ -229,13 +237,14 @@ DEBUG=False
 ALLOWED_HOSTS=yourdomain.com,www.yourdomain.com
 
 STATIC_ROOT=/home/username/public_html/yourdomain.com/static/
-MEDIA_ROOT=/home/username/public_html/yourdomain.com/media/
+MEDIA_ROOT=/home/username/ndas/media/
 
 EMAIL_HOST=mail.yourdomain.com
 EMAIL_HOST_USER=noreply@yourdomain.com
 EMAIL_HOST_PASSWORD=your-password
 
 SECURE_SSL_REDIRECT=True
+SECURE_HSTS_SECONDS=3600
 SESSION_COOKIE_SECURE=True
 CSRF_COOKIE_SECURE=True
 ```
@@ -257,8 +266,10 @@ pip install -r requirements.txt
 ```bash
 # Create necessary directories
 mkdir -p /home/username/public_html/yourdomain.com/static
-mkdir -p /home/username/public_html/yourdomain.com/media
-mkdir -p logs
+
+# Private folders, in the app root -- never in public_html
+mkdir -p /home/username/ndas/media /home/username/ndas/logs /home/username/ndas/backups
+chmod 700 /home/username/ndas/media /home/username/ndas/logs /home/username/ndas/backups
 
 # Run migrations
 python manage.py migrate
@@ -273,15 +284,28 @@ python manage.py createsuperuser
 ### 1.5 Configure File Permissions
 
 ```bash
-# Set proper permissions
+# Code
 chmod 755 /home/username/ndas
 chmod 644 /home/username/ndas/*.py
-chmod 600 /home/username/ndas/.env
-chmod 644 /home/username/ndas/db.sqlite3
-chmod -R 755 /home/username/public_html/yourdomain.com/static
-chmod -R 755 /home/username/public_html/yourdomain.com/media
-chmod -R 755 logs
+
+# Private: secrets and patient data, readable only by your account
+chmod 600 /home/username/ndas/.env /home/username/ndas/db.sqlite3
+mkdir -p /home/username/ndas/private_reports   # generated patient reports, see 1.8.2
+chmod 700 /home/username/ndas/media /home/username/ndas/logs /home/username/ndas/backups /home/username/ndas/private_reports
+if [ -d /home/username/ndas/.env_backups ]; then   # old .env copies made by switch_env.py
+  chmod 700 /home/username/ndas/.env_backups
+  find /home/username/ndas/.env_backups -type f -exec chmod 600 {} +
+fi
+mkdir -p /home/username/backups && chmod 700 /home/username/backups   # used by the cron jobs in 1.8
+
+# Public: Apache must be able to read the static files
+chmod -R u=rwX,go=rX /home/username/public_html/yourdomain.com/static
 ```
+
+On a shared host, other accounts may be able to read any file that is not
+private. `deploy.sh` (`setup`, `update` and `backup`) applies the private modes
+to `.env`, `.env_backups/`, the SQLite database, `media/`, `logs/`, `backups/` and
+`private_reports/` in the app root.
 
 ### 1.6 Create Passenger WSGI
 
@@ -360,11 +384,141 @@ made before that migration cannot be restored after it (see
 [Update Procedure](#update-procedure)). Scan files on the staff computers if
 you need that protection.
 
+### 1.6.3 Existing Sites: Move Patient Files Out of `public_html`
+
+Earlier versions of this guide and of the cPanel profiles put `MEDIA_ROOT` in
+`public_html/<domain>/media/`. Do this once for each site, demo included.
+
+**1. Check whether files are public.** Log in, open a known video or attachment
+and copy its `/media/...` address. Open that address in a private browser window
+where you are not logged in. The login page or a 403 is correct. If the file
+opens, patient files are public: do the next steps at once, and tell the person
+responsible for data protection. Move the files even if the check looks fine.
+
+**2. Check `SECRET_KEY` before you deploy this version.** The new code does not
+start with `DEBUG=False` and a sample key or the development key. In the app root,
+before you pull or upload the new code, because Passenger may start a new worker
+at any time (this does not print the key):
+
+```bash
+dev_key=$(grep '^SECRET_KEY=' "env files/.env.development.example" | tr -d '\r')
+if grep -qiE '^[[:space:]]*SECRET_KEY[[:space:]]*=.*(change-this|change-in-production|your-secret-key|generated-secret-key|not-for-production)' .env \
+   || grep -qF -- "${dev_key#SECRET_KEY=}" .env; then
+  echo "REPLACE SECRET_KEY before deploying"
+else
+  echo "SECRET_KEY is fine"
+fi
+```
+
+Also look at the environment variables on cPanel's "Setup Python App" page: a
+`SECRET_KEY` there overrides `.env`. To replace the key, generate one with this
+command and put it in `.env`:
+
+```bash
+python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
+
+**Changing the key logs everyone out and voids open password-reset links**, so
+pick a quiet time and tell the users.
+
+**3. Stop the app** ("Setup Python App" → Stop) so that no upload is lost.
+Then copy the database and archive the old media folder. `deploy.sh backup` does
+not include media that is still in `public_html`. The archive needs as much free
+disk space as the media folder:
+
+```bash
+(
+  umask 077
+  mkdir -p /home/username/backups/before-media-move
+  chmod 700 /home/username/backups /home/username/backups/before-media-move
+  cd /home/username/backups/before-media-move
+  sqlite3 /home/username/ndas/db.sqlite3 ".backup 'db.sqlite3'"
+  tar -cf media.tar -C /home/username/public_html/yourdomain.com media
+)
+```
+
+Check the backup before you go on. The first command must print `ok`, and the two
+counts must be the same:
+
+```bash
+sqlite3 /home/username/backups/before-media-move/db.sqlite3 "PRAGMA integrity_check;"
+tar -tf /home/username/backups/before-media-move/media.tar | wc -l
+find /home/username/public_html/yourdomain.com/media | wc -l
+```
+
+**4. Move the files.** Both folders are normally on the same disk, so this is
+immediate and needs no extra space:
+
+```bash
+mv -T /home/username/public_html/yourdomain.com/media /home/username/ndas/media
+chmod 700 /home/username/ndas/media
+```
+
+If `mv` says "Directory not empty", the app root already has files in `media/`.
+Merge instead, without overwriting anything:
+
+```bash
+cp -an /home/username/public_html/yourdomain.com/media/. /home/username/ndas/media/
+chmod 700 /home/username/ndas/media
+# Lists files that are missing or different; must print nothing about public_html
+diff -rq /home/username/public_html/yourdomain.com/media /home/username/ndas/media
+```
+
+After a merge the old copy stays public until step 7, so do not stop halfway.
+
+Do not leave a symbolic link to the new folder in `public_html`: Apache would
+serve the files through it.
+
+**5. Change `.env`:**
+
+```env
+MEDIA_ROOT=/home/username/ndas/media/
+SECURE_HSTS_SECONDS=3600
+SECURE_HSTS_INCLUDE_SUBDOMAINS=False
+SECURE_HSTS_PRELOAD=False
+```
+
+If the site was set up from `env files/.env.production.example`, also change that
+mailbox's password at the mail host and put the new one in `EMAIL_HOST_PASSWORD`.
+The old password was in that file and is still in the git history.
+
+On the demo site also set `DEBUG=False` and `LOG_LEVEL=INFO`. Then set the private
+permissions from [1.5](#15-configure-file-permissions).
+
+**6. Start the app and check again.** Logged in: play a video and open an
+attachment. Logged out, in a private window: the address from step 1 must show
+the login page or a 403.
+
+**7. Remove the old folder**, only after step 6 works. After `mv` it is already
+gone. After a merge, delete it, and look for other copies (old backups, zip
+files) in `public_html`:
+
+```bash
+rm -rf /home/username/public_html/yourdomain.com/media
+```
+
 ### 1.7 Setup SSL Certificate
 
 1. Go to cPanel → SSL/TLS Status
 2. Run AutoSSL or install Let's Encrypt certificate
 3. Verify HTTPS works before enabling redirects
+
+**Raise HSTS in steps.** `SECURE_HSTS_SECONDS` tells browsers to refuse plain
+HTTP for this domain for that many seconds after each visit. Browsers remember
+it, so a certificate problem locks visitors out until it runs out.
+
+| Step | `SECURE_HSTS_SECONDS` | Move on when |
+|------|-----------------------|--------------|
+| 1 | `3600` (1 hour, the default) | HTTPS works on every page for a few days |
+| 2 | `604800` (1 week) | A week without certificate problems |
+| 3 | `31536000` (1 year) | The certificate has renewed itself at least once |
+
+Restart the app after each change. Keep `SECURE_HSTS_INCLUDE_SUBDOMAINS=False`
+unless every subdomain works over HTTPS (for `ndas.lk` that includes the demo and
+mail hosts), and `SECURE_HSTS_PRELOAD=False`, because preloading is very hard to
+undo. To back out, set `SECURE_HSTS_SECONDS=0`; each browser forgets the old value
+on its next HTTPS visit. `check --deploy` warns about subdomains and preload
+being off; that is expected.
 
 ### 1.8 Configure Cron Jobs
 
@@ -463,8 +617,8 @@ removes them. Delete both folders after upgrading, using this site's own
 `MEDIA_ROOT` (keep `media/reports/logos/`, which is still in use):
 
 ```bash
-rm -rf /home/username/public_html/yourdomain.com/media/reports/temp
-rm -rf /home/username/public_html/yourdomain.com/media/exports
+rm -rf /home/username/ndas/media/reports/temp
+rm -rf /home/username/ndas/media/exports
 ```
 
 Old media backups may contain copies of them too.
@@ -595,6 +749,7 @@ EMAIL_HOST_PASSWORD=your-app-password
 
 SECURE_SSL_REDIRECT=True
 SECURE_PROXY_SSL_HEADER=True
+SECURE_HSTS_SECONDS=3600
 SESSION_COOKIE_SECURE=True
 CSRF_COOKIE_SECURE=True
 
@@ -760,6 +915,8 @@ sudo certbot --nginx -d yourdomain.com -d www.yourdomain.com
 sudo certbot renew --dry-run
 ```
 
+Then raise `SECURE_HSTS_SECONDS` in steps, as in [1.7](#17-setup-ssl-certificate).
+
 ### 2.8 Setup Automated Backups
 
 Add to crontab (`sudo crontab -e`):
@@ -865,7 +1022,7 @@ On cPanel Passenger hosting specifically, a 500 with nothing in
 Check, in order:
 1. `passenger_wsgi.py` exists in this app root (see [1.6](#16-create-passenger-wsgi)) and matches `passenger_wsgi.py.example` verbatim -- it should contain nothing but `sys.path.insert(...)` and `from ndas.wsgi import application`. If it contains an `os.execl()`/`INTERP` re-exec, that's the 2026-09-06 incident recurring: delete it and re-copy from `passenger_wsgi.py.example` (or re-run `switch_env.py <mode>` in this app root).
 2. Check the domain's dedicated Passenger log (the path in cPanel's "Setup Python App" → "Passenger log file" field, e.g. `~/logs/passenger-demo.log` -- separate from `django.log` and from the account's general Apache error log). If every spawn attempt logs a lone `tput: No value for $TERM and no -T specified` line and nothing else (no traceback), that confirms the WSGI script is dying before Python code runs -- see point 1.
-3. `.env` exists in this app root and was switched to the right profile (`python scripts/switch_env.py production-demo` or `production-live`) -- settings.py has no fallback for a missing `SECRET_KEY`.
+3. `.env` exists in this app root and was switched to the right profile (`python scripts/switch_env.py production-demo` or `production-live`) -- settings.py has no fallback for a missing `SECRET_KEY`, and with `DEBUG=False` it refuses a sample or development key (`ImproperlyConfigured: SECRET_KEY is a placeholder...`): generate a new one.
 4. `ALLOWED_HOSTS` in `.env` exactly matches the domain being requested (`demo.ndas.lk` vs `ndas.lk` -- a mismatch here is a 400, not always a 500, but check it anyway).
 5. cPanel's "Setup Python App" page for this domain shows the app as running, its "Application root" matches where `passenger_wsgi.py` actually lives, and its "Python version" is 3.11+ (`requirements.txt` pins `Django~=5.2.0`, which needs 3.10+; don't try to install Django 6.0 here -- it needs Python >=3.12, which this host doesn't offer).
 
@@ -960,6 +1117,9 @@ pg_dump -U ndas_user ndas_production > backup_pre_update.sql
 # 2. Pull latest code
 cd /opt/ndas
 git pull origin main
+#    Then check SECRET_KEY in .env (1.6.3, step 2): the app does not start with a
+#    sample or development key. Changing it logs everyone out and voids open
+#    password-reset links. On cPanel also check where the media files are (1.6.3).
 
 # 3. Update dependencies
 source venv/bin/activate
@@ -1025,6 +1185,6 @@ sudo systemctl start ndas
 
 ---
 
-**Last Updated**: 2026-10-14
+**Last Updated**: 2026-12-25
 **Version**: 1.3
 **Rasika Kulasinghe**

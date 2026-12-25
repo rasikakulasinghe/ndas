@@ -18,9 +18,11 @@ import importlib
 import io
 import os
 import shutil
+import stat
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 if SCRIPTS_DIR not in sys.path:
@@ -271,6 +273,81 @@ class TestMissingTemplate(SwitchEnvTestCase):
         self.assertEqual(self._read_target_env(), original_content)
         self.assertEqual(self._backup_files(), [], 'a failed switch must not leave a backup either')
         self.assertIn(missing_template_path, err.getvalue())
+
+
+class TestPrivateFiles(SwitchEnvTestCase):
+    """.env and its backups hold real secrets: only the owner may read them."""
+
+    def _mode(self, path):
+        return stat.S_IMODE(os.stat(path).st_mode)
+
+    @unittest.skipUnless(os.name == 'posix', 'Windows ignores POSIX file modes')
+    def test_env_backup_and_folder_are_owner_only(self):
+        self._write_target_env('MODE=previous\n')
+        os.chmod(self.target_env, 0o644)
+        os.makedirs(self.backup_dir)
+        os.chmod(self.backup_dir, 0o755)
+        old_umask = os.umask(0o022)
+        self.addCleanup(os.umask, old_umask)
+
+        code, _, err = self._run_main(['production-live'])
+
+        self.assertEqual(code, 0, msg=f'stderr was: {err}')
+        self.assertEqual(self._mode(self.target_env), 0o600)
+        self.assertEqual(self._mode(self.backup_dir), 0o700)
+        backups = self._backup_files()
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(self._mode(os.path.join(self.backup_dir, backups[0])), 0o600)
+
+    @unittest.skipUnless(os.name == 'posix', 'Windows ignores POSIX file modes')
+    def test_new_env_is_owner_only(self):
+        old_umask = os.umask(0o022)
+        self.addCleanup(os.umask, old_umask)
+
+        code, _, err = self._run_main(['production'])
+
+        self.assertEqual(code, 0, msg=f'stderr was: {err}')
+        self.assertEqual(self._mode(self.target_env), 0o600)
+
+    def test_shorter_template_leaves_nothing_of_the_old_env(self):
+        self._write_target_env('OLD_SECRET=x\n' * 200)
+
+        code, _, err = self._run_main(['development'])
+
+        self.assertEqual(code, 0, msg=f'stderr was: {err}')
+        self.assertEqual(self._read_target_env(), self.template_contents['development'])
+
+    def test_chmod_failure_is_reported_and_leaves_env_untouched(self):
+        real_chmod = os.chmod
+        for failing in (self.backup_dir, self.target_env):
+            with self.subTest(failing=os.path.basename(failing)):
+                self._write_target_env('MODE=untouched\n')
+
+                def chmod(path, mode, _failing=failing, **kwargs):
+                    if path == _failing:
+                        raise PermissionError('not the owner')
+                    return real_chmod(path, mode, **kwargs)
+
+                with mock.patch.object(switch_env.os, 'chmod', chmod):
+                    code, _, err = self._run_main(['production'])
+
+                self.assertEqual(code, 1)
+                self.assertIn('not the owner', err)
+                self.assertEqual(self._read_target_env(), 'MODE=untouched\n')
+
+
+class TestProductionReminders(SwitchEnvTestCase):
+    def test_every_production_mode_says_the_key_is_required(self):
+        for mode in switch_env.PRODUCTION_MODES:
+            with self.subTest(mode=mode):
+                _, out, _ = self._run_main([mode])
+                self.assertIn('will not start until SECRET_KEY', out)
+
+    def test_cpanel_modes_keep_media_out_of_public_html(self):
+        for mode in ('production', 'production-demo', 'production-live'):
+            with self.subTest(mode=mode):
+                _, out, _ = self._run_main([mode])
+                self.assertIn('never inside public_html', out)
 
 
 if __name__ == '__main__':
