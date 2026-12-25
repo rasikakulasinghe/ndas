@@ -13,6 +13,7 @@ from django.urls import reverse
 
 from backup.models import BackupJob, RestoreUpload
 from backup.notifications import notify_job_finished
+from backup.tests.restore_helpers import IsolatedBaseDirMixin
 from institution.models import Institution
 from ndas.custom_codes.choice import (
     BackupJobScopeType, BackupJobStatus, BackupJobType, NotificationType, UserType,
@@ -22,8 +23,9 @@ from referral.models import Notification
 User = get_user_model()
 
 
-class NotifyJobFinishedTest(TestCase):
+class NotifyJobFinishedTest(IsolatedBaseDirMixin, TestCase):
     def setUp(self):
+        super().setUp()
         self.superadmin = User.objects.create_user(
             username='sa_notif', password='Testpass1!', position='Administrator',
             mobile_primary='0770000301', user_type=UserType.SUPERADMIN,
@@ -113,13 +115,14 @@ class NotifyJobFinishedTest(TestCase):
         self.assertEqual(job.status, BackupJobStatus.COMPLETED)
 
 
-class NotifyRestoreJobFinishedTest(TestCase):
+class NotifyRestoreJobFinishedTest(IsolatedBaseDirMixin, TestCase):
     """Story 2.3: a `restore` job's finish notification uses the
     RESTORE_COMPLETED/RESTORE_FAILED types, restore wording, and links to the
     upload's status page (not the backup page); a `pre_restore_snapshot` job
     never notifies at all."""
 
     def setUp(self):
+        super().setUp()
         self.superadmin = User.objects.create_user(
             username='sa_notif_r', password='Testpass1!', position='Administrator',
             mobile_primary='0770000321', user_type=UserType.SUPERADMIN,
@@ -241,8 +244,9 @@ class NotifyRestoreJobFinishedTest(TestCase):
 
 
 @override_settings(MULTI_INSTITUTION_ENABLED=True, RATELIMIT_ENABLE=False)
-class NotificationReachesBellTest(TestCase):
+class NotificationReachesBellTest(IsolatedBaseDirMixin, TestCase):
     def setUp(self):
+        super().setUp()
         self.superadmin = User.objects.create_user(
             username='sa_bell_bk', password='Testpass1!', position='Administrator',
             mobile_primary='0770000311', user_type=UserType.SUPERADMIN,

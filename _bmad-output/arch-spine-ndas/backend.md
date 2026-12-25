@@ -25,8 +25,9 @@ Middleware runs in this order (`ndas/settings.py`). Do not reorder it.
 | 10–12 | Messages, XFrameOptions, UserAgent | Flash messages, `DENY` framing (PDFs from `/media/` set `SAMEORIGIN`), device parsing |
 | 13 | `SubscriptionCheckMiddleware` | Global subscription; does nothing when multi-institution mode is on |
 | 14 | `InstitutionContextMiddleware` | Sets `request.institution`; enforces access and subscription |
-| 15 | `RatelimitMiddleware` | Turns a rate-limit refusal into the 429 page |
-| 16 | `SecurityHeadersValidationMiddleware` | Production only; logs missing headers |
+| 15 | `RestoreWriteGuardMiddleware` | Refuses clinical writes (503) while a full restore of that institution is pending or running |
+| 16 | `RatelimitMiddleware` | Turns a rate-limit refusal into the 429 page |
+| 17 | `SecurityHeadersValidationMiddleware` | Production only; logs missing headers |
 
 ```mermaid
 flowchart TD
@@ -113,12 +114,14 @@ Login, email verification, password reset, profile, session list and termination
 | Module | Responsibility |
 |---|---|
 | `views.py` | The only entry point: gate, scope, lock, disk check, launch |
+| `middleware.py` | Write guard during a full restore |
 | `job_lock.py` | Overlap rule and job creation |
 | `services.py` | Export plan (13 models), archive writing, checksums |
 | `restore_validation.py` | Staging and validation of uploads |
 | `restore_preview.py` | Preview, digest, confirm, cancel |
 | `restore_apply.py` | Full restore: verify, snapshot, preflight, replace, media. Resets archived scan results to `pending` unless `infected`, as does the import below |
 | `restore_import.py` | Date-scoped additive import |
+| `restore_liveness.py` | Heartbeat and committed marker of a running restore |
 | `export_stream.py` | Streaming JSON reader |
 | `restore_audit.py`, `notifications.py` | Audit record without patient data; user notification |
 
@@ -229,7 +232,9 @@ flowchart LR
     I --> A
 ```
 
-*Super admin only. Referral models and bookmarks are never restored.*
+*Super admin only. Referral models and bookmarks are never restored.* A full restore clears the patient link of sent referrals, and the move history, of patients the archive does not hold. Both are kept in `restore_result` of the snapshot job, and restoring that snapshot on the same system brings them back.
+
+A system-wide restore also empties institutions that the archive does not name. The preview lists them, and confirming needs a second acknowledgement.
 
 ### Patient move
 
@@ -242,7 +247,7 @@ In one transaction the patient's institution changes, files are linked or copied
 | `run_backup`, `run_restore`, `validate_restore_upload` | `backup` views only | Backup and restore work |
 | `run_report_export` | `reports` and `institution` views | Excel exports |
 | `extract_video_metadata` | `video` views | Duration and resolution |
-| `sweep_stale_jobs` | cron, every 15 min | Fails jobs with no progress for 30 minutes and frees their lock |
+| `sweep_stale_jobs` | cron, every 15 min | Fails jobs with no progress for 30 minutes, frees their lock and removes their partial archive or import spool |
 | `purge_report_files` | cron, hourly | Deletes expired reports |
 | `fix_video_durations` | by hand | Backfills video metadata |
 | `repair_moved_patient_media` | by hand | Repairs files of patients moved by older versions |

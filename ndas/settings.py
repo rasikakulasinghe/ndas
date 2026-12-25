@@ -78,6 +78,8 @@ MIDDLEWARE = [
     'django_user_agents.middleware.UserAgentMiddleware',
     'users.middleware.SubscriptionCheckMiddleware',
     'institution.middleware.InstitutionContextMiddleware',
+    # Needs request.institution: refuses clinical writes during a full restore.
+    'backup.middleware.RestoreWriteGuardMiddleware',
     # Last on purpose: turns django_ratelimit's Ratelimited into the 429 page
     # (RATELIMIT_VIEW) without changing the order of the security stack above.
     'django_ratelimit.middleware.RatelimitMiddleware',

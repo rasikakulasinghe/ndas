@@ -13,7 +13,6 @@ behavior (see tests/test_security.py) — here we only need the endpoint to
 be reachable with RATELIMIT_ENABLE=False, consistent with the rest of the
 suite's convention.
 """
-import shutil
 import threading
 from datetime import date
 from unittest import mock
@@ -23,7 +22,7 @@ from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
 from backup.models import BackupJob
-from backup.services import get_archive_dir
+from backup.tests.restore_helpers import IsolatedBaseDirMixin
 from institution.models import Institution
 from ndas.custom_codes.choice import BackupJobScopeType, BackupJobStatus, UserType
 
@@ -44,8 +43,9 @@ SUFFICIENT_DISK = (True, 0, 0, 10 ** 12)
 
 
 @STATIC_OVERRIDE
-class BackupTriggerViewTestBase(TestCase):
+class BackupTriggerViewTestBase(IsolatedBaseDirMixin, TestCase):
     def setUp(self):
+        super().setUp()
         self.superadmin = User.objects.create_user(
             username='sa_bk', password='Testpass1!', position='Administrator',
             mobile_primary='0770000010', user_type=UserType.SUPERADMIN,
@@ -66,13 +66,6 @@ class BackupTriggerViewTestBase(TestCase):
             mobile_primary='0770000012', user_type=UserType.USER, institution=self.inst,
         )
         self.url = reverse('backup:backup-create')
-
-    def tearDown(self):
-        # The view creates BASE_DIR/backups/<job_id>/ (for the run_backup.log
-        # file) as a real filesystem side effect even though Popen is mocked
-        # in these tests -- clean it up so test runs don't litter the repo.
-        for job in BackupJob.objects.all():
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
 
 
 class BackupTriggerAccessTest(BackupTriggerViewTestBase):
@@ -210,7 +203,7 @@ class BackupTriggerConcurrencyTest(BackupTriggerViewTestBase):
         mock_popen.assert_called_once()
 
 
-class BackupTriggerAtomicRaceTest(TransactionTestCase):
+class BackupTriggerAtomicRaceTest(IsolatedBaseDirMixin, TransactionTestCase):
     """
     Real-thread concurrency test (TransactionTestCase does real commits,
     unlike TestCase's savepoint-per-test) -- the naive exists()-then-create()
@@ -220,6 +213,7 @@ class BackupTriggerAtomicRaceTest(TransactionTestCase):
     what actually serializes the two threads here.
     """
     def setUp(self):
+        super().setUp()
         self.superadmin = User.objects.create_user(
             username='sa_bk_race', password='Testpass1!', position='Administrator',
             mobile_primary='0770000030', user_type=UserType.SUPERADMIN,
@@ -233,10 +227,6 @@ class BackupTriggerAtomicRaceTest(TransactionTestCase):
             mobile_primary='0770000031', user_type=UserType.ADMIN, institution=self.inst,
         )
         self.url = reverse('backup:backup-create')
-
-    def tearDown(self):
-        for job in BackupJob.objects.all():
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
 
     @override_settings(MULTI_INSTITUTION_ENABLED=True, RATELIMIT_ENABLE=False, STORAGES=TEST_STORAGES)
     @mock.patch('backup.views.subprocess.Popen')
@@ -303,7 +293,9 @@ class BackupTriggerLaunchFailureTest(BackupTriggerViewTestBase):
     RATELIMIT_ENABLE=True,
     STORAGES=TEST_STORAGES,
 )
-class BackupTriggerRateLimitTest(TestCase):
+
+
+class BackupTriggerRateLimitTest(IsolatedBaseDirMixin, TestCase):
     """
     Live rate-limit test (RATELIMIT_ENABLE=True, unlike every other test in
     this module, which disables it) -- the I/O matrix's 'rate limit
@@ -311,6 +303,7 @@ class BackupTriggerRateLimitTest(TestCase):
     presence or a disabled-limiter smoke test.
     """
     def setUp(self):
+        super().setUp()
         from django.core.cache import cache
         cache.clear()  # isolate this test's rate-limit counter from any other test's
 
@@ -328,10 +321,6 @@ class BackupTriggerRateLimitTest(TestCase):
         )
         self.url = reverse('backup:backup-create')
 
-    def tearDown(self):
-        for job in BackupJob.objects.all():
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
-
     @mock.patch('backup.views.subprocess.Popen')
     @mock.patch('backup.views.has_sufficient_disk_space', return_value=SUFFICIENT_DISK)
     def test_eleventh_request_in_a_minute_is_rejected(self, mock_disk, mock_popen):
@@ -348,13 +337,14 @@ class BackupTriggerRateLimitTest(TestCase):
 
 
 @STATIC_OVERRIDE
-class BackupScopeViewTestBase(TestCase):
+class BackupScopeViewTestBase(IsolatedBaseDirMixin, TestCase):
     """
     Story 1.2 -- super-admin system-wide / explicit multi-institution scope
     selection, non-superadmin scope-elevation coercion, and the overlap lock.
     """
 
     def setUp(self):
+        super().setUp()
         self.superadmin = User.objects.create_user(
             username='sa_scope1', password='Testpass1!', position='Administrator',
             mobile_primary='0770000040', user_type=UserType.SUPERADMIN,
@@ -382,10 +372,6 @@ class BackupScopeViewTestBase(TestCase):
         session['active_institution_id'] = active_institution.id
         session.save()
         return client
-
-    def tearDown(self):
-        for job in BackupJob.objects.all():
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
 
 
 class BackupScopeSuperadminTriggerTest(BackupScopeViewTestBase):
@@ -1001,12 +987,13 @@ class BackupStatusViewTest(BackupScopeViewTestBase):
         response = self._get()
         self.assertContains(response, 'Restore')
 
-    def test_pre_restore_snapshot_job_is_labelled_in_the_history(self):
+    def test_pre_restore_snapshot_job_is_hidden_from_an_institution_admin(self):
+        """F-024: the same rule as the history page."""
         from ndas.custom_codes.choice import BackupJobType
 
         self._job(BackupJobStatus.COMPLETED, progress=100, job_type=BackupJobType.PRE_RESTORE_SNAPSHOT)
         response = self._get()
-        self.assertContains(response, 'Pre-restore snapshot')
+        self.assertNotContains(response, 'Pre-restore snapshot')
 
     def test_plain_backup_job_has_no_job_type_badge(self):
         self._job(BackupJobStatus.COMPLETED, progress=100)
@@ -1016,10 +1003,11 @@ class BackupStatusViewTest(BackupScopeViewTestBase):
 
 
 @override_settings(MULTI_INSTITUTION_ENABLED=True, RATELIMIT_ENABLE=True, STORAGES=TEST_STORAGES)
-class BackupStatusRateLimitTest(TestCase):
+class BackupStatusRateLimitTest(IsolatedBaseDirMixin, TestCase):
     """The status endpoint has its own 30/m limit (polled far more than 10/m)."""
 
     def setUp(self):
+        super().setUp()
         from django.core.cache import cache
         cache.clear()
         self.superadmin = User.objects.create_user(

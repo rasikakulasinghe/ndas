@@ -16,12 +16,13 @@ import logging
 import os
 import shutil
 import zipfile
+from contextlib import contextmanager
 
 from django.apps import apps
 from django.conf import settings
 from django.core import serializers
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db import connection
+from django.db import connection, transaction
 from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 
@@ -282,7 +283,9 @@ def has_sufficient_disk_space(institution_or_institutions=None, system_wide=Fals
 def _copy_media_file(zf, file_field):
     """
     Chunked copy of one media file into the open zip — never a whole-file
-    .read(). Returns (skip_reason_or_None, checksum_or_None, arcname):
+    .read(). An error while READING the source skips that file and leaves no
+    member for it in the archive; an error while WRITING the archive (a full
+    disk) propagates and fails the export. Returns (skip_reason_or_None, checksum_or_None, arcname):
 
       - `arcname` (the "media/<name>" string this file was/would be written
         under) is always returned, computed exactly once here, so callers
@@ -311,17 +314,53 @@ def _copy_media_file(zf, file_field):
         logger.warning("Backup export: media file missing on disk (%s); skipping.", source_path)
         return f"{file_field.name}: file missing on disk", None, arcname
 
-    hasher = hashlib.sha256()
     try:
-        with open(source_path, "rb") as src, zf.open(arcname, "w") as dest:
-            while chunk := src.read(COPY_CHUNK_SIZE):
-                hasher.update(chunk)
-                dest.write(chunk)
+        src = open(source_path, "rb")
     except OSError as e:
-        logger.exception("Backup export: failed to copy media file %s", source_path)
+        logger.exception("Backup export: failed to open media file %s", source_path)
         return f"{file_field.name}: copy failed ({e})", None, arcname
 
+    hasher = hashlib.sha256()
+    read_error = None
+    with src, zf.open(arcname, "w") as dest:
+        while True:
+            try:
+                chunk = src.read(COPY_CHUNK_SIZE)
+            except OSError as e:
+                logger.exception("Backup export: failed to read media file %s", source_path)
+                read_error = e
+                break
+            if not chunk:
+                break
+            hasher.update(chunk)
+            dest.write(chunk)
+
+    if read_error is not None:
+        _drop_member(zf, arcname)
+        return f"{file_field.name}: copy failed ({read_error})", None, arcname
     return None, hasher.hexdigest(), arcname
+
+
+def _drop_member(zf, arcname):
+    """Leave the just-written, incomplete `arcname` out of the archive's
+    directory: a partial member that the manifest does not list would make the
+    whole archive unrestorable. Its bytes stay in the file as unused space."""
+    zf.filelist.remove(zf.NameToInfo.pop(arcname))
+
+
+@contextmanager
+def _consistent_read():
+    """One unchanging view of the database for every query inside the block, so
+    an export never holds a child row whose parent was added after the parent's
+    model was read. Nothing may be written inside. SQLite: the read transaction
+    itself is the view. PostgreSQL: it needs REPEATABLE READ, which can only be
+    set as a transaction's first statement."""
+    outermost = not connection.in_atomic_block
+    with transaction.atomic():
+        if outermost and connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        yield
 
 
 def _compute_schema_version():
@@ -416,14 +455,13 @@ def create_export(job, progress_callback=None):
     archive_path = get_archive_path(job)
 
     plan = _model_export_plan(scope_arg, system_wide=system_wide, date_start=date_start, date_end=date_end)
-    total_models = len(plan)
     media_sources = []
     record_counts = {}
     checksums = {}
 
     with zipfile.ZipFile(archive_path, mode="w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
         db_hasher = hashlib.sha256()
-        with zf.open("db_export.json", "w") as f:
+        with zf.open("db_export.json", "w") as f, _consistent_read():
             def _write(chunk_bytes):
                 db_hasher.update(chunk_bytes)
                 f.write(chunk_bytes)
@@ -449,29 +487,28 @@ def create_export(job, progress_callback=None):
 
                 _write(b"]")
                 record_counts[label] = count
-                if progress_callback:
-                    # DB pass = 0-80% of overall progress.
-                    progress_callback(int((i + 1) / total_models * 80))
             _write(b"}")
+
+        # DB pass = 0-80% of overall progress. Reported once, afterwards: the
+        # callback saves the job, and the read transaction must not write.
+        if progress_callback:
+            progress_callback(80)
 
         checksums["db_export.json"] = db_hasher.hexdigest()
 
         total_media = len(media_sources)
         skipped_media = []
+        seen_names = set()
         for k, file_field in enumerate(media_sources):
-            skip_reason, media_checksum, arcname = _copy_media_file(zf, file_field)
-            if skip_reason:
-                skipped_media.append(skip_reason)
-            elif arcname in checksums:
-                # Two exported media files resolved to the same archive
-                # member name (e.g. a shared/reused underlying file). Both
-                # remain physically in the zip (zipfile permits duplicate
-                # member names), but the manifest must never silently drop
-                # the first file's checksum by overwriting it with the
-                # second's -- flag the second occurrence instead.
-                skipped_media.append(f"{file_field.name}: duplicate archive member, skipped")
-            else:
-                checksums[arcname] = media_checksum
+            # Two rows can share one stored file. It is archived once, for both:
+            # a repeated member name would make the archive unrestorable.
+            if file_field.name not in seen_names:
+                seen_names.add(file_field.name)
+                skip_reason, media_checksum, arcname = _copy_media_file(zf, file_field)
+                if skip_reason:
+                    skipped_media.append(skip_reason)
+                else:
+                    checksums[arcname] = media_checksum
             if progress_callback and total_media:
                 # Media pass = 80-100% of overall progress.
                 progress_callback(80 + int((k + 1) / total_media * 20))
@@ -516,4 +553,7 @@ def create_export(job, progress_callback=None):
             archive_hasher.update(chunk)
     archive_checksum = archive_hasher.hexdigest()
 
+    if not archive_path.exists():
+        # The stale-job sweep took this job for dead and removed its archive.
+        raise FileNotFoundError(f"The archive of BackupJob {job.id} was removed while it was being written.")
     return archive_path, skipped_media, archive_checksum

@@ -17,6 +17,7 @@ from django.test import TestCase, override_settings
 
 from backup.models import BackupJob
 from backup.services import get_archive_dir, get_archive_path
+from backup.tests.restore_helpers import IsolatedBaseDirMixin
 from institution.models import Institution
 from ndas.custom_codes.choice import BackupJobStatus, BackupJobType, NotificationType
 from referral.models import Notification
@@ -32,8 +33,9 @@ STORAGE_OVERRIDE = override_settings(
 
 
 @STORAGE_OVERRIDE
-class RunBackupCommandTest(TestCase):
+class RunBackupCommandTest(IsolatedBaseDirMixin, TestCase):
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='mgmt_sa1', password='x', position='Administrator', mobile_primary='0770000201',
         )
@@ -45,10 +47,6 @@ class RunBackupCommandTest(TestCase):
             triggered_by=self.user,
             trigger_institution=self.inst,
         )
-
-    def tearDown(self):
-        import shutil
-        shutil.rmtree(get_archive_dir(self.job), ignore_errors=True)
 
     def test_successful_run_transitions_pending_to_completed(self):
         call_command('run_backup', str(self.job.id))

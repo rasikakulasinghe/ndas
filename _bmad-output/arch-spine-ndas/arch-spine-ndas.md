@@ -5,8 +5,8 @@ label: "Architecture Spine"
 version: 1.0.0
 status: final
 created: "2026-12-24"
-updated: "2026-12-25"
-code_baseline: "main @ 9f30147"
+updated: "2026-12-26"
+code_baseline: "main @ a191d00"
 companions:
   - backend.md
   - data-model.md
@@ -51,7 +51,7 @@ NDAS stores infant patient records, videos and structured neurodevelopmental ass
 | Role | Stored as | Reach |
 |---|---|---|
 | Clinician | `user_type = USER` | Own institution's patients |
-| Institution admin | `user_type = ADMIN` | Own institution, plus its users, settings and backups |
+| Institution admin | `user_type = ADMIN` | Own institution, plus its users, settings and backups. System-wide and multi-institution backups are listed for them, but only a super admin can download or delete one |
 | Super admin | `user_type = SUPERADMIN` (always set when `is_superuser`) | All institutions, one selected at a time, plus restore, onboarding and patient moves |
 
 The project is maintained by one person on a single `main` branch with no CI. No product requirements document or numeric service targets exist, so the decisions below cite no OKRs. The working rules in [CLAUDE.md](../../CLAUDE.md) and [AGENTS.md](../../AGENTS.md) remain binding; this document explains the system they apply to.
@@ -165,7 +165,7 @@ All entries are `[ADOPTED]`: the code already follows them, except where [Open q
 ### AD-103 — Middleware settles the tenant before any view
 - **Binds:** all
 - **Prevents:** views that each invent their own tenant or subscription check.
-- **Rule:** `InstitutionContextMiddleware` sets `request.institution`: the user's own institution, or `session['active_institution_id']` for a super admin. It logs out users whose institution is missing, inactive or `EXPIRED`, and blocks non-GET requests during `GRACE` (except `/referral/`). The middleware order in `ndas/settings.py` is fixed.
+- **Rule:** `InstitutionContextMiddleware` sets `request.institution`: the user's own institution, or `session['active_institution_id']` for a super admin. It logs out users whose institution is missing, inactive or `EXPIRED`, and blocks non-GET requests during `GRACE` (except `/referral/`). `RestoreWriteGuardMiddleware` runs after it (AD-111). The middleware order in `ndas/settings.py` is fixed.
 
 ### AD-104 — All media passes through an authorizing view
 - **Binds:** all file features and deployments
@@ -203,12 +203,15 @@ All entries are `[ADOPTED]`: the code already follows them, except where [Open q
 ### AD-110 — One overlapping backup or restore at a time
 - **Binds:** `backup`
 - **Prevents:** a restore replacing rows while a backup reads them.
-- **Rule:** Trigger views create jobs only through `create_job_unless_overlapping()`. A system-wide job overlaps everything; other jobs overlap when they share an institution.
+- **Rule:** Trigger views create jobs only through `create_job_unless_overlapping()`. A system-wide job overlaps everything; other jobs overlap when they share an institution. An `atomic()` block that creates a job calls `serialize_job_changes()` first: the database lock lasts until that transaction ends, the cache mutex does not. An export reads the database in one transaction and writes nothing in it.
 
 ### AD-111 — An uploaded archive is untrusted
 - **Binds:** `backup` restore
 - **Prevents:** zip bombs, path traversal and silent data loss.
 - **Rule:** Only super admins restore. The archive is validated, previewed, confirmed against a digest, re-hashed and preceded by a snapshot. A full restore replaces data in one transaction. A date-scoped restore only adds patients.
+- **Work entered meanwhile:** `RestoreWriteGuardMiddleware` refuses (503) every write to an institution under a full restore, except accounts, backup and report pages. A new write path that changes restored records must not be under one of its exempt prefixes. `apply_restore` compares the scope with its state before the snapshot and stops if it differs, so a background command cannot lose data either.
+- **After the commit:** the job's committed marker decides what a failure says. Data that was replaced is never reported as unchanged, and its upload is closed, not returned for a retry.
+- **Matching:** patient identifiers are unique per institution, so a date-scoped archive is compared only with its own institution. A patient without identifiers who looks the same (names and time of birth) is listed as a likely duplicate and not imported.
 
 ### AD-112 — Scripts need a nonce; assets are self-hosted
 - **Binds:** all templates
@@ -366,7 +369,7 @@ A backup archive restores only into the same database schema. Any new migration 
 | PDF and Excel reports | `reports/` | AD-105, AD-106, AD-113 |
 | Referrals and notifications | `referral/` | AD-109 |
 | Institutions, onboarding, branding, moves | `institution/` | AD-102, AD-103, AD-104 |
-| Backup and restore | `backup/` | AD-106, AD-110, AD-111 |
+| Backup and restore | `backup/` | AD-102, AD-103, AD-106, AD-110, AD-111 |
 | Accounts, sessions, audit, subscription | `users/` | AD-103, AD-107 |
 
 ## Explicitly deferred decisions
@@ -420,3 +423,4 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 | 2026-12-24 | `c198f07` | First version, written from the code |
 | 2026-12-24 | `b9962f8` | Media delivery through `MEDIA_SERVE_MODE`, false `clean` scan results reset, infected files refused, inline PDF preview. Settled: OQ-1 (Django sends the bytes on cPanel, so `X-Accel-Redirect` is not needed), OQ-2 (the Normal filter works), OQ-8 (Close Referral posts from a form with a CSRF token). Added OQ-10 |
 | 2026-12-25 | `9f30147` | Without Redis, sessions are read from the database only, so a session ended by one worker ends in all of them. Settled: OQ-9 (`CLAUDE.md` lists `RatelimitMiddleware`, `AGENTS.md` no longer says `db.sqlite3` is tracked, and `DEPLOYMENT.md` describes the current Redis cache and session settings) |
+| 2026-12-26 | `a191d00` | Backup and restore after the code review (CR-02): write guard during a full restore, change check before the delete, shared archives for super admins only, matching per institution, committed marker for full restores |

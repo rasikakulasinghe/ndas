@@ -9,6 +9,7 @@ import json
 import stat
 import struct
 import zipfile
+from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
 from unittest import mock
 
@@ -469,11 +470,31 @@ class HardenedPathTest(RestoreValidationBase):
         exc = self.assertUnsafe("media/" + "a" * 5000)
         self.assertLess(len(exc.message), 400)
 
-    def test_duplicate_detection_is_case_insensitive(self):
+    def case_pair(self):
         path = self.archive_path()
         build_archive(path, media={"media/x/A.mp4": b"1", "media/x/a.mp4": b"2"})
-        exc = self.assertRejected(path, Code.DUPLICATE_MEMBER)
-        self.assertIn("case-insensitively", exc.message)
+        return path
+
+    def test_names_differing_only_in_case_are_refused_where_the_media_folder_ignores_case(self):
+        with mock.patch.object(restore_validation, '_media_folder_ignores_case', return_value=True):
+            exc = self.assertRejected(self.case_pair(), Code.DUPLICATE_MEMBER)
+        self.assertIn("case are not told apart", exc.message)
+
+    def test_names_differing_only_in_case_are_fine_where_the_media_folder_tells_them_apart(self):
+        # F-034: a Linux server's own backup.
+        with mock.patch.object(restore_validation, '_media_folder_ignores_case', return_value=False):
+            result = self.validate(self.case_pair(), allow_unverified=True)
+        self.assertEqual(result.authenticity, RestoreAuthenticity.UNVERIFIED)
+
+    def test_media_folder_probe_reports_the_real_folder_and_leaves_nothing_behind(self):
+        self.media_root.mkdir(parents=True, exist_ok=True)
+        (self.media_root / 'Aa').write_bytes(b'')
+        self.assertEqual(restore_validation._media_folder_ignores_case(), (self.media_root / 'aA').exists())
+        self.assertEqual([p.name for p in self.media_root.iterdir()], ['Aa'])
+
+    def test_media_folder_that_cannot_be_probed_counts_as_ignoring_case(self):
+        with mock.patch('backup.restore_validation.tempfile.NamedTemporaryFile', side_effect=PermissionError):
+            self.assertTrue(restore_validation._media_folder_ignores_case())
 
 
 class ZipBombGuardTest(RestoreValidationBase):
@@ -791,36 +812,75 @@ class DateScopeMatchTest(RestoreValidationBase):
         with self.assertRaises(ExportFormatError):
             self.validate(path, allow_unverified=True)
 
-    # -- system-wide matching (identifiers are globally unique) -------------
+    # -- another institution's patients (identifiers are unique per institution) --
 
-    def test_identifier_held_by_a_patient_in_another_institution_is_a_skip(self):
+    def test_identifier_held_by_a_patient_in_another_institution_is_imported_and_flagged(self):
         other = Institution.objects.create(name='Other Hosp', slug='other-hosp', created_by=self.user)
-        existing = self.make_patient(bht='BHT-1', institution=other)
-        result = self.result_for([(1, {'bht': 'BHT-1'})])
-        self.assertEqual(result.match_summary['import'], [])
+        self.make_patient(bht='BHT-1', institution=other)
+        result = self.result_for([(1, {'bht': 'BHT-1', 'pin': 'PIN-1'})])
+        self.assertEqual(result.match_summary['skip'], [])
         self.assertEqual(result.match_summary['excluded'], [])
-        self.assertEqual(result.match_summary['skip'], [
+        self.assertEqual(result.match_summary['import'], [
             {
-                'archive_pk': 1, 'matched_fields': ['bht'], 'identifiers': {'bht': 'BHT-1'},
-                'existing_patient_ids': [existing.id],
+                'archive_pk': 1, 'matched_fields': [], 'identifiers': {'bht': 'BHT-1', 'pin': 'PIN-1'},
+                'identifiers_elsewhere': ['bht'],
             },
         ])
 
-    def test_identifier_held_by_a_patient_with_no_institution_is_a_skip(self):
-        existing = self.make_patient(pin='PIN-9', institution=None)
+    def test_identifier_held_by_a_patient_with_no_institution_is_imported_and_flagged(self):
+        self.make_patient(pin='PIN-9', institution=None)
         result = self.result_for([(1, {'pin': 'PIN-9'})])
-        self.assertEqual(result.match_summary['import'], [])
-        self.assertEqual([e['existing_patient_ids'] for e in result.match_summary['skip']], [[existing.id]])
+        self.assertEqual(result.match_summary['skip'], [])
+        self.assertEqual([e['identifiers_elsewhere'] for e in result.match_summary['import']], [['pin']])
 
-    def test_matches_across_institutions_are_still_ambiguous_together(self):
+    def test_a_match_elsewhere_does_not_make_a_match_here_ambiguous(self):
         other = Institution.objects.create(name='Other Hosp', slug='other-hosp', created_by=self.user)
-        p1 = self.make_patient(bht='BHT-1')
-        p2 = self.make_patient(pin='PIN-1', institution=other)
+        here = self.make_patient(bht='BHT-1')
+        self.make_patient(pin='PIN-1', institution=other)
         result = self.result_for([(1, {'bht': 'BHT-1', 'pin': 'PIN-1'})])
-        excluded = result.match_summary['excluded']
-        self.assertEqual([e['reason'] for e in excluded], ['ambiguous-conflict'])
-        self.assertEqual(sorted(excluded[0]['existing_patient_ids']), sorted([p1.id, p2.id]))
-        self.assertEqual(excluded[0]['identifiers'], {'bht': 'BHT-1', 'pin': 'PIN-1'})
+        self.assertEqual(result.match_summary['excluded'], [])
+        self.assertEqual([e['existing_patient_ids'] for e in result.match_summary['skip']], [[here.id]])
+
+    # -- patients without identifiers (F-011) ------------------------------------
+
+    BORN = datetime(2026, 1, 5, 8, 30, 15, 123456, tzinfo=dt_timezone.utc)
+
+    def person(self, **overrides):
+        return {'baby_name': 'Baby Silva', 'mother_name': 'Nimali Silva', 'dob_tob': '2026-01-05T08:30:15.123Z',
+                **overrides}
+
+    def test_patient_without_identifiers_who_exists_here_is_listed_as_a_likely_duplicate(self):
+        existing = self.make_patient(baby_name='baby  SILVA', mother_name='Nimali Silva', dob_tob=self.BORN)
+        result = self.result_for([(1, self.person())])
+        self.assertEqual(result.match_summary['import'], [])
+        self.assertEqual(result.match_summary['skip'], [])
+        self.assertEqual(result.match_summary['excluded'], [
+            {
+                'archive_pk': 1, 'matched_fields': [], 'identifiers': {},
+                'reason': 'likely-duplicate', 'existing_patient_ids': [existing.id],
+            },
+        ])
+
+    def test_birth_time_with_another_utc_offset_is_the_same_moment(self):
+        self.make_patient(baby_name='Baby Silva', mother_name='Nimali Silva', dob_tob=self.BORN)
+        result = self.result_for([(1, self.person(dob_tob='2026-01-05T14:00:15.123+05:30'))])
+        self.assertEqual(len(result.match_summary['excluded']), 1)
+
+    def test_a_different_person_or_hospital_or_an_unusable_birth_time_is_imported(self):
+        other = Institution.objects.create(name='Other Hosp', slug='other-hosp', created_by=self.user)
+        self.make_patient(baby_name='Baby Silva', mother_name='Nimali Silva', dob_tob=self.BORN, institution=other)
+        self.make_patient(baby_name='Baby Perera', mother_name='Nimali Silva', dob_tob=self.BORN)
+        cases = {
+            'other hospital': self.person(),
+            'twin born a minute later': self.person(baby_name='Baby Perera', dob_tob='2026-01-05T08:31:15.123Z'),
+            'no birth time': self.person(baby_name='Baby Perera', dob_tob=None),
+            'impossible birth time': self.person(baby_name='Baby Perera', dob_tob='2026-13-45T08:30:15Z'),
+            'no mother': self.person(baby_name='Baby Perera', mother_name=None),
+        }
+        for label, fields in cases.items():
+            with self.subTest(label):
+                summary = self.result_for([(1, fields)]).match_summary
+                self.assertEqual((len(summary['import']), len(summary['excluded'])), (1, 0))
 
     # -- duplicates inside the archive --------------------------------------
 
@@ -933,7 +993,7 @@ class DateScopeMatchTest(RestoreValidationBase):
     def test_extract_patient_identity_failure_branches(self):
         fields = ('bht', 'nnc_no', 'ptc_no', 'pc_no', 'pin')
         good = {'model': 'patients.patient', 'pk': 7, 'fields': {'bht': 'X'}}
-        self.assertEqual(restore_validation._extract_patient_identity(good, fields), (7, {'bht': 'X'}))
+        self.assertEqual(restore_validation._extract_patient_identity(good, fields), (7, {'bht': 'X'}, None))
         cases = {
             'non-dict record': ['not', 'a', 'dict'],
             'bool pk': {**good, 'pk': True},

@@ -202,7 +202,11 @@ def _recent_jobs_for(request, institution, is_superadmin):
         return BackupJob.objects.filter(
             Q(scope=institution) | Q(triggered_by=request.user)
         ).order_by('-created_at').distinct()[:10]
-    return BackupJob.objects.filter(scope=institution).order_by('-created_at')[:10]
+    # Pre-restore snapshots are for super admins only, as in `_history_jobs_for`.
+    return (
+        BackupJob.objects.filter(scope=institution)
+        .exclude(job_type=BackupJobType.PRE_RESTORE_SNAPSHOT).order_by('-created_at')[:10]
+    )
 
 
 def _history_jobs_for(institution, is_superadmin):
@@ -245,6 +249,17 @@ def _history_jobs_for(institution, is_superadmin):
         ).distinct()
 
     return qs.select_related('triggered_by', 'scope').prefetch_related(scopes_ordered).order_by('-created_at', '-id')
+
+
+def _own_archive(institution, is_superadmin):
+    """
+    Whose archives this admin may download or delete, as a `Q`. A system-wide or
+    multi-institution archive holds other hospitals' patients (AD-102), so only a
+    super admin may: `_history_jobs_for` still lists it, without the actions.
+    """
+    if is_superadmin:
+        return Q()
+    return Q(scope_type=BackupJobScopeType.SINGLE, scope=institution)
 
 
 def _status_context(request, institution, is_superadmin):
@@ -532,6 +547,9 @@ def backup_history(request):
     # `job.archive_size_bytes` directly instead of needing a dynamic-key
     # dict lookup, which the Django template language doesn't support.
     for job in page_obj:
+        # Shared with other hospitals: listed, but with no actions, and without
+        # its message, which can name another hospital's files.
+        job.is_restricted = not is_superadmin and job.scope_type != BackupJobScopeType.SINGLE
         if job.status == BackupJobStatus.COMPLETED:
             try:
                 job.archive_size_bytes = os.path.getsize(get_archive_path(job))
@@ -547,7 +565,8 @@ def backup_history(request):
         # never returns a restore-type row), kept anyway so this stays
         # correct even if that upstream filtering ever changes.
         job.is_deletable = (
-            job.status in (BackupJobStatus.COMPLETED, BackupJobStatus.FAILED)
+            not job.is_restricted
+            and job.status in (BackupJobStatus.COMPLETED, BackupJobStatus.FAILED)
             and job.job_type != BackupJobType.RESTORE
         )
 
@@ -600,8 +619,8 @@ def _log_backup_download_refused(request, pk):
 def backup_download(request, pk):
     """
     Story 3.2: stream a completed backup's `.zip` archive to an admin whose
-    scope covers it -- exactly Story 3.1's `_history_jobs_for` scoping,
-    filtered to `status=completed`.
+    scope is the archive's own -- Story 3.1's `_history_jobs_for` scoping,
+    narrowed by `_own_archive` and filtered to `status=completed`.
 
     Deliberately undecorated by `handle_view_errors` at this level (mirrors
     the restore views' own-upload-lookup pattern, e.g. `restore_status`/
@@ -634,7 +653,8 @@ def backup_download(request, pk):
     is_superadmin = user_type == UserType.SUPERADMIN
     try:
         job = get_object_or_404(
-            _history_jobs_for(institution, is_superadmin), pk=pk, status=BackupJobStatus.COMPLETED,
+            _history_jobs_for(institution, is_superadmin).filter(_own_archive(institution, is_superadmin)),
+            pk=pk, status=BackupJobStatus.COMPLETED,
         )
     except Http404:
         _log_backup_download_refused(request, pk)
@@ -718,7 +738,7 @@ def _backup_download_body(request, job):
 def _deletable_jobs_for(institution, is_superadmin):
     """
     Story 3.3: the scoped lookup for `backup_delete` -- the same
-    institution-scope rule as `_history_jobs_for` (AD-15: an institutional
+    institution-scope rule as the download (`_own_archive`: an institutional
     admin may act only on their own institution's jobs; a super admin, any),
     but deliberately *without* `_history_jobs_for`'s `job_type` restriction.
 
@@ -738,13 +758,7 @@ def _deletable_jobs_for(institution, is_superadmin):
     `backup_delete` refuses it explicitly rather than relying on this
     queryset to filter it out).
     """
-    if is_superadmin:
-        return BackupJob.objects.all()
-    return BackupJob.objects.filter(
-        Q(scope_type=BackupJobScopeType.SINGLE, scope=institution)
-        | Q(scope_type=BackupJobScopeType.MULTI, scopes=institution)
-        | Q(scope_type=BackupJobScopeType.SYSTEM)
-    ).distinct()
+    return BackupJob.objects.filter(_own_archive(institution, is_superadmin))
 
 
 def _log_backup_delete_refused(request, pk):
@@ -1275,6 +1289,7 @@ def _restore_confirm_body(request, upload):
 
     outcome = preview_service.confirm_upload(
         upload.id, request.user, form.cleaned_data['digest'], form.cleaned_data['acknowledge'],
+        acknowledged_extra=form.cleaned_data['acknowledge_extra'],
     )
     if outcome.ok:
         messages.success(

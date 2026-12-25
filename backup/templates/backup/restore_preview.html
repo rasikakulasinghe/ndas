@@ -86,8 +86,9 @@
           <h6>Date-scoped match preview</h6>
           <p class="text-muted small mb-2">
             Every patient in the archive's institution
-            <code>{{ preview.date_scope_match.institution_slug }}</code> was checked against every
-            existing patient on this system, in any institution, by BHT/NNC/PTC/PC/PIN. This is the
+            <code>{{ preview.date_scope_match.institution_slug }}</code> was checked against that
+            institution's existing patients by BHT/NNC/PTC/PC/PIN, or by names and time of birth when a
+            patient has none of these numbers. This is the
             final partition: it will not be recomputed when the restore is later applied.
           </p>
           <div class="mb-2">
@@ -116,7 +117,7 @@
                   <td>{% for name, value in entry.identifiers.items %}{{ name }}: {{ value }}{% if not forloop.last %}, {% endif %}{% empty %}none{% endfor %}</td>
                   <td>-</td>
                   <td>-</td>
-                  <td>-</td>
+                  <td>{% if entry.identifiers_elsewhere %}<span class="text-danger">Check first: another institution has a patient with the same {{ entry.identifiers_elsewhere|join:", " }}. It can be a different child, or this one moved there since the backup.</span>{% else %}-{% endif %}</td>
                 </tr>
                 {% endfor %}
                 {% if preview.date_scope_match.import|length > 200 %}
@@ -129,7 +130,7 @@
                   <td>{% for name, value in entry.identifiers.items %}{{ name }}: {{ value }}{% if not forloop.last %}, {% endif %}{% empty %}none{% endfor %}</td>
                   <td>{{ entry.matched_fields|join:", " }}</td>
                   <td>{{ entry.existing_patient_ids|join:", " }}</td>
-                  <td>Already exists on this system</td>
+                  <td>Already exists in this institution</td>
                 </tr>
                 {% endfor %}
                 {% if preview.date_scope_match.skip|length > 200 %}
@@ -144,6 +145,7 @@
                   <td>{{ entry.existing_patient_ids|join:", "|default:"-" }}</td>
                   <td>
                     {% if entry.reason == 'ambiguous-conflict' %}Ambiguous: matches more than one existing patient, or another archived patient matches the same one
+                    {% elif entry.reason == 'likely-duplicate' %}Likely duplicate: has no identifier, and the names and time of birth match an existing patient. Review it; it will not be imported
                     {% elif entry.reason == 'missing-institution' %}This archive's institution does not exist on this system
                     {% else %}{{ entry.reason }}{% endif %}
                   </td>
@@ -157,11 +159,23 @@
           </div>
           {% endif %}
           <p class="text-muted small mb-0">
-            "Import" patients have no identifier match on this system and would be imported when the
+            "Import" patients match no existing patient of the institution and would be imported when the
             restore is applied in a later step; nothing is imported by confirming.
             Existing patients are never changed. If some patients fail to import, the others are still
             imported, and the archive must be uploaded again to retry the failed ones.
           </p>
+          {% endif %}
+
+          {% if preview.extra_institutions %}
+          <div class="alert alert-danger">
+            <h5><i class="icon fas fa-exclamation-triangle"></i> These institutions are not in the archive</h5>
+            <p class="mb-1">This is a system-wide archive. Restoring it deletes all patients of these institutions, and the archive holds nothing to replace them. Only the pre-restore snapshot will have them.</p>
+            <ul class="mb-0">
+              {% for inst in preview.extra_institutions %}
+              <li><strong>{{ inst.name }}</strong> <code>{{ inst.slug }}</code>: {{ inst.patients }} patient{{ inst.patients|pluralize }}</li>
+              {% endfor %}
+            </ul>
+          </div>
           {% endif %}
 
           <h6>What a restore would do, per model</h6>
@@ -182,11 +196,13 @@
                   <td class="text-right">{{ row.archive_count }}</td>
                   <td class="text-right">{{ row.current_count }}</td>
                   <td>
-                    {% if row.restored %}
+                    {% if row.restored and preview.date_filter.applied %}
+                      <span class="badge badge-primary">New patients added</span>
+                    {% elif row.restored %}
                       <span class="badge badge-primary">Replaced</span>
                     {% else %}
                       <span class="badge badge-secondary">Not restored</span>
-                      <small class="text-muted">existing referrals are left untouched; the archive's referral rows are ignored</small>
+                      <small class="text-muted">existing referrals are kept and the archive's are ignored{% if not preview.date_filter.applied %}; a sent referral loses its link to a patient who is not in the archive{% endif %}</small>
                     {% endif %}
                   </td>
                 </tr>
@@ -195,7 +211,8 @@
             </table>
           </div>
           <p class="text-muted small mb-0">
-            "Currently in this system" counts the rows for the institutions above that exist here.
+            {% if preview.scope_type == 'system' %}"Currently in this system" counts every row on this system: a system-wide restore replaces all of them.{% else %}"Currently in this system" counts the rows for the institutions above that exist here.{% endif %}
+            {% if not preview.date_filter.applied %}The referral links and patient-move history that a restore clears are kept with the pre-restore snapshot, and restoring that snapshot on this system brings them back.{% endif %}
             <code>Bookmark</code> records are never restored.
           </p>
         </div>
@@ -235,10 +252,25 @@
               <div class="custom-control custom-checkbox mb-3">
                 <input type="checkbox" class="custom-control-input" id="id_acknowledge" name="acknowledge" required>
                 <label class="custom-control-label" for="id_acknowledge">
+                  {% if preview.date_filter.applied %}
+                  I have reviewed this preview and understand that the patients marked "Import" would be
+                  added when the restore is later applied. Existing patients are not changed.
+                  {% else %}
                   I have reviewed this preview and understand that the models marked "Replaced" would
                   be replaced by the archive's contents when the restore is later applied.
+                  {% endif %}
                 </label>
               </div>
+              {% if preview.extra_institutions %}
+              <div class="custom-control custom-checkbox mb-3">
+                <input type="checkbox" class="custom-control-input" id="id_acknowledge_extra" name="acknowledge_extra" required>
+                <label class="custom-control-label" for="id_acknowledge_extra">
+                  I accept that all patients of
+                  {% for inst in preview.extra_institutions %}<strong>{{ inst.name }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}
+                  will be deleted, although the archive does not hold them.
+                </label>
+              </div>
+              {% endif %}
               <button type="submit" class="btn btn-warning">
                 <i class="fas fa-check mr-1"></i>Confirm restore
               </button>

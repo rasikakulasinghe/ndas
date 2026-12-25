@@ -185,6 +185,9 @@ class RestoreConfirmForm(forms.Form):
         required=True,
         error_messages={'required': "Tick the acknowledgement to confirm this restore."},
     )
+    # Shown, and needed, only when the preview lists institutions that the
+    # archive does not name: `confirm_upload` decides.
+    acknowledge_extra = forms.BooleanField(required=False)
     digest = forms.CharField(
         max_length=64,
         error_messages={'required': "The preview's digest is missing. Review the preview again."},

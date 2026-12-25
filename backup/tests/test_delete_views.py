@@ -24,6 +24,7 @@ from django.urls import reverse
 
 from backup.models import BackupJob
 from backup.services import get_archive_dir, get_archive_path
+from backup.tests.restore_helpers import IsolatedBaseDirMixin
 from institution.models import Institution
 from ndas.custom_codes.choice import (
     BackupJobScopeType, BackupJobStatus, BackupJobType, UserType,
@@ -46,8 +47,9 @@ SECURITY_LOGGER = 'django.security.backup'
 
 
 @STATIC_OVERRIDE
-class BackupDeleteViewTestBase(TestCase):
+class BackupDeleteViewTestBase(IsolatedBaseDirMixin, TestCase):
     def setUp(self):
+        super().setUp()
         self.superadmin = User.objects.create_user(
             username='sa_del', password='Testpass1!', position='Administrator',
             mobile_primary='0770000070', user_type=UserType.SUPERADMIN,
@@ -116,10 +118,6 @@ class BackupDeleteViewTestBase(TestCase):
             data=json.dumps(body),
             content_type='application/json',
         )
-
-    def tearDown(self):
-        for job in BackupJob.objects.all():
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
 
 
 class BackupDeleteAccessTest(BackupDeleteViewTestBase):

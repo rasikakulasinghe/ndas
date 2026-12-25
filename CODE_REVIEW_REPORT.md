@@ -51,13 +51,13 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 
 ### High
 
-- [ ] [Review][Decision] **F-001** Institution admins can download and delete system-wide and multi-hospital backups — An admin of one hospital can take every hospital's patient data, or delete the shared archive with only their own password. The code comment says this is intended, but it conflicts with AD-102. Options: (a) super admins only for shared archives, row visible without actions; (b) hide the row; (c) keep it and change AD-102. Recommended: (a) - it keeps isolation and still shows that a backup exists.
+- [x] [Review][Decision] **F-001** Institution admins can download and delete system-wide and multi-hospital backups — An admin of one hospital can take every hospital's patient data, or delete the shared archive with only their own password. The code comment says this is intended, but it conflicts with AD-102. Options: (a) super admins only for shared archives, row visible without actions; (b) hide the row; (c) keep it and change AD-102. Recommended: (a) - it keeps isolation and still shows that a backup exists.
   - Location: `backup/views.py:241-245,636-638,743-747,825`
   - Severity: high. Story: CR-02. Source: 04.1, 05.4.
-- [ ] [Review][Decision] **F-002** Work saved while a full restore runs is deleted with no copy — The snapshot is taken first, media is copied, then the live rows are deleted. A record saved in between is in neither the snapshot nor the archive. Options: (a) block clinical writes for the affected institutions while a restore is pending or running; (b) detect changes inside the transaction and stop. Recommended: (a) plus (b) as a safety check.
+- [x] [Review][Decision] **F-002** Work saved while a full restore runs is deleted with no copy — The snapshot is taken first, media is copied, then the live rows are deleted. A record saved in between is in neither the snapshot nor the archive. Options: (a) block clinical writes for the affected institutions while a restore is pending or running; (b) detect changes inside the transaction and stop. Recommended: (a) plus (b) as a safety check.
   - Location: `backup/restore_apply.py:868,1137-1144`
   - Severity: high. Story: CR-02. Source: 04.2, 14.7.
-- [ ] [Review][Decision] **F-003** A system restore also deletes institutions created after the backup, and the preview does not count them — The preview counts only institutions named in the archive. The apply step removes every patient on the system. Fix the count in any case. Options for the extra institutions: (a) block the restore; (b) require a separate named acknowledgement. Recommended: (b).
+- [x] [Review][Decision] **F-003** A system restore also deletes institutions created after the backup, and the preview does not count them — The preview counts only institutions named in the archive. The apply step removes every patient on the system. Fix the count in any case. Options for the extra institutions: (a) block the restore; (b) require a separate named acknowledgement. Recommended: (b).
   - Location: `backup/restore_preview.py:108-117,216`; `backup/restore_apply.py:188-225,868-883`
   - Severity: high. Story: CR-02. Source: 04.5, 06.3.
 - [ ] [Review][Decision] **F-004** Accounts made under /institution/ cannot view colleagues' videos or delete their own records — These accounts never get `is_staff`, but both rules depend on it. This includes the institution's own admin. Options: (a) base the rules on role and institution; (b) set `is_staff` at creation. Recommended: (a) - `is_staff` also opens Django admin.
@@ -84,7 +84,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 
 ### Medium
 
-- [ ] [Review][Decision] **F-011** Uploading the same archive again duplicates patients who have no identifiers — The page tells the admin to retry, but patients without BHT, NNC, PTC, PC or PIN are always imported again. Options: (a) detect likely duplicates by name, mother, birth time and institution; (b) only warn. Recommended: (a), flagged for review and not skipped silently.
+- [x] [Review][Decision] **F-011** Uploading the same archive again duplicates patients who have no identifiers — The page tells the admin to retry, but patients without BHT, NNC, PTC, PC or PIN are always imported again. Options: (a) detect likely duplicates by name, mother, birth time and institution; (b) only warn. Recommended: (a), flagged for review and not skipped silently.
   - Location: `backup/templates/backup/restore_status_partial.html:163,168`; `backup/templates/backup/restore_preview.html:162-163`
   - Severity: medium. Story: CR-02. Source: 05.7.
 - [ ] [Review][Decision] **F-012** Admission, discharge and problem fields cannot be filled in — No form or admin page has them, yet referrals always send the empty dates. Options: (a) add them to the form; (b) remove them. Recommended: (a) if the unit needs these dates.
@@ -126,7 +126,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 
 ### Low
 
-- [ ] [Review][Decision] **F-024** Institution admins see pre-restore snapshot jobs on the backup page — The history page hides these rows from the same user. Options: (a) hide them here too; (b) correct the comment. Recommended: (a).
+- [x] [Review][Decision] **F-024** Institution admins see pre-restore snapshot jobs on the backup page — The history page hides these rows from the same user. Options: (a) hide them here too; (b) correct the comment. Recommended: (a).
   - Location: `backup/views.py:205`; `backup/tests/test_views.py:1004-1009`
   - Severity: low. Story: CR-02. Source: 05.10.
 - [ ] [Review][Decision] **F-025** The architecture document disagrees with the code on who decides the DA result — The document says the clinician's flag decides; the code always overwrites it. Options: (a) let the clinician decide; (b) correct the document. Recommended: decide together with the DA scoring items.
@@ -157,32 +157,32 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: `switch_env.py` copies the template over `.env` and only prints a reminder. The app then starts with a key that is in the repository.
   - Fix: With `DEBUG=False`, raise `ImproperlyConfigured` for known placeholder keys.
   - Severity: high. Story: CR-01. Source: 09.5.
-- [ ] [Review][Patch] **F-030** Backup tests overwrite and delete real backup archives, and leave files in media [backup/services.py:42-44]
+- [x] [Review][Patch] **F-030** Backup tests overwrite and delete real backup archives, and leave files in media [backup/services.py:42-44]
   - Location: `backup/services.py:42-44`; `backup/tests/test_services.py:153-154`; `backup/tests/test_views.py:70-75`; `backup/tests/test_download_views.py:100-132`; `backup/tests/test_management.py:49-90`; `backup/tests/test_delete_views.py:100-122`; `backup/tests/test_history_views.py:105-107`
   - Problem: Test job ids restart at 1, so the tests overwrite `backups/1/`, `backups/2/` and so on, then remove those folders. This checkout already holds about 4,100 leaked test files under `media/`.
   - Fix: Add `IsolatedBaseDirMixin` to every backup test class that touches files and drop the manual `rmtree` teardowns. Clean the leaked `media/*-hosp*` and `media/df-multi-*` folders separately, after checking the slugs. Do not run the backup suite where real backups exist until this is fixed.
   - Severity: high. Story: CR-02. Source: 05.1, 06.1.
-- [ ] [Review][Patch] **F-031** A full restore killed after its commit is reported as "Your data is unchanged" [backup/restore_apply.py:1144-1151]
+- [x] [Review][Patch] **F-031** A full restore killed after its commit is reported as "Your data is unchanged" [backup/restore_apply.py:1144-1151]
   - Location: `backup/restore_apply.py:1144-1151`; `backup/management/commands/sweep_stale_jobs.py:103,154-182`; `backup/restore_import.py:724`; `backup/templates/backup/restore_status_partial.html:83,94`
   - Problem: Only the date-scoped import writes the committed marker. After a crash during media copy, the sweep hands the upload back for retry or cancel although all rows were replaced. The sweep's second pass also reverts uploads that were already applied, so patients without identifiers can be imported twice.
   - Fix: Call `mark_committed` right after `apply_restore` returns. In the second pass use `mark_applied` when a marker exists or the job is `completed`. Give full restores their own message. Test each case.
   - Severity: high. Story: CR-02. Source: 04.3, 04.4, 05.5, 06.4.
-- [ ] [Review][Patch] **F-032** Backups can finish as "completed" but can never be restored (duplicate or partial media) [backup/services.py:314-324,459-474]
+- [x] [Review][Patch] **F-032** Backups can finish as "completed" but can never be restored (duplicate or partial media) [backup/services.py:314-324,459-474]
   - Location: `backup/services.py:314-324,459-474`; `backup/restore_validation.py:271-280,510-515`
   - Problem: Two rows sharing one file write the same zip member twice (`DUPLICATE_MEMBER`). A read error halfway leaves a member that is not in the manifest (`FILE_NOT_LISTED`).
   - Fix: Skip a name that is already written before copying. Copy to a temporary file first and add it only when complete. Add export-then-validate tests for both.
   - Severity: high. Story: CR-02. Source: 04.9, 06.2.
-- [ ] [Review][Patch] **F-033** An export taken while users work can produce an archive that fails to restore [backup/services.py:431-455]
+- [x] [Review][Patch] **F-033** An export taken while users work can produce an archive that fails to restore [backup/services.py:431-455]
   - Location: `backup/services.py:431-455`
   - Problem: Models are read one after another with no shared transaction. A child row can be exported without its parent, and the restore then fails at `check_constraints`.
   - Fix: Read all models from one consistent view (one read transaction), or drop and report children whose parent was not exported.
   - Severity: high. Story: CR-02. Source: 04.7.
-- [ ] [Review][Patch] **F-034** Media names that differ only in case make a backup unrestorable on Linux [backup/restore_validation.py:271-280]
+- [x] [Review][Patch] **F-034** Media names that differ only in case make a backup unrestorable on Linux [backup/restore_validation.py:271-280]
   - Location: `backup/restore_validation.py:271-280`
   - Problem: `Report.pdf` and `report.pdf` are both exported, then the whole archive is rejected as a duplicate, including pre-restore snapshots.
   - Fix: Always reject exact duplicates; reject case-folded ones only when the target file system ignores case.
   - Severity: high. Story: CR-02. Source: 04.8.
-- [ ] [Review][Patch] **F-035** Date-scoped restore skips patients who share an identifier with another hospital's patient [backup/restore_validation.py:678-720]
+- [x] [Review][Patch] **F-035** Date-scoped restore skips patients who share an identifier with another hospital's patient [backup/restore_validation.py:678-720]
   - Location: `backup/restore_validation.py:678-720`; `backup/tests/test_restore_validation.py:794-823`; `backup/templates/backup/restore_preview.html:87-92`
   - Problem: Matching searches all institutions, but identifiers are unique only within one. The missing patient is reported as "Already exists on this system" and is never restored. Two tests lock in this rule.
   - Fix: Match only against the target institution's patients. Rewrite the two tests and the preview sentence.
@@ -395,42 +395,42 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: The first HTTPS visit forces HTTPS for a year on every subdomain. The documented "test first" step cannot be followed.
   - Fix: Read `SECURE_HSTS_SECONDS` from `.env` with a small starting value; default subdomains and preload to False.
   - Severity: medium. Story: CR-01. Source: 09.9.
-- [ ] [Review][Patch] **F-077** A date error on the backup form prints the whole form inside the error message [backup/templates/backup/create.html:35]
+- [x] [Review][Patch] **F-077** A date error on the backup form prints the whole form inside the error message [backup/templates/backup/create.html:35]
   - Location: `backup/templates/backup/create.html:35`
   - Problem: An institution admin sees the super-admin scope controls and all institution names. Duplicate inputs mean a deselected institution can still be submitted.
   - Fix: Print the field label instead of the form; assert that `name="start_date"` appears once.
   - Severity: medium. Story: CR-02. Source: 05.3.
-- [ ] [Review][Patch] **F-078** An import closed by the sweep is shown as a finished restore [backup/templates/backup/restore_status_partial.html:149-186]
+- [x] [Review][Patch] **F-078** An import closed by the sweep is shown as a finished restore [backup/templates/backup/restore_status_partial.html:149-186]
   - Location: `backup/templates/backup/restore_status_partial.html:149-186`
   - Problem: A partly completed import shows a green "Applied" badge and a full progress bar.
   - Fix: Add a "Restore stopped partway" branch for `restore_job.status == 'failed'`, with a render test.
   - Severity: medium. Story: CR-02. Source: 05.6.
-- [ ] [Review][Patch] **F-079** The date-scoped preview says existing data will be "Replaced" [backup/templates/backup/restore_preview.html:167-195,237-240]
+- [x] [Review][Patch] **F-079** The date-scoped preview says existing data will be "Replaced" [backup/templates/backup/restore_preview.html:167-195,237-240]
   - Location: `backup/templates/backup/restore_preview.html:167-195,237-240`
   - Problem: The admin must acknowledge a replacement that the import never does. The same page also says existing patients are never changed.
   - Fix: Show "New patients added" and a matching acknowledgement when the archive is date-scoped.
   - Severity: medium. Story: CR-02. Source: 05.8.
-- [ ] [Review][Patch] **F-080** Pre-restore snapshots can only be restored as "unverified" [backup/restore_validation.py:475-496]
+- [x] [Review][Patch] **F-080** Pre-restore snapshots can only be restored as "unverified" [backup/restore_validation.py:475-496]
   - Location: `backup/restore_validation.py:475-496`
   - Problem: The lookup accepts only `BACKUP` jobs, so a genuine snapshot is refused with a false message and its stored checksum is never compared.
   - Fix: Accept `PRE_RESTORE_SNAPSHOT` too; add a snapshot round-trip test.
   - Severity: medium. Story: CR-02. Source: 04.10.
-- [ ] [Review][Patch] **F-081** The job lock is released before the restore job is committed (PostgreSQL) [backup/job_lock.py:72-77]
+- [x] [Review][Patch] **F-081** The job lock is released before the restore job is committed (PostgreSQL) [backup/job_lock.py:72-77]
   - Location: `backup/job_lock.py:72-77`; `backup/restore_apply.py:375-397`
   - Problem: The lock is deleted inside the caller's transaction, so a second request can create an overlapping job.
   - Fix: Release with `transaction.on_commit` and on rollback, or use a PostgreSQL advisory lock.
   - Severity: medium. Story: CR-02. Source: 04.11. **PostgreSQL only.**
-- [ ] [Review][Patch] **F-082** Killed jobs leave partial archives and an unencrypted patient spool on disk [backup/management/commands/sweep_stale_jobs.py:110-158]
+- [x] [Review][Patch] **F-082** Killed jobs leave partial archives and an unencrypted patient spool on disk [backup/management/commands/sweep_stale_jobs.py:110-158]
   - Location: `backup/management/commands/sweep_stale_jobs.py:110-158`; `backup/restore_import.py:698,735-737`
   - Problem: Nothing removes `backups/<id>/<id>.zip` or `import-spool-*/spool.sqlite3` after a crash.
   - Fix: Have the sweep remove both and log any `OSError`.
   - Severity: medium. Story: CR-02. Source: 04.13.
-- [ ] [Review][Patch] **F-083** After a restore on PostgreSQL, old ids can be reused by new patients [backup/restore_apply.py:965-974]
+- [x] [Review][Patch] **F-083** After a restore on PostgreSQL, old ids can be reused by new patients [backup/restore_apply.py:965-974]
   - Location: `backup/restore_apply.py:965-974`; `patients/models.py (Bookmark)`
   - Problem: The sequence can move backwards, so an old bookmark or referral link can open a different child.
   - Fix: Only move sequences forward, and remove or report bookmarks whose target no longer exists.
   - Severity: medium. Story: CR-02. Source: 14.8. **PostgreSQL only.**
-- [ ] [Review][Patch] **F-084** Restoring the snapshot does not bring back referral links or patient-move history [backup/restore_apply.py:927-944]
+- [x] [Review][Patch] **F-084** Restoring the snapshot does not bring back referral links or patient-move history [backup/restore_apply.py:927-944]
   - Location: `backup/restore_apply.py:927-944`
   - Problem: `_fix_references` sets `ReferralSent.patient` to null and deletes `PatientMoveLog` rows. Neither is in the snapshot. The preview says referrals are "left untouched".
   - Fix: Save the affected links and log rows with the snapshot and re-apply them; correct the preview text.
@@ -963,7 +963,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 
 ### Low
 
-- [ ] [Review][Patch] **F-190** The status page calls some date-scoped archives a "full export" [backup/templates/backup/restore_status_partial.html:213-219]
+- [x] [Review][Patch] **F-190** The status page calls some date-scoped archives a "full export" [backup/templates/backup/restore_status_partial.html:213-219]
   - Location: `backup/templates/backup/restore_status_partial.html:213-219`
   - Problem: It tests only `applied`, not `start` or `end`.
   - Fix: Test all three, or pass the normalised filter from the view.

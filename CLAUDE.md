@@ -2,7 +2,7 @@
 
 Guidance for Claude Code (claude.ai/code) working in this repository.
 
-**Last Updated:** 2026-12-25
+**Last Updated:** 2026-12-26
 
 @AGENTS.md
 
@@ -129,8 +129,9 @@ patient.apgar_5          # NOT apgar_5_min
 12. UserAgentMiddleware
 13. SubscriptionCheckMiddleware (custom)
 14. InstitutionContextMiddleware (custom - sets `request.institution`)
-15. RatelimitMiddleware (turns `Ratelimited` into the 429 page)
-16. SecurityHeadersValidationMiddleware (production only)
+15. RestoreWriteGuardMiddleware (custom - refuses clinical writes during a full restore)
+16. RatelimitMiddleware (turns `Ratelimited` into the 429 page)
+17. SecurityHeadersValidationMiddleware (production only)
 
 ### Security Features
 

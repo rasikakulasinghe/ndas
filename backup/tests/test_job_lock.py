@@ -13,14 +13,16 @@ from django.test import TestCase
 
 from backup.job_lock import create_job_unless_overlapping, resolved_institution_ids
 from backup.models import BackupJob
+from backup.tests.restore_helpers import IsolatedBaseDirMixin
 from institution.models import Institution
 from ndas.custom_codes.choice import BackupJobScopeType, BackupJobStatus, BackupJobType
 
 User = get_user_model()
 
 
-class JobLockTestBase(TestCase):
+class JobLockTestBase(IsolatedBaseDirMixin, TestCase):
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='jl_sa', password='x', position='Administrator', mobile_primary='0770000701',
         )

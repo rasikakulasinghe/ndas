@@ -439,7 +439,7 @@ Composite and named indexes: `(referral_uuid)`, `(to_institution, status)`.
 | `date_filter_end` | Date | yes | indexed |
 | `restore_upload` | FK → RestoreUpload | yes | SET_NULL |
 | `pre_restore_snapshot` | FK → BackupJob | yes | SET_NULL |
-| `restore_result` | JSON | yes |  |
+| `restore_result` | JSON | yes | import summary of a date-scoped restore; on a snapshot job, the referral links and move history its restore cleared |
 | `restore_audit` | JSON | yes |  |
 | `scopes` | M2M → Institution |  |  |
 

@@ -25,6 +25,7 @@ from datetime import timedelta
 
 from django.apps import apps
 from django.db import transaction
+from django.db.models import Count
 from django.utils import timezone
 
 from backup import restore_validation
@@ -105,16 +106,30 @@ def _archive_counts(summary):
     return {key: int(counts.get(key, 0) or 0) for key in EXPORT_MODEL_KEYS}
 
 
-def _live_counts(existing_institutions):
-    """Per-model counts in this system for the institutions that exist here,
-    via the export service's own scoping. An empty list is the "multi" shape's
+def _live_counts(existing_institutions, system_wide=False):
+    """Per-model counts of the rows a restore would replace: those of the given
+    institutions or, for a system-wide archive, every row on this system. Uses
+    the export service's own scoping. An empty list is the "multi" shape's
     footgun, so it is never passed: no institution here means zero rows."""
+    if system_wide:
+        return {key: queryset.count() for key, queryset in _model_export_plan(system_wide=True)}
     if not existing_institutions:
         return {key: 0 for key in EXPORT_MODEL_KEYS}
     counts = {key: 0 for key in EXPORT_MODEL_KEYS}
     for key, queryset in _model_export_plan(list(existing_institutions)):
         counts[key] = queryset.count()
     return counts
+
+
+def _institutions_not_in_archive(slugs):
+    """`[{slug, name, patients}]`: the institutions with patients here that a
+    system-wide archive does not name. Its restore deletes all their patients."""
+    Institution = apps.get_model('institution', 'Institution')
+    rows = (
+        Institution.objects.exclude(slug__in=slugs).annotate(patient_count=Count('patients'))
+        .filter(patient_count__gt=0).order_by('slug').values_list('slug', 'name', 'patient_count')
+    )
+    return [{'slug': slug, 'name': name, 'patients': count} for slug, name, count in rows]
 
 
 def _digest(facts):
@@ -160,6 +175,9 @@ def build_preview(upload):
                        actions, authenticity. Non-volatile only.
       digest        -- SHA-256 over the canonical JSON of `facts`.
       institutions  -- [{slug, name, exists}] for display.
+      extra_institutions -- [{slug, name, patients}] a system-wide restore would
+                       empty although the archive does not name them; their slugs
+                       are part of the digest, their counts are not.
       models        -- [{key, label, archive_count, current_count, action}] x 13.
       live_counts   -- {model key: count now}; volatile, never part of the digest.
       block_reasons -- why confirmation is not possible (empty when it is).
@@ -213,7 +231,13 @@ def build_preview(upload):
         'match_summary_hash': match_summary_hash,
     }
 
-    live_counts = _live_counts([existing[s] for s in slugs if s in existing])
+    system_wide = scope_type == BackupJobScopeType.SYSTEM
+    extra_institutions = _institutions_not_in_archive(slugs) if system_wide else []
+    if extra_institutions:
+        # Only when there are any, so every other confirmation keeps its digest.
+        facts['extra_institutions'] = [i['slug'] for i in extra_institutions]
+
+    live_counts = _live_counts([existing[s] for s in slugs if s in existing], system_wide=system_wide)
     models = [
         {
             'key': key,
@@ -288,6 +312,7 @@ def build_preview(upload):
         'facts': facts,
         'digest': _digest(facts),
         'institutions': institutions,
+        'extra_institutions': extra_institutions,
         'models': models,
         'live_counts': live_counts,
         'date_scope_match': date_scope_match,
@@ -319,12 +344,14 @@ def _snapshot(preview):
     }
 
 
-def confirm_upload(upload_id, user, submitted_digest, acknowledged):
+def confirm_upload(upload_id, user, submitted_digest, acknowledged, acknowledged_extra=False):
     """
     Confirm the preview of `upload_id` (the caller has already established
     that `user` owns it). Refused, with nothing recorded, unless the upload is
     still `validated`, the acknowledgement was given, nothing blocks it, and
-    the digest recomputed now equals `submitted_digest`.
+    the digest recomputed now equals `submitted_digest`. When a system-wide
+    restore would empty institutions that the archive does not name,
+    `acknowledged_extra` (a second, separate acknowledgement) is needed too.
 
     One conditional write records `status`, `confirmed_by`, `confirmed_at` and
     `confirmed_snapshot` together; it matches only a still-`validated` row, so
@@ -345,6 +372,13 @@ def confirm_upload(upload_id, user, submitted_digest, acknowledged):
 
         if not acknowledged:
             return Outcome(False, NOT_ACKNOWLEDGED, "You must tick the acknowledgement to confirm.")
+
+        if preview['extra_institutions'] and not acknowledged_extra:
+            return Outcome(
+                False, NOT_ACKNOWLEDGED,
+                "You must also accept that the patients of these institutions, which are not in the archive, "
+                "will be deleted: " + ", ".join(i['name'] for i in preview['extra_institutions']) + ".",
+            )
 
         if preview['blocked']:
             security_logger.warning(

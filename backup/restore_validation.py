@@ -24,13 +24,16 @@ import re
 import shutil
 import stat
 import struct
+import tempfile
 import zipfile
 import zlib
 from dataclasses import dataclass, field
+from datetime import datetime, timezone as dt_timezone
 from typing import Optional
 
 from django.conf import settings
 from django.db import transaction
+from django.utils.dateparse import parse_datetime
 
 from backup.services import (
     COPY_CHUNK_SIZE,
@@ -250,6 +253,18 @@ def _unsafe_path_reason(name):
     return None
 
 
+def _media_folder_ignores_case():
+    """Whether two names that differ only in case are one file under MEDIA_ROOT
+    (Windows, macOS). True when it cannot be found out: refusing is safe."""
+    try:
+        os.makedirs(settings.MEDIA_ROOT, exist_ok=True)
+        with tempfile.NamedTemporaryFile(prefix='.CaseProbe', dir=settings.MEDIA_ROOT) as probe:
+            folder, name = os.path.split(probe.name)
+            return os.path.exists(os.path.join(folder, name.swapcase()))
+    except OSError:
+        return True
+
+
 def _check_zip_safety(zf, archive_size):
     """Stage 1. Structure only: reads headers, never member contents."""
     infos = zf.infolist()
@@ -269,15 +284,29 @@ def _check_zip_safety(zf, archive_size):
             )
 
     seen = set()
+    case_pair = None
+    folded_seen = set()
     for info in infos:
-        folded = info.filename.casefold()
-        if folded in seen:
+        if info.filename in seen:
             raise RestoreRejection(
                 Code.DUPLICATE_MEMBER,
-                f"The archive contains more than one member named '{_clip(info.filename)}' "
-                "(names are compared case-insensitively).",
+                f"The archive contains more than one member named '{_clip(info.filename)}'.",
             )
-        seen.add(folded)
+        seen.add(info.filename)
+        folded = info.filename.casefold()
+        if folded in folded_seen:
+            case_pair = case_pair or info.filename
+        folded_seen.add(folded)
+    # Two media files such as `Report.pdf` and `report.pdf` are normal on a
+    # case-sensitive server; elsewhere one would silently overwrite the other.
+    if case_pair is not None and (
+        not case_pair.startswith(MEDIA_PREFIX) or _media_folder_ignores_case()
+    ):
+        raise RestoreRejection(
+            Code.DUPLICATE_MEMBER,
+            f"The archive contains more than one member named '{_clip(case_pair)}' when upper and lower "
+            "case are not told apart, and this system's media folder cannot hold both.",
+        )
 
     for info in infos:
         reason = _unsafe_path_reason(info.filename)
@@ -473,7 +502,8 @@ def _check_origin(manifest, archive_sha256, allow_unverified):
     job_id = manifest['source_job_id']
     # An archive's checksum is only ever recorded when its job completes.
     job = BackupJob.objects.filter(
-        pk=job_id, job_type=BackupJobType.BACKUP, status=BackupJobStatus.COMPLETED,
+        pk=job_id, job_type__in=(BackupJobType.BACKUP, BackupJobType.PRE_RESTORE_SNAPSHOT),
+        status=BackupJobStatus.COMPLETED,
     ).first()
     if job is not None and job.archive_checksum:
         if archive_sha256.lower() != job.archive_checksum.lower():
@@ -620,7 +650,8 @@ def validate_restore_archive(archive_path, archive_sha256, allow_unverified=Fals
 
 def _extract_patient_identity(record, identifier_fields):
     """Validate one `patients.patient` record's shape and return
-    `(archive_pk, populated_identifiers)`; `populated_identifiers` maps
+    `(archive_pk, populated_identifiers, person)`; `person` is `_person_key`'s
+    result for a patient with no identifier at all, else None; `populated_identifiers` maps
     identifier field name -> value for every non-empty identifier the record
     carries (a missing, null or empty-string identifier is simply not
     populated). Raises `ExportFormatError` (not `RestoreRejection`: a
@@ -650,19 +681,37 @@ def _extract_patient_identity(record, identifier_fields):
         if not isinstance(value, str):
             raise ExportFormatError(f"Patient {pk} in db_export.json has a {name} value that is not text")
         populated[name] = value
-    return pk, populated
+    person = None
+    if not populated:
+        born = fields.get('dob_tob')
+        try:
+            born = parse_datetime(born) if isinstance(born, str) else None
+        except ValueError:
+            born = None
+        person = _person_key(fields.get('baby_name'), fields.get('mother_name'), born)
+    return pk, populated, person
+
+
+def _person_key(baby_name, mother_name, born):
+    """What makes two records without identifiers look like the same baby: both
+    names (case and spacing ignored) and the time of birth, to the millisecond
+    that an archive keeps. None when any of the three is missing."""
+    names = tuple(' '.join(str(name or '').split()).casefold() for name in (baby_name, mother_name))
+    if born is None or born.tzinfo is None or not all(names):
+        return None
+    return (*names, int(born.timestamp() * 1000))
 
 
 def _check_archive_patient_uniqueness(records, identifier_fields):
     """Refuse an archive whose patients collide with each other: the same
     archive pk twice, or the same non-empty identifier value on two archived
-    patients (each identifier is globally unique, so such an archive could not
-    be restored anyway). Messages mirror `restore_apply.preflight`."""
+    patients (the archive covers one institution, where each identifier is
+    unique, so such an archive could not be restored anyway). Messages mirror `restore_apply.preflight`."""
     from backup.export_stream import ExportFormatError
 
     seen_pks = set()
     seen_values = {name: set() for name in identifier_fields}
-    for pk, populated in records:
+    for pk, populated, _person in records:
         if pk in seen_pks:
             raise ExportFormatError(f"Patient {pk} appears more than once in db_export.json.")
         seen_pks.add(pk)
@@ -678,12 +727,16 @@ def _check_archive_patient_uniqueness(records, identifier_fields):
 def _match_patients_against_target(records, target, identifier_fields):
     """
     The matching decision for every archived patient in `records` (a list of
-    `(archive_pk, populated_identifiers)`) against every patient on this
-    system, `Patient.objects.all_institutions()`. The five identifiers are
-    globally unique, so a match on ANY institution's patient (including one
-    with no institution) is an existing patient; `target` (the archive's
-    institution) does not narrow the lookup and is accepted only so the
-    caller's signature stays explicit about which institution was resolved.
+    `(archive_pk, populated_identifiers, person)`) against the patients of
+    `target`, the archive's institution. Identifiers are unique per institution,
+    so another hospital's patient with the same number is a different child. The
+    entry then names the shared fields in `identifiers_elsewhere`, for a person
+    to check: the patient may also have been moved there since the backup.
+
+    A patient with none of the five identifiers is compared by `person` (names
+    and time of birth) instead. A hit is excluded as `likely-duplicate`, for a
+    person to review: importing the same archive twice must not create the child
+    twice, and a namesake must not be skipped without a word.
 
     For each populated identifier field, the archive's values are looked up in
     chunks of `IDENTIFIER_LOOKUP_CHUNK_SIZE` (`__in`), so the whole pass costs
@@ -695,7 +748,7 @@ def _match_patients_against_target(records, target, identifier_fields):
     provisional skip. A second, in-memory pass then excludes every provisional
     skip whose matched existing patient was ALSO matched by another archived
     patient (a shared-match conflict) -- both/all of them. No fields matched
-    (including a patient with none of the five fields set) -> import.
+    -> import.
 
     Returns `{'skip': [...], 'import': [...], 'excluded': [...]}`; every
     archived patient appears in exactly one of the three lists, and every
@@ -703,27 +756,35 @@ def _match_patients_against_target(records, target, identifier_fields):
     """
     from patients.models import Patient
 
-    order = {pk: index for index, (pk, _populated) in enumerate(records)}
-    identifiers = {pk: dict(populated) for pk, populated in records}
+    order = {pk: index for index, (pk, _populated, _person) in enumerate(records)}
+    identifiers = {pk: dict(populated) for pk, populated, _person in records}
 
     value_to_existing_pks = {}
+    values_elsewhere = {}  # field -> values held by a patient outside `target`
     for field in identifier_fields:
-        values = sorted({populated[field] for _pk, populated in records if field in populated})
+        values = sorted({populated[field] for _pk, populated, _person in records if field in populated})
         mapping = {}
+        elsewhere = values_elsewhere[field] = set()
         for start in range(0, len(values), IDENTIFIER_LOOKUP_CHUNK_SIZE):
             chunk = values[start:start + IDENTIFIER_LOOKUP_CHUNK_SIZE]
             rows = Patient.objects.all_institutions().filter(
                 **{f'{field}__in': chunk},
-            ).values_list('pk', field)
-            for existing_pk, value in rows:
-                mapping.setdefault(value, set()).add(existing_pk)
+            ).values_list('pk', field, 'institution_id')
+            for existing_pk, value, institution_id in rows:
+                if institution_id == target.pk:
+                    mapping.setdefault(value, set()).add(existing_pk)
+                else:
+                    elsewhere.add(value)
         value_to_existing_pks[field] = mapping
 
+    existing_people = _existing_people(target, {person for _pk, _populated, person in records if person})
+
     import_list = []
+    likely_duplicates = {}  # archive_pk -> existing pks with the same names and time of birth
     self_conflicted = {}   # archive_pk -> {'matched_fields': set, 'existing_pks': set}
     provisional_skip = {}  # archive_pk -> {'matched_fields': set, 'existing_pks': {one pk}}
 
-    for pk, populated in records:
+    for pk, populated, person in records:
         matched_fields = set()
         existing_pks = set()
         for field, value in populated.items():
@@ -732,8 +793,14 @@ def _match_patients_against_target(records, target, identifier_fields):
                 matched_fields.add(field)
                 existing_pks |= hit
 
-        if not existing_pks:
-            import_list.append({'archive_pk': pk, 'matched_fields': [], 'identifiers': identifiers[pk]})
+        if person in existing_people:
+            likely_duplicates[pk] = existing_people[person]
+        elif not existing_pks:
+            entry = {'archive_pk': pk, 'matched_fields': [], 'identifiers': identifiers[pk]}
+            shared = sorted(field for field, value in populated.items() if value in values_elsewhere[field])
+            if shared:
+                entry['identifiers_elsewhere'] = shared
+            import_list.append(entry)
         elif len(existing_pks) > 1:
             self_conflicted[pk] = {'matched_fields': matched_fields, 'existing_pks': existing_pks}
         else:
@@ -746,7 +813,13 @@ def _match_patients_against_target(records, target, identifier_fields):
     shared_conflict_pks = {pk for pks in claims.values() if len(pks) > 1 for pk in pks}
 
     skip_list = []
-    excluded_list = []
+    excluded_list = [
+        {
+            'archive_pk': pk, 'matched_fields': [], 'identifiers': {},
+            'reason': 'likely-duplicate', 'existing_patient_ids': sorted(existing_pks),
+        }
+        for pk, existing_pks in likely_duplicates.items()
+    ]
     for pk, info in self_conflicted.items():
         excluded_list.append({
             'archive_pk': pk, 'matched_fields': sorted(info['matched_fields']),
@@ -771,6 +844,26 @@ def _match_patients_against_target(records, target, identifier_fields):
     return {'skip': skip_list, 'import': import_list, 'excluded': excluded_list}
 
 
+def _existing_people(target, wanted):
+    """`{person key: {patient pk, ...}}` of `target`'s patients whose `_person_key`
+    is in `wanted`. One query, over the wanted range of birth times."""
+    from patients.models import Patient
+
+    found = {}
+    if not wanted:
+        return found
+    times = [key[-1] for key in wanted]
+    rows = Patient.objects.for_institution(target).filter(
+        dob_tob__gte=datetime.fromtimestamp(min(times) / 1000 - 1, tz=dt_timezone.utc),
+        dob_tob__lte=datetime.fromtimestamp(max(times) / 1000 + 1, tz=dt_timezone.utc),
+    ).values_list('pk', 'baby_name', 'mother_name', 'dob_tob')
+    for pk, baby_name, mother_name, born in rows.iterator():
+        key = _person_key(baby_name, mother_name, born)
+        if key in wanted:
+            found.setdefault(key, set()).add(pk)
+    return found
+
+
 def _compute_date_scope_match(zf, manifest):
     """
     Stage 6 (Story 2.4). Only called for a single-institution, date-scoped
@@ -780,7 +873,7 @@ def _compute_date_scope_match(zf, manifest):
     Otherwise streams `patients.patient` from `db_export.json` once (the
     shared `export_stream` reader, skipping every other model's records) and
     matches each archived patient's populated identifier fields against every
-    existing patient on this system (identifiers are globally unique).
+    existing patient of that institution (see `_match_patients_against_target`).
 
     An archive whose `patients.patient` records collide with each other (the
     key listed twice, a repeated pk, or one identifier value on two archived
@@ -830,7 +923,7 @@ def _compute_date_scope_match(zf, manifest):
                     'archive_pk': pk, 'matched_fields': [], 'identifiers': dict(populated),
                     'reason': 'missing-institution', 'existing_patient_ids': [],
                 }
-                for pk, populated in records
+                for pk, populated, _person in records
             ],
         }
     else:

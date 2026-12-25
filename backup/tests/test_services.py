@@ -13,23 +13,27 @@ import json
 import shutil
 import zipfile
 from datetime import date, datetime, time
+from pathlib import Path
 from unittest import mock
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from backup.models import BackupJob
+from backup.restore_validation import validate_restore_archive
 from backup.services import (
     _compute_schema_version,
     _model_export_plan,
     create_export,
     estimate_export_size_bytes,
-    get_archive_dir,
     has_sufficient_disk_space,
 )
+from backup.tests.restore_helpers import IsolatedBaseDirMixin, sha256_file
 from institution.models import Institution
 from ndas.custom_codes.choice import BackupJobScopeType, BackupJobStatus, BackupJobType
 from patients.models import Attachment, Patient
@@ -95,8 +99,9 @@ def make_patient(institution, user, baby_name='Baby One', bht='BHT-001'):
 
 
 @STORAGE_OVERRIDE
-class ModelExportPlanTest(TestCase):
+class ModelExportPlanTest(IsolatedBaseDirMixin, TestCase):
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='svc_sa1', password='x', position='Administrator', mobile_primary='0770000101',
         )
@@ -115,8 +120,9 @@ class ModelExportPlanTest(TestCase):
 
 
 @STORAGE_OVERRIDE
-class CreateExportTest(TestCase):
+class CreateExportTest(IsolatedBaseDirMixin, TestCase):
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='svc_sa2', password='x', position='Administrator', mobile_primary='0770000102',
         )
@@ -149,9 +155,6 @@ class CreateExportTest(TestCase):
             scope=self.inst_a,
             triggered_by=self.user,
         )
-
-    def tearDown(self):
-        shutil.rmtree(get_archive_dir(self.job), ignore_errors=True)
 
     def _export(self):
         path, skipped, checksum = create_export(self.job)
@@ -247,25 +250,84 @@ class CreateExportTest(TestCase):
         path, skipped = self._export_with_skipped()
         self.assertEqual(skipped, [])
 
-    def test_duplicate_media_arcname_does_not_silently_overwrite_checksum(self):
-        # Two exported media files that resolve to the same "media/<name>"
-        # archive member (e.g. a shared/reused underlying file) must not
-        # let the second checksum silently overwrite the first in the
-        # manifest -- the second occurrence is flagged in skipped_media
-        # instead. self.video_a and self.attachment_a give create_export
-        # exactly 2 media sources, so this mock's 2-item side_effect lines
-        # up with the 2 real calls to `_copy_media_file`.
-        with mock.patch('backup.services._copy_media_file') as copy_mock:
-            copy_mock.side_effect = [
-                (None, 'a' * 64, 'media/shared.mp4'),
-                (None, 'b' * 64, 'media/shared.mp4'),
-            ]
-            path, skipped, checksum = create_export(self.job)
-        manifest = self._read_manifest(path)
-        self.assertEqual(manifest['checksums']['media/shared.mp4'], 'a' * 64)
-        self.assertTrue(
-            any('duplicate archive member' in s for s in skipped), skipped,
+    def _assert_restorable(self, path):
+        """The archive passes the restore's own validation (F-032)."""
+        validate_restore_archive(path, sha256_file(path), allow_unverified=True)
+
+    def test_file_shared_by_two_records_is_archived_once_and_stays_restorable(self):
+        second = Video.objects.create(
+            patient=self.patient_a, title='Shares the file', recorded_on=timezone.now(),
+            video_file=self.video_a.video_file.name, added_by=self.user,
         )
+        path, skipped = self._export_with_skipped()
+
+        self.assertEqual(skipped, [])
+        with zipfile.ZipFile(path) as zf:
+            self.assertEqual(zf.namelist().count(f'media/{second.video_file.name}'), 1)
+        self._assert_restorable(path)
+
+    def test_media_file_that_fails_while_being_read_leaves_no_partial_member(self):
+        video_path = self.video_a.video_file.path
+        real_open = open
+
+        class FailsOnSecondRead:
+            def __init__(self, handle):
+                self.handle, self.reads = handle, 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.handle.close()
+
+            def read(self, size=-1):
+                self.reads += 1
+                if self.reads > 1:
+                    raise OSError('disk read error')
+                return self.handle.read(2)
+
+        def flaky_open(file, *args, **kwargs):
+            handle = real_open(file, *args, **kwargs)
+            return FailsOnSecondRead(handle) if str(file) == video_path else handle
+
+        with mock.patch('backup.services.open', flaky_open, create=True):
+            path, skipped = self._export_with_skipped()
+
+        self.assertTrue(any('disk read error' in s for s in skipped), skipped)
+        with zipfile.ZipFile(path) as zf:
+            self.assertNotIn(f'media/{self.video_a.video_file.name}', zf.namelist())
+        self._assert_restorable(path)
+
+    def test_error_while_writing_the_archive_fails_the_export(self):
+        with mock.patch('zipfile._ZipWriteFile.write', side_effect=OSError('No space left on device')):
+            with self.assertRaises(OSError):
+                create_export(self.job)
+
+    def test_archive_removed_by_the_sweep_does_not_complete(self):
+        real = Path.exists
+
+        def gone(path, **kwargs):
+            return False if path.suffix == '.zip' else real(path, **kwargs)
+
+        with mock.patch.object(Path, 'exists', gone):
+            with self.assertRaises(FileNotFoundError):
+                create_export(self.job)
+
+    def test_database_pass_runs_in_one_transaction_and_writes_nothing(self):
+        """F-033: every model is read from the same view of the database."""
+        reported = []
+        depth = len(connection.savepoint_ids)
+        with CaptureQueriesContext(connection) as queries:
+            create_export(self.job, progress_callback=lambda pct: reported.append(
+                (pct, len(connection.savepoint_ids) == depth),
+            ))
+        statements = [q['sql'] for q in queries.captured_queries]
+        begin = next(i for i, s in enumerate(statements) if s.startswith('SAVEPOINT'))
+        end = next(i for i, s in enumerate(statements) if s.startswith('RELEASE'))
+        reads = [i for i, s in enumerate(statements) if s.startswith('SELECT') and 'FROM "video_video"' in s]
+        self.assertTrue(any(begin < i < end for i in reads))
+        self.assertFalse([s for s in statements[begin:end] if s.startswith(('UPDATE', 'INSERT', 'DELETE'))])
+        self.assertIn((80, True), reported)
 
     def test_scope_none_raises_instead_of_silently_exporting_nothing(self):
         # Story 1.1 never creates a job with scope=None itself; reaching this
@@ -278,7 +340,7 @@ class CreateExportTest(TestCase):
 
 
 @STORAGE_OVERRIDE
-class ManifestTest(TestCase):
+class ManifestTest(IsolatedBaseDirMixin, TestCase):
     """
     Story 1.3 -- `manifest.json` is written as a third zip member covering
     schema version, scope, per-model record counts, per-file checksums, and
@@ -287,6 +349,7 @@ class ManifestTest(TestCase):
     """
 
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='svc_sa8', password='x', position='Administrator', mobile_primary='0770000108',
         )
@@ -308,9 +371,6 @@ class ManifestTest(TestCase):
             scope=self.inst_a,
             triggered_by=self.user,
         )
-
-    def tearDown(self):
-        shutil.rmtree(get_archive_dir(self.job), ignore_errors=True)
 
     def _read_manifest(self, path):
         with zipfile.ZipFile(path) as zf:
@@ -357,15 +417,12 @@ class ManifestTest(TestCase):
             triggered_by=self.user,
         )
         job.scopes.set([self.inst_a, self.inst_b])
-        try:
-            path, skipped, checksum = create_export(job)
-            manifest = self._read_manifest(path)
-            self.assertEqual(manifest['scope_type'], BackupJobScopeType.MULTI)
-            self.assertEqual(
-                sorted(manifest['institutions']), sorted([self.inst_a.slug, self.inst_b.slug]),
-            )
-        finally:
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
+        path, skipped, checksum = create_export(job)
+        manifest = self._read_manifest(path)
+        self.assertEqual(manifest['scope_type'], BackupJobScopeType.MULTI)
+        self.assertEqual(
+            sorted(manifest['institutions']), sorted([self.inst_a.slug, self.inst_b.slug]),
+        )
 
     def test_manifest_institutions_system_scope_includes_every_institution(self):
         job = BackupJob.objects.create(
@@ -374,19 +431,16 @@ class ManifestTest(TestCase):
             scope_type=BackupJobScopeType.SYSTEM,
             triggered_by=self.user,
         )
-        try:
-            path, skipped, checksum = create_export(job)
-            manifest = self._read_manifest(path)
-            self.assertEqual(manifest['scope_type'], BackupJobScopeType.SYSTEM)
-            # "every institution slug at generation time" -- including any
-            # seeded/pre-existing institution (e.g. the data-migration
-            # default), not just the two created in this test's setUp.
-            expected = sorted(Institution.objects.values_list('slug', flat=True))
-            self.assertEqual(sorted(manifest['institutions']), expected)
-            self.assertIn(self.inst_a.slug, manifest['institutions'])
-            self.assertIn(self.inst_b.slug, manifest['institutions'])
-        finally:
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
+        path, skipped, checksum = create_export(job)
+        manifest = self._read_manifest(path)
+        self.assertEqual(manifest['scope_type'], BackupJobScopeType.SYSTEM)
+        # "every institution slug at generation time" -- including any
+        # seeded/pre-existing institution (e.g. the data-migration
+        # default), not just the two created in this test's setUp.
+        expected = sorted(Institution.objects.values_list('slug', flat=True))
+        self.assertEqual(sorted(manifest['institutions']), expected)
+        self.assertIn(self.inst_a.slug, manifest['institutions'])
+        self.assertIn(self.inst_b.slug, manifest['institutions'])
 
     def test_empty_scope_manifest_all_counts_zero_and_only_db_export_checksum(self):
         empty_inst = Institution.objects.create(
@@ -398,14 +452,11 @@ class ManifestTest(TestCase):
             scope=empty_inst,
             triggered_by=self.user,
         )
-        try:
-            path, skipped, checksum = create_export(job)
-            manifest = self._read_manifest(path)
-            for key in EXPECTED_KEYS_IN_ORDER:
-                self.assertEqual(manifest['record_counts'][key], 0)
-            self.assertEqual(list(manifest['checksums'].keys()), ['db_export.json'])
-        finally:
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
+        path, skipped, checksum = create_export(job)
+        manifest = self._read_manifest(path)
+        for key in EXPECTED_KEYS_IN_ORDER:
+            self.assertEqual(manifest['record_counts'][key], 0)
+        self.assertEqual(list(manifest['checksums'].keys()), ['db_export.json'])
 
     def test_archive_checksum_matches_independently_hashed_zip(self):
         import hashlib
@@ -427,12 +478,9 @@ class ManifestTest(TestCase):
             scope=self.inst_a,
             triggered_by=None,
         )
-        try:
-            path, skipped, checksum = create_export(job)
-            manifest = self._read_manifest(path)
-            self.assertEqual(manifest['generated_by'], "")
-        finally:
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
+        path, skipped, checksum = create_export(job)
+        manifest = self._read_manifest(path)
+        self.assertEqual(manifest['generated_by'], "")
 
     def test_schema_version_reproducible_across_two_calls(self):
         first = _compute_schema_version()
@@ -446,19 +494,17 @@ class ManifestTest(TestCase):
             scope=self.inst_a,
             triggered_by=self.user,
         )
-        try:
-            path1, _skipped1, _checksum1 = create_export(self.job)
-            path2, _skipped2, _checksum2 = create_export(job2)
-            manifest1 = self._read_manifest(path1)
-            manifest2 = self._read_manifest(path2)
-            self.assertEqual(manifest1['schema_version'], manifest2['schema_version'])
-        finally:
-            shutil.rmtree(get_archive_dir(job2), ignore_errors=True)
+        path1, _skipped1, _checksum1 = create_export(self.job)
+        path2, _skipped2, _checksum2 = create_export(job2)
+        manifest1 = self._read_manifest(path1)
+        manifest2 = self._read_manifest(path2)
+        self.assertEqual(manifest1['schema_version'], manifest2['schema_version'])
 
 
 @STORAGE_OVERRIDE
-class DiskSpaceCheckTest(TestCase):
+class DiskSpaceCheckTest(IsolatedBaseDirMixin, TestCase):
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='svc_sa3', password='x', position='Administrator', mobile_primary='0770000103',
         )
@@ -479,10 +525,11 @@ class DiskSpaceCheckTest(TestCase):
 
 
 @STORAGE_OVERRIDE
-class EstimateExportSizeAttachmentZeroTest(TestCase):
+class EstimateExportSizeAttachmentZeroTest(IsolatedBaseDirMixin, TestCase):
     """A recorded file_size of exactly 0 must be trusted, not treated as unset."""
 
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='svc_sa4', password='x', position='Administrator', mobile_primary='0770000104',
         )
@@ -511,7 +558,7 @@ class EstimateExportSizeAttachmentZeroTest(TestCase):
 
 
 @STORAGE_OVERRIDE
-class ModelExportPlanScopeTest(TestCase):
+class ModelExportPlanScopeTest(IsolatedBaseDirMixin, TestCase):
     """
     Story 1.2 -- `_model_export_plan`'s multi/system-wide scope shapes still
     produce the same fixed, ordered 13-key plan as the single-institution
@@ -519,6 +566,7 @@ class ModelExportPlanScopeTest(TestCase):
     """
 
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='svc_sa5', password='x', position='Administrator', mobile_primary='0770000105',
         )
@@ -549,10 +597,11 @@ class ModelExportPlanScopeTest(TestCase):
 
 
 @STORAGE_OVERRIDE
-class SystemWideExportTest(TestCase):
+class SystemWideExportTest(IsolatedBaseDirMixin, TestCase):
     """Story 1.2 -- a system-wide job's export must include every institution's data."""
 
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='svc_sa6', password='x', position='Administrator', mobile_primary='0770000106',
         )
@@ -567,9 +616,6 @@ class SystemWideExportTest(TestCase):
             scope_type=BackupJobScopeType.SYSTEM,
             triggered_by=self.user,
         )
-
-    def tearDown(self):
-        shutil.rmtree(get_archive_dir(self.job), ignore_errors=True)
 
     def test_system_wide_export_includes_every_institution(self):
         path, skipped, checksum = create_export(self.job)
@@ -598,10 +644,11 @@ class SystemWideExportTest(TestCase):
 
 
 @STORAGE_OVERRIDE
-class MultiInstitutionExportTest(TestCase):
+class MultiInstitutionExportTest(IsolatedBaseDirMixin, TestCase):
     """Story 1.2 -- a multi-institution job's export must include only the selected set."""
 
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='svc_sa7', password='x', position='Administrator', mobile_primary='0770000107',
         )
@@ -619,9 +666,6 @@ class MultiInstitutionExportTest(TestCase):
             triggered_by=self.user,
         )
         self.job.scopes.set([self.inst_a, self.inst_b])
-
-    def tearDown(self):
-        shutil.rmtree(get_archive_dir(self.job), ignore_errors=True)
 
     def test_multi_export_includes_only_selected_institutions_no_leakage(self):
         path, skipped, checksum = create_export(self.job)
@@ -644,7 +688,7 @@ class MultiInstitutionExportTest(TestCase):
 
 
 @STORAGE_OVERRIDE
-class DateFilterModelExportPlanTest(TestCase):
+class DateFilterModelExportPlanTest(IsolatedBaseDirMixin, TestCase):
     """
     Story 1.4 -- `_model_export_plan`'s optional `date_start`/`date_end`
     narrows `Patient` (and, via `patient_qs`, its 9 patient-linked models)
@@ -653,6 +697,7 @@ class DateFilterModelExportPlanTest(TestCase):
     """
 
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='svc_sa9', password='x', position='Administrator', mobile_primary='0770000109',
         )
@@ -762,7 +807,7 @@ class DateFilterModelExportPlanTest(TestCase):
 
 
 @STORAGE_OVERRIDE
-class DateFilterWithMultiAndSystemScopeTest(TestCase):
+class DateFilterWithMultiAndSystemScopeTest(IsolatedBaseDirMixin, TestCase):
     """
     Story 1.4 -- the date filter must compose correctly with Story 1.2's
     `multi` and `system` scope shapes, not just `single`. Both scope shapes
@@ -772,6 +817,7 @@ class DateFilterWithMultiAndSystemScopeTest(TestCase):
     """
 
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='svc_sa12', password='x', position='Administrator', mobile_primary='0770000112',
         )
@@ -848,7 +894,7 @@ class DateFilterWithMultiAndSystemScopeTest(TestCase):
 
 
 @STORAGE_OVERRIDE
-class DateFilterEstimateSizeTest(TestCase):
+class DateFilterEstimateSizeTest(IsolatedBaseDirMixin, TestCase):
     """
     Story 1.4 -- `estimate_export_size_bytes`/`has_sufficient_disk_space`
     resolve the same institution+date `patient_qs` as `_model_export_plan`,
@@ -857,6 +903,7 @@ class DateFilterEstimateSizeTest(TestCase):
     """
 
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='svc_sa10', password='x', position='Administrator', mobile_primary='0770000110',
         )
@@ -894,7 +941,7 @@ class DateFilterEstimateSizeTest(TestCase):
 
 
 @STORAGE_OVERRIDE
-class ManifestDateFilterTest(TestCase):
+class ManifestDateFilterTest(IsolatedBaseDirMixin, TestCase):
     """
     Story 1.4 -- `manifest.json`'s `date_filter` key reflects the real
     applied `BackupJob.date_filter_start`/`date_filter_end` values instead
@@ -902,6 +949,7 @@ class ManifestDateFilterTest(TestCase):
     """
 
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='svc_sa11', password='x', position='Administrator', mobile_primary='0770000111',
         )
@@ -925,50 +973,38 @@ class ManifestDateFilterTest(TestCase):
 
     def test_full_range_reflected_in_manifest(self):
         job = self._make_job(date(2022, 3, 1), date(2022, 3, 31))
-        try:
-            path, _skipped, _checksum = create_export(job)
-            manifest = self._read_manifest(path)
-            self.assertEqual(
-                manifest['date_filter'],
-                {"applied": True, "start": "2022-03-01", "end": "2022-03-31"},
-            )
-        finally:
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
+        path, _skipped, _checksum = create_export(job)
+        manifest = self._read_manifest(path)
+        self.assertEqual(
+            manifest['date_filter'],
+            {"applied": True, "start": "2022-03-01", "end": "2022-03-31"},
+        )
 
     def test_open_ended_start_only_reflected_in_manifest(self):
         job = self._make_job(date_filter_start=date(2022, 3, 1), date_filter_end=None)
-        try:
-            path, _skipped, _checksum = create_export(job)
-            manifest = self._read_manifest(path)
-            self.assertEqual(
-                manifest['date_filter'],
-                {"applied": True, "start": "2022-03-01", "end": None},
-            )
-        finally:
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
+        path, _skipped, _checksum = create_export(job)
+        manifest = self._read_manifest(path)
+        self.assertEqual(
+            manifest['date_filter'],
+            {"applied": True, "start": "2022-03-01", "end": None},
+        )
 
     def test_open_ended_end_only_reflected_in_manifest(self):
         job = self._make_job(date_filter_start=None, date_filter_end=date(2022, 3, 31))
-        try:
-            path, _skipped, _checksum = create_export(job)
-            manifest = self._read_manifest(path)
-            self.assertEqual(
-                manifest['date_filter'],
-                {"applied": True, "start": None, "end": "2022-03-31"},
-            )
-        finally:
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
+        path, _skipped, _checksum = create_export(job)
+        manifest = self._read_manifest(path)
+        self.assertEqual(
+            manifest['date_filter'],
+            {"applied": True, "start": None, "end": "2022-03-31"},
+        )
 
     def test_no_filter_still_produces_unapplied_stub_shape(self):
         # No date_filter_start/end set on the job (defaults to null/null,
         # same as every pre-1.4 job) -- byte-for-byte the same shape as
         # Story 1.3's stub.
         job = self._make_job()
-        try:
-            path, _skipped, _checksum = create_export(job)
-            manifest = self._read_manifest(path)
-            self.assertEqual(
-                manifest['date_filter'], {"applied": False, "start": None, "end": None},
-            )
-        finally:
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
+        path, _skipped, _checksum = create_export(job)
+        manifest = self._read_manifest(path)
+        self.assertEqual(
+            manifest['date_filter'], {"applied": False, "start": None, "end": None},
+        )

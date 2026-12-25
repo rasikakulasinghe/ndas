@@ -16,6 +16,7 @@
 - source_plan: none
   summary: Fix story CR-02 (Backup and restore) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-001, F-002, F-003, F-011, F-024. Fix: F-030, F-031, F-032, F-033, F-034, F-035, F-077, F-078, F-079, F-080, F-081, F-082, F-083, F-084, F-190.
+  status: done 2026-12-26, see `_bmad-output/cr-02-backup-restore-result.md`
 - source_plan: none
   summary: Fix story CR-03 (Patient pages, search and lists) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-012. Fix: F-036, F-037, F-038, F-039, F-040, F-041, F-042, F-085, F-086, F-087, F-088, F-089, F-090, F-091, F-092, F-093, F-094, F-095, F-096, F-097, F-098, F-099, F-100, F-101, F-191, F-192, F-193, F-194.

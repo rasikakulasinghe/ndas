@@ -780,37 +780,30 @@ class ApplyRestoreTest(RestoreApplyTestBase):
 # tested against a real backend).
 # ---------------------------------------------------------------------------
 
-class ResetSequencesTest(RestoreApplyTestBase):
-    def test_reset_sequences_executes_the_backends_statements_for_every_restored_model(self):
-        fake_statements = [f"-- reset statement {i}" for i in range(3)]
-        mock_cm = mock.MagicMock()
-        mock_cursor_obj = mock.MagicMock()
-        mock_cm.__enter__.return_value = mock_cursor_obj
-        mock_cm.__exit__.return_value = False
+class AdvanceSequencesTest(RestoreApplyTestBase):
+    """F-083: no PostgreSQL here, so the statements are checked, not run."""
 
+    def test_postgresql_sequences_only_move_forward(self):
+        cursor = mock.MagicMock()
+        cursor.fetchone.return_value = ('public.some_id_seq',)
+        opened = mock.MagicMock()
+        opened.__enter__.return_value = cursor
+        opened.__exit__.return_value = False
         with mock.patch.object(connection, 'vendor', 'postgresql'), \
-             mock.patch.object(connection.ops, 'sequence_reset_sql', return_value=fake_statements) as mocked_sql, \
-             mock.patch.object(connection, 'cursor', return_value=mock_cm):
-            restore_apply._reset_sequences()
+                mock.patch.object(connection, 'cursor', return_value=opened):
+            restore_apply._advance_sequences()
 
-        mocked_sql.assert_called_once()
-        called_models = mocked_sql.call_args[0][1]
-        self.assertEqual(
-            {f"{m._meta.app_label}.{m._meta.model_name}" for m in called_models},
-            set(restore_apply.RESTORE_MODEL_KEYS),
-        )
-        self.assertEqual(
-            [call_args.args[0] for call_args in mock_cursor_obj.execute.call_args_list],
-            fake_statements,
-        )
+        moves = [c.args for c in cursor.execute.call_args_list if 'setval' in c.args[0]]
+        self.assertEqual(len(moves), len(restore_apply.RESTORE_MODEL_KEYS))
+        for sql, params in moves:
+            self.assertIn('GREATEST(', sql)
+            self.assertIn('SELECT last_value FROM public.some_id_seq', sql)
+            self.assertEqual(params, ['public.some_id_seq'])
 
-    def test_reset_sequences_is_a_no_op_when_the_backend_has_nothing_to_reset(self):
-        # SQLite's real behaviour: `sequence_reset_sql` returns an empty
-        # list, so no cursor is even opened.
-        with mock.patch.object(connection.ops, 'sequence_reset_sql', return_value=[]), \
-             mock.patch.object(connection, 'cursor') as mocked_cursor:
-            restore_apply._reset_sequences()
-        mocked_cursor.assert_not_called()
+    def test_no_op_on_sqlite(self):
+        with mock.patch.object(connection, 'cursor') as cursor:
+            restore_apply._advance_sequences()
+        cursor.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

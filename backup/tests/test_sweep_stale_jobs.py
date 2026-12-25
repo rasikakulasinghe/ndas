@@ -30,8 +30,9 @@ from referral.models import Notification
 User = get_user_model()
 
 
-class SweepStaleJobsTestBase(TestCase):
+class SweepStaleJobsTestBase(IsolatedBaseDirMixin, TestCase):
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='sweep_sa', password='x', position='Administrator', mobile_primary='0770000701',
         )
@@ -245,7 +246,7 @@ class StaleRestoreJobTest(SweepStaleJobsTestBase):
         self.assertEqual(upload.status, RestoreUploadStatus.APPLYING)
 
 
-class LiveRestoreSweepTest(IsolatedBaseDirMixin, SweepStaleJobsTestBase):
+class LiveRestoreSweepTest(SweepStaleJobsTestBase):
     """EDGE-50: a slow but live restore is not failed, and an upload with
     committed patients is never sent back for a retry."""
 
@@ -299,7 +300,8 @@ class LiveRestoreSweepTest(IsolatedBaseDirMixin, SweepStaleJobsTestBase):
         job.refresh_from_db()
         upload.refresh_from_db()
         self.assertEqual(job.status, BackupJobStatus.FAILED)
-        self.assertIn('already been imported', job.error_message)
+        self.assertIn('already replaced', job.error_message)
+        self.assertNotIn('safely re-run', job.error_message)
         self.assertEqual(upload.status, RestoreUploadStatus.APPLIED)
 
     def test_no_commit_marker_still_reverts_to_confirmed(self):

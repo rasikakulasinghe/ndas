@@ -6,7 +6,12 @@ process re-verifies the staged archive, takes a full-scope snapshot of the
 current data, and then replaces the target institutions' rows for the ten
 restorable models with the archive's, all in ONE database transaction. Only
 after that transaction commits are the archive's media files copied into
-place. Referral models and `Bookmark` are never read or changed.
+place. Referral records are never replaced (a sent referral only loses its link
+to a patient the archive does not hold), and `Bookmark` rows are never changed.
+
+Nothing entered while a restore runs may be lost: `backup.middleware` refuses
+clinical writes for the scope until the restore ends, and `apply_restore` stops
+if the scope still differs from its state just before the snapshot.
 
 Two halves, like `restore_validation`:
 
@@ -54,13 +59,13 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import serializers
 from django.core.exceptions import SuspiciousFileOperation
-from django.core.management.color import no_style
 from django.db import connection, transaction
+from django.utils import timezone
 from django.utils._os import safe_join
 
-from backup import restore_preview, restore_validation
+from backup import restore_liveness, restore_preview, restore_validation
 from backup.export_stream import START, ExportFormatError, ExportReader
-from backup.job_lock import create_job_unless_overlapping
+from backup.job_lock import create_job_unless_overlapping, serialize_job_changes
 from backup.models import BackupJob, RestoreUpload
 from backup.restore_preview import EXPORT_MODEL_KEYS, REFERRAL_MODEL_KEYS, SNAPSHOT_VERSION
 from backup.services import (
@@ -76,6 +81,7 @@ from ndas.custom_codes.choice import (
     BackupJobScopeType,
     BackupJobStatus,
     BackupJobType,
+    RestoreAuthenticity,
     RestoreUploadStatus,
 )
 
@@ -99,6 +105,10 @@ MEDIA_FIELDS = (('video.video', 'video_file'), ('patients.attachment', 'attachme
 # limits (Video, Attachment) -- as a sane cap: a genuinely oversized zip
 # entry is rejected up front instead of only after a full write-and-hash.
 MEDIA_MEMBER_SIZE_CEILING = settings.FILE_UPLOAD_LIMITS['VIDEO_MAX_SIZE']
+
+# `restore_result['mode']` of a pre-restore snapshot job that holds the referral
+# links and patient-move history its restore cleared (see `_fix_references`).
+CLEARED_LINKS_MODE = 'cleared_links'
 
 LOAD_BATCH_SIZE = 500     # records deserialized and saved per batch
 LOOKUP_BATCH_SIZE = 500   # records checked against the database per preflight query
@@ -142,6 +152,17 @@ class PreflightResult:
     @property
     def total(self):
         return sum(self.counts.values())
+
+
+@dataclass
+class ApplyOutcome:
+    """What `apply_restore` changed."""
+    loaded: int = 0
+    referral_links_cleared: int = 0
+    move_logs_removed: int = 0
+    referral_links_restored: int = 0
+    move_logs_restored: int = 0
+    bookmarks_broken: int = 0
 
 
 @dataclass
@@ -373,6 +394,7 @@ def start_restore(upload, user, trigger_institution):
         )
 
     with transaction.atomic():
+        serialize_job_changes()
         locked = RestoreUpload.objects.select_for_update().filter(
             pk=upload.pk, uploaded_by=user, status=RestoreUploadStatus.CONFIRMED,
         ).first()
@@ -449,6 +471,34 @@ def mark_applied(upload):
         restore_validation.delete_staged_archive(upload)
     except OSError:
         logger.exception("RestoreUpload %s: could not delete the staged archive.", getattr(upload, 'id', None))
+
+
+def close_or_return_upload(upload, job):
+    """After `job` failed: `applied` when its data was already committed (a retry
+    would import it again, or replace newer work), else back to `confirmed`."""
+    if restore_liveness.has_committed(upload, job.id):
+        mark_applied(upload)
+    else:
+        revert_upload_to_confirmed(upload)
+
+
+def committed_note(job, date_scoped):
+    """What a user must know about a restore that stopped after its data was committed."""
+    snapshot_note = (
+        f" The previous data is in pre-restore snapshot job {job.pre_restore_snapshot_id}."
+        if job.pre_restore_snapshot_id else ""
+    )
+    if date_scoped:
+        return (
+            "Some patients had already been imported before it stopped, so the upload "
+            "was closed rather than returned for a retry. Check the patient list before "
+            "uploading the archive again." + snapshot_note
+        )
+    return (
+        "The archive's data had already replaced the previous data before it stopped, so the upload "
+        "was closed. Some videos and attachments may not have been copied. Restoring the archive "
+        "again would also replace everything entered since." + snapshot_note
+    )
 
 
 def abort_start(job, upload, message):
@@ -924,22 +974,90 @@ def _load_records(upload):
     return loaded
 
 
-def _fix_references():
+def _fix_references(snapshot=None):
     """What the cascade/SET_NULL of a real delete would have done for patients
-    that no longer exist, and nothing else. Returns `(referrals_nulled, move_logs_removed)`."""
+    that no longer exist, and nothing else. What it clears is in no archive, so
+    it is kept on `snapshot` for `_reapply_links`. Returns
+    `(referrals_nulled, move_logs_removed)`."""
     Patient = apps.get_model('patients', 'Patient')
     ReferralSent = apps.get_model('referral', 'ReferralSent')
     PatientMoveLog = apps.get_model('institution', 'PatientMoveLog')
 
     live_patients = Patient._base_manager.values('pk')
-    nulled = (
-        ReferralSent._base_manager.filter(patient__isnull=False)
-        .exclude(patient__in=live_patients)
-        .update(patient=None)
+    orphaned_referrals = (
+        ReferralSent._base_manager.filter(patient__isnull=False).exclude(patient__in=live_patients)
     )
     orphaned_logs = PatientMoveLog._base_manager.exclude(patient__in=live_patients)
+    if snapshot is not None:
+        links = {
+            'mode': CLEARED_LINKS_MODE,
+            'referral_links': [list(pair) for pair in orphaned_referrals.values_list('pk', 'patient_id')],
+            'move_logs': json.loads(serializers.serialize('json', orphaned_logs)),
+        }
+        if links['referral_links'] or links['move_logs']:
+            BackupJob.objects.filter(pk=snapshot.pk).update(restore_result=links)
+
+    nulled = orphaned_referrals.update(patient=None)
     removed = orphaned_logs._raw_delete(orphaned_logs.db)
     return nulled, removed
+
+
+def _reapply_links(upload):
+    """When `upload` is this system's own pre-restore snapshot, put back what the
+    restore that took it cleared: the patient of sent referrals, and patient-move
+    history. Only for patients that exist again, and never over a newer value.
+    Returns `(referral links, move logs)` restored."""
+    if upload.authenticity != RestoreAuthenticity.VERIFIED:
+        return 0, 0
+    source = BackupJob.objects.filter(
+        pk=upload.source_job_id, job_type=BackupJobType.PRE_RESTORE_SNAPSHOT,
+    ).first()
+    links = source.restore_result if source is not None else None
+    if not isinstance(links, dict) or links.get('mode') != CLEARED_LINKS_MODE:
+        return 0, 0
+
+    Patient = apps.get_model('patients', 'Patient')
+    ReferralSent = apps.get_model('referral', 'ReferralSent')
+    PatientMoveLog = apps.get_model('institution', 'PatientMoveLog')
+    Institution = apps.get_model('institution', 'Institution')
+
+    def existing(model, pks):
+        return set(model._base_manager.filter(pk__in=pks).values_list('pk', flat=True))
+
+    logs = links['move_logs']
+    patients = existing(
+        Patient, {pk for _ref, pk in links['referral_links']} | {log['fields']['patient'] for log in logs},
+    )
+    relinked = sum(
+        ReferralSent._base_manager.filter(pk=referral_pk, patient__isnull=True).update(patient=patient_pk)
+        for referral_pk, patient_pk in links['referral_links'] if patient_pk in patients
+    )
+
+    present = existing(PatientMoveLog, [log['pk'] for log in logs])
+    logs = [log for log in logs if log['pk'] not in present and log['fields']['patient'] in patients]
+    _UserResolver().null_missing(PatientMoveLog, logs)
+    names = ('from_institution', 'to_institution')
+    institutions = existing(Institution, {log['fields'][name] for log in logs for name in names})
+    for log in logs:
+        for name in names:
+            if log['fields'][name] not in institutions:
+                log['fields'][name] = None
+    for obj in serializers.deserialize('python', logs):
+        obj.save(force_insert=True)
+    return relinked, len(logs)
+
+
+def _dangling_bookmarks():
+    """Ids of the bookmarks whose record does not exist."""
+    Bookmark = apps.get_model('patients', 'Bookmark')
+    dangling = set()
+    for bookmark_type, (app_label, model_name) in Bookmark.MODEL_MAPPING.items():
+        targets = apps.get_model(app_label, model_name)._base_manager.values('pk')
+        dangling.update(
+            Bookmark._base_manager.filter(bookmark_type=bookmark_type)
+            .exclude(object_id__in=targets).values_list('pk', flat=True)
+        )
+    return dangling
 
 
 def _check_constraints_table_names():
@@ -962,34 +1080,97 @@ def _check_constraints_table_names():
     return sorted(tables)
 
 
-def _reset_sequences():
+def _advance_sequences():
     """PostgreSQL keeps its own sequences, which explicit-pk inserts do not
-    advance; SQLite's `sequence_reset_sql` is empty."""
-    models = [apps.get_model(key) for key in RESTORE_MODEL_KEYS]
-    statements = connection.ops.sequence_reset_sql(no_style(), models)
-    if statements:
+    advance. They only ever move FORWARD here: Django's `sequence_reset_sql`
+    sets them to the highest id left, so the id of a patient that the restore
+    removed would be given to a new one, and an old bookmark or referral would
+    open the wrong child. SQLite's AUTOINCREMENT never reuses an id."""
+    if connection.vendor != 'postgresql':
+        return
+    quote = connection.ops.quote_name
+    with connection.cursor() as cursor:
+        for key in RESTORE_MODEL_KEYS:
+            meta = apps.get_model(key)._meta
+            table = quote(meta.db_table)
+            cursor.execute('SELECT pg_get_serial_sequence(%s, %s)', [table, meta.pk.column])
+            sequence = cursor.fetchone()[0]   # already quoted and schema-qualified
+            if sequence is None:
+                continue
+            cursor.execute(
+                f'SELECT setval(%s, GREATEST((SELECT COALESCE(MAX({quote(meta.pk.column)}), 1) FROM {table}), '
+                f'(SELECT last_value FROM {sequence})))',
+                [sequence],
+            )
+
+
+def _auto_m2m_fields(model):
+    return [m2m for m2m in model._meta.local_many_to_many if m2m.remote_field.through._meta.auto_created]
+
+
+def scope_fingerprint(job):
+    """SHA-256 over every stored value of the rows a full restore of `job` would
+    delete, so any row added, changed or removed gives a different value."""
+    hasher = hashlib.sha256()
+
+    def add(label, queryset):
+        hasher.update(label.encode('utf-8'))
+        columns = [f.attname for f in queryset.model._meta.concrete_fields]
+        for row in queryset.order_by('pk').values_list(*columns).iterator():
+            hasher.update(repr(row).encode('utf-8'))
+
+    for key, queryset in _restore_plan(job).items():
+        add(key, queryset)
+        for m2m in _auto_m2m_fields(queryset.model):
+            add(f'{key}.{m2m.name}', m2m.remote_field.through._base_manager.filter(
+                **{f'{m2m.m2m_field_name()}__in': queryset.values('pk')}
+            ))
+    return hasher.hexdigest()
+
+
+def _block_writers(job):
+    """Keep every other writer off the restored tables until this transaction
+    ends, so nothing can change between the comparison and the delete."""
+    if connection.vendor == 'postgresql':
+        models = [apps.get_model(key) for key in RESTORE_MODEL_KEYS]
+        models += [m2m.remote_field.through for model in models for m2m in _auto_m2m_fields(model)]
+        tables = ', '.join(connection.ops.quote_name(model._meta.db_table) for model in models)
         with connection.cursor() as cursor:
-            for statement in statements:
-                cursor.execute(statement)
+            cursor.execute(f'LOCK TABLE {tables} IN SHARE ROW EXCLUSIVE MODE')
+    else:
+        # SQLite: the first write takes the whole database's write lock.
+        BackupJob.objects.filter(pk=job.pk).update(updated_at=timezone.now())
 
 
-def apply_restore(upload, job):
+def apply_restore(upload, job, expected_fingerprint=None):
     """
     Step 5 (AC b): delete the scope's rows and load the archive's, all in ONE
     `transaction.atomic()`. Any failure -- a bad record, a constraint, a
     dangling reference found by `connection.check_constraints()` (called
     inside the block so it fails here and not at commit) -- rolls everything
-    back and raises `RestoreError`: the data is exactly as before. Returns
-    `(records_loaded, referrals_nulled, move_logs_removed)`.
+    back and raises `RestoreError`: the data is exactly as before.
+
+    `expected_fingerprint` is `scope_fingerprint` from just before the snapshot.
+    A scope that differs from it now holds work that is in neither the snapshot
+    nor the archive, so the restore stops. Returns an `ApplyOutcome`.
     """
     plan = _restore_plan(job)
     try:
         with transaction.atomic():
+            _block_writers(job)
+            if expected_fingerprint is not None and scope_fingerprint(job) != expected_fingerprint:
+                raise RestoreError(
+                    "Records in the institutions being restored were changed after the restore began, and "
+                    "the pre-restore snapshot may not hold them. No data was changed. Start the restore again."
+                )
+            already_dangling = _dangling_bookmarks()
             _delete_scope(plan)
-            loaded = _load_records(upload)
-            nulled, removed = _fix_references()
+            outcome = ApplyOutcome(loaded=_load_records(upload))
+            outcome.referral_links_cleared, outcome.move_logs_removed = _fix_references(job.pre_restore_snapshot)
+            outcome.referral_links_restored, outcome.move_logs_restored = _reapply_links(upload)
+            outcome.bookmarks_broken = len(_dangling_bookmarks() - already_dangling)
             connection.check_constraints(table_names=_check_constraints_table_names())
-            _reset_sequences()
+            _advance_sequences()
     except (RestoreError, ExportFormatError):
         raise
     except Exception as e:
@@ -1000,7 +1181,7 @@ def apply_restore(upload, job):
                 f"Applying the archive failed and was rolled back, so no data was changed ({type(e).__name__})."
             ),
         )
-    return loaded, nulled, removed
+    return outcome
 
 
 # --------------------------------------------------------------------------
@@ -1134,6 +1315,9 @@ def execute_restore(job, progress_callback=None):
     verify_confirmed(upload, progress.span(*REHASH_RANGE))
     progress.report(REHASH_RANGE[1])
 
+    # Taken before the snapshot reads anything: whatever changes from here on is
+    # noticed by `apply_restore`.
+    fingerprint = scope_fingerprint(job)
     snapshot, snapshot_skipped = take_snapshot(job, progress.span(*SNAPSHOT_RANGE))
     progress.report(SNAPSHOT_RANGE[1])
 
@@ -1141,20 +1325,24 @@ def execute_restore(job, progress_callback=None):
     progress.report(PREFLIGHT_RANGE[1])
 
     progress.report(APPLY_START)
-    loaded, nulled, removed = apply_restore(upload, job)
+    applied = apply_restore(upload, job, expected_fingerprint=fingerprint)
+    # From here the data IS replaced, whatever happens to this process.
+    restore_liveness.mark_committed(upload, job.id)
     progress.report(APPLY_DONE)
-    logger.info(
-        "RestoreUpload %s applied by job %s: %s records loaded, %s referral patient link(s) cleared, "
-        "%s move log(s) removed.", upload.id, job.id, loaded, nulled, removed,
-    )
+    logger.info("RestoreUpload %s applied by job %s: %s", upload.id, job.id, applied)
 
     warnings = restore_media(upload, job, progress.span(*MEDIA_RANGE))
     media_warning_count = len(warnings)
+    if applied.bookmarks_broken:
+        warnings.append(
+            f"{applied.bookmarks_broken} bookmark(s) point to records that the archive does not hold"
+        )
     if snapshot_skipped:
         warnings.append(
             f"the pre-restore snapshot (job {snapshot.id}) skipped {len(snapshot_skipped)} media file(s)"
         )
     return RestoreResult(
         snapshot=snapshot, warnings=warnings, counts=counts,
-        referral_links_cleared=nulled, move_logs_removed=removed, media_warning_count=media_warning_count,
+        referral_links_cleared=applied.referral_links_cleared, move_logs_removed=applied.move_logs_removed,
+        media_warning_count=media_warning_count,
     )

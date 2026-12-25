@@ -13,7 +13,9 @@
      hx-swap="outerHTML"
      {% endif %}>
   <p class="mb-2">
-    {% if upload.status == 'validated' or upload.status == 'confirmed' or upload.status == 'applied' %}
+    {% if upload.status == 'applied' and restore_job.status == 'failed' %}
+      <span class="badge badge-danger">Stopped partway</span>
+    {% elif upload.status == 'validated' or upload.status == 'confirmed' or upload.status == 'applied' %}
       <span class="badge badge-success">{{ upload.get_status_display }}</span>
     {% elif upload.status == 'rejected' or upload.status == 'failed' %}
       <span class="badge badge-danger">{{ upload.get_status_display }}</span>
@@ -23,7 +25,9 @@
     <span class="text-muted small ml-2">{{ upload.size_bytes|filesizeformat }}</span>
   </p>
 
-  {% if upload.status == 'applying' or upload.status == 'applied' %}
+  {% if upload.status == 'applied' and restore_job.status == 'failed' %}
+  {# No progress bar: how far it got is unknown. #}
+  {% elif upload.status == 'applying' or upload.status == 'applied' %}
   <div class="progress mb-3" style="height: 1rem;">
     <div class="progress-bar {% if upload.status == 'applied' %}{% if restore_job.error_message %}bg-warning{% else %}bg-success{% endif %}{% else %}progress-bar-striped progress-bar-animated{% endif %}"
          role="progressbar" aria-label="Restore progress"
@@ -145,6 +149,16 @@
       <small class="text-muted">This page updates itself until the restore finishes. Do not start another backup or restore for these institutions meanwhile.</small>
     </div>
 
+    {% elif restore_job.status == 'failed' %}
+    <div class="alert alert-danger">
+      <h5><i class="icon fas fa-exclamation-triangle"></i> Restore stopped partway</h5>
+      <p class="mb-1">{{ restore_job.error_message }}</p>
+      <small class="text-muted">
+        {% if confirmed_snapshot.date_filter.applied %}Existing patients were not changed.{% else %}The data of these institutions has been replaced by the archive's.{% endif %}
+        The staged archive file has been removed.
+      </small>
+    </div>
+
     {% else %}
     <div class="alert {% if restore_job.error_message %}alert-warning{% else %}alert-success{% endif %}">
       <h5><i class="icon fas fa-check-circle"></i> Restore applied{% if restore_job.error_message %} with warnings{% endif %}</h5>
@@ -165,7 +179,7 @@
       {% endif %}
       {% if restore_job.restore_result.failed %}
       <p class="mb-1 small">
-        These archive patients could not be imported (nothing of them was kept). To retry them, upload the archive again: the imported patients will then be skipped.
+        These archive patients could not be imported (nothing of them was kept). To retry them, upload the archive again: the imported patients will then be skipped, or listed as likely duplicates when they have no identifier.
       </p>
       <ul class="small mb-1">
         {% for entry in restore_job.restore_result.failed|slice:":20" %}
@@ -211,7 +225,7 @@
         <tr>
           <th>Date filter</th>
           <td>
-            {% if summary.date_filter.applied %}
+            {% if summary.date_filter.applied or summary.date_filter.start or summary.date_filter.end %}
               {{ summary.date_filter.start|default:"open" }} to {{ summary.date_filter.end|default:"open" }}
             {% else %}
               None (full export)

@@ -1,0 +1,21 @@
+{% extends 'src/basic_plane.html' %}
+
+{% block title %}Restore in progress | NDAS{% endblock %}
+
+{% block mainbody %}
+<div class="container">
+  <div class="row justify-content-center mt-5">
+    <div class="col-md-6">
+      <div class="card card-warning card-outline">
+        <div class="card-header">
+          <h3 class="card-title"><i class="fas fa-sync-alt mr-2"></i>Restore in progress</h3>
+        </div>
+        <div class="card-body">
+          <p class="lead">{{ message }}</p>
+          <p class="mb-0">Use your browser's Back button to return to the form. You can still view records.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

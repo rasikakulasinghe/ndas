@@ -53,13 +53,17 @@ class Command(BaseCommand):
             logger.exception("BackupJob %s: the terminal save failed again without the audit record.", job.id)
 
     def _fail(self, job, message, audit_message=None, date_scoped=False, started_at=None):
-        """Terminal failure: one save, the upload back to `confirmed`, then notify.
+        """Terminal failure: one save, the upload back to `confirmed` (or closed,
+        when its data was already committed), then notify.
         `audit_message` is the value-free variant of `message` for the audit
         record (Story 2.6), used when `message` quotes data."""
-        snapshot_note = (
-            f" The pre-restore snapshot is job {job.pre_restore_snapshot_id}."
-            if job.pre_restore_snapshot_id else ""
-        )
+        upload = job.restore_upload
+        if upload is not None and restore_liveness.has_committed(upload, job.id):
+            snapshot_note = f". {restore_apply.committed_note(job, date_scoped)}"
+        elif job.pre_restore_snapshot_id:
+            snapshot_note = f" The pre-restore snapshot is job {job.pre_restore_snapshot_id}."
+        else:
+            snapshot_note = ""
         job.status = BackupJobStatus.FAILED
         job.progress_pct = 0
         job.error_message = f"Restore failed: {message}{snapshot_note}"
@@ -72,9 +76,8 @@ class Command(BaseCommand):
         if audit is not None:
             update_fields.append('restore_audit')
         self._save_terminal(job, update_fields, "BackupJob %s: failed to record its failure.")
-        upload = job.restore_upload
         if upload is not None:
-            restore_apply.revert_upload_to_confirmed(upload)
+            restore_apply.close_or_return_upload(upload, job)
         notify_job_finished(job)
         self.stdout.write(self.style.ERROR(f"BackupJob {job.id}: failed - {message}"))
 

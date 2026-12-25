@@ -586,8 +586,14 @@ different tool for a different failure mode:
   `pending`/`running` forever, which blocks the Story 1.2 overlap lock for
   its scope and, for a restore, leaves its `RestoreUpload` stuck `applying`.
   `sweep_stale_jobs` recovers both after 30 minutes of no progress --
-  marking the job `failed` and returning any stuck restore upload to
-  `confirmed` so it can be retried or cancelled.
+  marking the job `failed`, removing its partial archive or temporary patient
+  data, and returning any stuck restore upload to `confirmed` so it can be
+  retried or cancelled. If the restore had already changed the data, the
+  upload is closed instead, and the job's message says so.
+- While a **full** restore runs, users of the hospitals it covers can read
+  records but cannot save (they see "Restore in progress"). Do not run
+  commands that change patient records at that time: the restore notices the
+  change and stops without replacing anything.
 
 ### 1.8.2 Generated Reports (`private_reports/`)
 

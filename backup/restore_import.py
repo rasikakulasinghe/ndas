@@ -257,6 +257,11 @@ class _Spool:
         shutil.rmtree(self.directory, ignore_errors=True)
 
 
+def spool_dir(upload, job_id):
+    """Where job `job_id` keeps its (unencrypted) spool of patient records."""
+    return restore_validation.get_upload_dir(upload) / f"import-spool-{job_id}"
+
+
 def _int_or_none(value):
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
@@ -695,7 +700,7 @@ def _import_all(upload, job, target, import_pks, progress, identifiers=None):
     spool = None
     try:
         ctx = _ImportContext(target)
-        spool = _Spool(str(restore_validation.get_upload_dir(upload) / f"import-spool-{job.id}"))
+        spool = _Spool(str(spool_dir(upload, job.id)))
         _spool_import_set(upload, import_set, spool, progress.span(*SPOOL_RANGE))
         progress.report(SPOOL_RANGE[1])
         report_import = progress.span(*IMPORT_RANGE)

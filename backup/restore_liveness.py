@@ -11,18 +11,22 @@ migration or a DB write:
   `HEARTBEAT_INTERVAL` seconds. It dies with the process, so a killed restore
   still goes stale. The sweep skips a job whose heartbeat is fresh.
 - committed marker: written once the additive import has committed its first
-  patient. After that the upload must never go back to `confirmed` (a retry
-  would import the committed patients again), so the sweep marks it applied.
+  patient, or a full restore its one transaction. After that the upload must
+  never go back to `confirmed` (a retry would import the committed patients
+  again, or replace newer work), so the sweep marks it applied.
 """
 import logging
 import os
 import threading
+from datetime import timedelta
 
 from backup import restore_validation
 
 logger = logging.getLogger(__name__)
 
-HEARTBEAT_INTERVAL = 60  # seconds; the sweep's stale threshold is 30 minutes
+# A pending or running job with no sign of life for this long is taken for dead.
+STALE_JOB_AFTER = timedelta(minutes=30)
+HEARTBEAT_INTERVAL = 60  # seconds
 HEARTBEAT_NAME = 'restore.heartbeat'
 
 
@@ -42,7 +46,7 @@ def committed_name(job_id):
 
 
 def mark_committed(upload, job_id):
-    """Best-effort: a failure here must never undo or abort a committed patient."""
+    """Best-effort: a failure here must never undo or abort committed data."""
     try:
         _touch(_marker(upload, committed_name(job_id)))
     except OSError:

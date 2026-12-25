@@ -12,9 +12,11 @@ for the job's scope indefinitely, and for a `restore` job also leaves its
 This command recovers both: any `BackupJob` whose `updated_at` has not
 advanced for `STALE_JOB_AFTER` while `pending`/`running` is marked `failed`
 (freeing the lock); a stale `restore` job's upload is returned to
-`confirmed` (the transaction never committed, so the data is unchanged -- it
-can be retried or cancelled) and gets a best-effort `restore_audit` record,
-mirroring `run_restore.Command._fail`. A second, defensive pass catches any
+`confirmed` when nothing was committed (the data is unchanged -- it can be
+retried or cancelled) and closed as `applied` when something was (see
+`restore_liveness`), with a best-effort `restore_audit` record, mirroring
+`run_restore.Command._fail`. The dead process's partial archive or import spool
+is removed. A second, defensive pass catches any
 `RestoreUpload` left `applying` with the same staleness gate but no
 `pending`/`running` job at all (e.g. its job row was since deleted) -- Epic
 3's manual delete must never remove a `restore` job (see deferred-work.md),
@@ -50,22 +52,24 @@ Never invoked by application code or from a request -- an ops/cron concern,
 like `clearsessions`.
 """
 import logging
-from datetime import timedelta
+import shutil
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
-from backup import restore_apply, restore_audit, restore_liveness, restore_validation
+from backup import restore_apply, restore_audit, restore_import, restore_liveness, restore_validation
 from backup.models import BackupJob, RestoreUpload
 from backup.notifications import notify_job_finished
+from backup.services import get_archive_path
 from ndas.custom_codes.choice import BackupJobStatus, BackupJobType, RestoreUploadStatus
 
 logger = logging.getLogger(__name__)
 security_logger = restore_validation.security_logger
 
-STALE_JOB_AFTER = timedelta(minutes=30)
+STALE_JOB_AFTER = restore_liveness.STALE_JOB_AFTER
 ACTIVE_STATUSES = (BackupJobStatus.PENDING, BackupJobStatus.RUNNING)
+SAFE_TO_RERUN = "It can be safely re-run."
 
 
 class Command(BaseCommand):
@@ -95,17 +99,28 @@ class Command(BaseCommand):
             if job is None:
                 return None
 
-            upload = job.restore_upload if job.job_type == BackupJobType.RESTORE else None
-            if upload is not None:
-                # EDGE-50: a live restore touches its heartbeat even in a long silent stage.
-                if restore_liveness.heartbeat_is_fresh(upload, cutoff):
-                    return None
-                if restore_liveness.has_committed(upload, job.id):
-                    message += (
-                        " Some patients had already been imported before it stopped, so the upload "
-                        "was closed rather than returned for a retry (a retry would import them "
-                        "again). Check the patient list before re-uploading the archive."
-                    )
+            # EDGE-50: a live restore touches its heartbeat even in a long silent
+            # stage. It also vouches for the snapshot it is taking.
+            if job.job_type == BackupJobType.RESTORE:
+                uploads = [job.restore_upload]
+            else:
+                uploads = [
+                    restore.restore_upload for restore in
+                    job.restores_using_snapshot.filter(status__in=ACTIVE_STATUSES).select_related('restore_upload')
+                ]
+            if any(u is not None and restore_liveness.heartbeat_is_fresh(u, cutoff) for u in uploads):
+                return None
+
+            date_scoped = job.restore_upload is not None and restore_apply.is_date_scoped(
+                job.restore_upload.confirmed_snapshot
+            )
+            if (
+                job.job_type == BackupJobType.RESTORE and job.restore_upload is not None
+                and restore_liveness.has_committed(job.restore_upload, job.id)
+            ):
+                message = f"{message} {restore_apply.committed_note(job, date_scoped)}"
+            else:
+                message = f"{message} {SAFE_TO_RERUN}"
 
             job.status = BackupJobStatus.FAILED
             job.error_message = message
@@ -113,9 +128,6 @@ class Command(BaseCommand):
             update_fields = ['status', 'error_message', 'progress_pct', 'updated_at']
 
             if job.job_type == BackupJobType.RESTORE:
-                date_scoped = job.restore_upload is not None and restore_apply.is_date_scoped(
-                    job.restore_upload.confirmed_snapshot
-                )
                 audit = restore_audit.record_and_log(
                     job, outcome=restore_audit.OUTCOME_FAILED, error=message,
                     date_scoped=date_scoped, started_at=job.created_at,
@@ -130,6 +142,19 @@ class Command(BaseCommand):
                 return None
             return job
 
+    def _remove_leftovers(self, job):
+        """Delete what the dead process left on disk: a partial archive, or the
+        import's unencrypted spool of patient records."""
+        try:
+            if job.job_type != BackupJobType.RESTORE:
+                get_archive_path(job).unlink(missing_ok=True)
+            elif job.restore_upload is not None:
+                spool = restore_import.spool_dir(job.restore_upload, job.id)
+                if spool.exists():
+                    shutil.rmtree(spool)
+        except OSError:
+            logger.exception("BackupJob %s: the sweep could not remove its leftover files.", job.id)
+
     def handle(self, *args, **options):
         minutes = int(STALE_JOB_AFTER.total_seconds() // 60)
         cutoff = timezone.now() - STALE_JOB_AFTER
@@ -137,8 +162,7 @@ class Command(BaseCommand):
             f"This job stalled (no progress for over {minutes} minutes) and was "
             "marked failed by the stale-job sweep. Its process most likely died "
             "(killed, OOM, server restart) -- or, rarely, it is still running a "
-            "genuinely slow final stage with no progress update; if so, it can "
-            "be safely re-run."
+            "genuinely slow final stage with no progress update."
         )
 
         candidate_ids = list(
@@ -152,10 +176,8 @@ class Command(BaseCommand):
                 continue  # no longer stale, already claimed by a concurrent sweep, or save failed
 
             if job.job_type == BackupJobType.RESTORE and job.restore_upload is not None:
-                if restore_liveness.has_committed(job.restore_upload, job.id):
-                    restore_apply.mark_applied(job.restore_upload)
-                else:
-                    restore_apply.revert_upload_to_confirmed(job.restore_upload)
+                restore_apply.close_or_return_upload(job.restore_upload, job)
+            self._remove_leftovers(job)
 
             notify_job_finished(job)
             security_logger.warning(
@@ -179,10 +201,17 @@ class Command(BaseCommand):
             u for u in orphaned_uploads if not restore_liveness.heartbeat_is_fresh(u, cutoff)
         ]
         for upload in orphaned_uploads:
-            restore_apply.revert_upload_to_confirmed(upload)
-            self.stdout.write(
-                self.style.WARNING(f"RestoreUpload {upload.id}: reverted to 'confirmed' (no active job).")
-            )
+            # Its process may have died between the job's last save and the upload's.
+            if any(
+                job.status == BackupJobStatus.COMPLETED or restore_liveness.has_committed(upload, job.id)
+                for job in upload.restore_jobs.all()
+            ):
+                restore_apply.mark_applied(upload)
+                verdict = "closed as 'applied' (its restore had already finished)"
+            else:
+                restore_apply.revert_upload_to_confirmed(upload)
+                verdict = "reverted to 'confirmed' (no active job)"
+            self.stdout.write(self.style.WARNING(f"RestoreUpload {upload.id}: {verdict}."))
 
         if not handled_count and not orphaned_uploads:
             self.stdout.write("No stale jobs found.")

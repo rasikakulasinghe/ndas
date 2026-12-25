@@ -439,12 +439,13 @@ class ValidateRestoreUploadCommandTest(IsolatedBaseDirMixin, TestCase):
         self.assertFalse(get_upload_path(upload).exists())
 
 
-class RunRestoreFailResetsProgressTest(TestCase):
+class RunRestoreFailResetsProgressTest(IsolatedBaseDirMixin, TestCase):
     """Deferred-work batch 4: `run_restore._fail` resets `progress_pct` to 0
     in the same terminal save, mirroring `run_backup`'s failed branch, so a
     failed job never renders a part-filled bar."""
 
     def setUp(self):
+        super().setUp()
         self.user = User.objects.create_user(
             username='cmd_rr_sa', password='x', position='Administrator', mobile_primary='0770000511',
         )

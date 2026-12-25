@@ -12,7 +12,6 @@ completed with the archive present (size read from disk) and missing
 pagination (25/page, newest first), and the non-admin redirect.
 """
 import re
-import shutil
 from datetime import datetime, time, timedelta
 from unittest import mock
 
@@ -25,7 +24,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from backup.models import BackupJob
-from backup.services import get_archive_dir, get_archive_path
+from backup.services import get_archive_path
+from backup.tests.restore_helpers import IsolatedBaseDirMixin
 from institution.models import Institution
 from ndas.custom_codes.choice import (
     BackupJobScopeType, BackupJobStatus, BackupJobType, UserType,
@@ -54,8 +54,9 @@ def _set_created_at(pk, dt):
 
 
 @STATIC_OVERRIDE
-class BackupHistoryViewTestBase(TestCase):
+class BackupHistoryViewTestBase(IsolatedBaseDirMixin, TestCase):
     def setUp(self):
+        super().setUp()
         self.superadmin = User.objects.create_user(
             username='sa_hist', password='Testpass1!', position='Administrator',
             mobile_primary='0770000050', user_type=UserType.SUPERADMIN,
@@ -101,10 +102,6 @@ class BackupHistoryViewTestBase(TestCase):
         )
         fields.update(overrides)
         return BackupJob.objects.create(**fields)
-
-    def tearDown(self):
-        for job in BackupJob.objects.all():
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
 
 
 class BackupHistoryAccessTest(BackupHistoryViewTestBase):

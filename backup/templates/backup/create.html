@@ -30,11 +30,10 @@
             {% csrf_token %}
             {% if scope_form.errors %}
             <div class="alert alert-danger">
-              {% for field, errors in scope_form.errors.items %}
-                {% for error in errors %}
-                <div>{% if field != '__all__' %}<strong>{{ scope_form|default:field }}</strong> -- {% endif %}{{ error }}</div>
-                {% endfor %}
-              {% endfor %}
+              {% for field in scope_form %}{% for error in field.errors %}
+                <div><strong>{{ field.label }}</strong> -- {{ error }}</div>
+              {% endfor %}{% endfor %}
+              {% for error in scope_form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
             </div>
             {% endif %}
             <div class="form-group">

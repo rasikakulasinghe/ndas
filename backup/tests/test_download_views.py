@@ -21,7 +21,8 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from backup.models import BackupJob
-from backup.services import get_archive_dir, get_archive_path
+from backup.services import get_archive_path
+from backup.tests.restore_helpers import IsolatedBaseDirMixin
 from institution.models import Institution
 from ndas.custom_codes.choice import (
     BackupJobScopeType, BackupJobStatus, BackupJobType, UserType,
@@ -44,8 +45,9 @@ SECURITY_LOGGER = 'django.security.backup'
 
 
 @STATIC_OVERRIDE
-class BackupDownloadViewTestBase(TestCase):
+class BackupDownloadViewTestBase(IsolatedBaseDirMixin, TestCase):
     def setUp(self):
+        super().setUp()
         self.superadmin = User.objects.create_user(
             username='sa_dl', password='Testpass1!', position='Administrator',
             mobile_primary='0770000060', user_type=UserType.SUPERADMIN,
@@ -126,10 +128,6 @@ class BackupDownloadViewTestBase(TestCase):
         if response.streaming:
             response.download_content = b''.join(response.streaming_content)
         return response
-
-    def tearDown(self):
-        for job in BackupJob.objects.all():
-            shutil.rmtree(get_archive_dir(job), ignore_errors=True)
 
 
 class BackupDownloadAccessTest(BackupDownloadViewTestBase):
