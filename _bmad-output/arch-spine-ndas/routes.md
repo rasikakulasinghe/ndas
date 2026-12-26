@@ -2,8 +2,8 @@
 title: "NDAS Routes"
 status: final
 created: "2026-12-24"
-updated: "2026-12-24"
-code_baseline: "main @ b9962f8"
+updated: "2026-12-26"
+code_baseline: "main @ 792497b"
 ---
 
 # NDAS Routes

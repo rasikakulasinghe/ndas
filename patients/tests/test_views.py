@@ -235,13 +235,9 @@ class PatientManagerTestCase(TestCase):
     def test_patient_manager_dx_normal_filter(self):
         """Test patient_manager with 'dx_normal' filter.
 
-        Verified against the live view: PtStatus.DX_NORMAL requires
-        _has_videos=True AND no abnormal GMA/HINE/DA row. Only patient_dx_pending
-        has a video (patient_dx_normal/patient_dx_abnormal have none), and its
-        single GMAssessment's diagnosis_conclusion is left at the model's own
-        default ('NORMAL', not 'ABNORMAL'), so it alone qualifies as "normal"
-        under this filter today -- patient_dx_normal does not (no video),
-        despite its name.
+        The filter needs at least one GMA, HINE or DA and no abnormal one. Only
+        patient_dx_pending has an assessment: a GMA left at the model's default
+        conclusion, 'NORMAL'. patient_dx_normal has none, despite its name.
         """
         response = self.client.get(reverse('manage-patients-filtered', kwargs={'filter_type': 'dx_normal'}))
 

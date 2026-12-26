@@ -180,6 +180,28 @@ class PatientListTest(PatientPagesBase):
         self.da(5, 1, 2)
         self.assertEqual(self.badges(self.list_html()), (1, 0, 0))
 
+    def test_normal_filter_lists_exactly_the_patients_with_a_normal_badge(self):
+        def listed():
+            page = self.page('manage-patients-filtered', 'dx_normal').context['patients_page_obj']
+            return {p.bht for p in page}
+
+        # BHT-1 has no record at all; this one has a video that nobody assessed.
+        video_only = self.make_patient('VIDEO')
+        Video.objects.create(
+            patient=video_only, title='V', recorded_on=days_ago(10), added_by=self.user)
+        self.assertEqual(listed(), set())
+
+        # One normal assessment of any type is enough, with or without a video.
+        self.gma(10, patient=self.make_patient('GMA'))
+        self.hine(10, 74, patient=self.make_patient('HINE'))
+        self.da(10, 13, 13, patient=self.make_patient('DA'))
+        # Any abnormal assessment keeps a patient out.
+        mixed = self.make_patient('MIXED')
+        self.hine(10, 78, patient=mixed)
+        self.da(10, 1, 2, patient=mixed)
+        self.assertEqual(listed(), {'GMA', 'HINE', 'DA'})
+        self.assertEqual(self.badges(self.list_html('dx_normal')), (0, 3, 0))
+
     def test_active_filter_is_shown_and_can_be_cleared(self):
         self.gma(10, 'ABNORMAL')
         html = self.list_html('gma_abnormal')
@@ -485,6 +507,17 @@ class AssessmentFilterTest(PatientPagesBase):
                     self.assertEqual([h.score for h in response.context['hine_record_list']], scores)
         mild = HINEAssessment.objects.get(score=73)
         self.assertContains(self.page('hine-assessment-view', mild.pk), '(Mild Abnormality)')
+
+    def test_hine_age_is_shown(self):
+        # Born 400 days ago, assessed 20 days ago: 380 days.
+        record = self.hine(20, 70)
+        for name, args in (('hine-assessment-manager', ()),
+                           ('hine-assessment-manager-patient', (self.patient.pk,)),
+                           ('hine-assessment-view', (record.pk,))):
+            with self.subTest(page=name):
+                self.assertContains(
+                    self.page(name, *args),
+                    '<span class="badge badge-info">12 months and 20 days</span>')
 
     def test_hine_paging_keeps_the_filter(self):
         for days in range(1, 18):

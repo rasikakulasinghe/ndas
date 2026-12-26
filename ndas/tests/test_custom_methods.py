@@ -226,21 +226,25 @@ class GetPatientListDxNormalTest(TestCase):
 
         self.assertNotIn(patient.id, result_ids)
 
-    def test_fully_normal_patient_with_videos_included_in_dx_normal(self):
-        """A patient with no abnormal GMA/HINE/DA records and videos is included."""
+    def test_video_alone_is_not_a_normal_diagnosis(self):
+        """A video that nobody assessed says nothing; a normal GMA of it does."""
         patient = self._make_patient('BHT-CM-002')
-        Video.objects.create(
+        video = Video.objects.create(
             patient=patient,
             title='CM Normal Video',
             recorded_on=timezone.now(),
             added_by=self.user,
         )
+        self.assertNotIn(patient, getPatientList(PtStatus.DX_NORMAL))
 
-        result_ids = list(
-            getPatientList(PtStatus.DX_NORMAL).values_list('id', flat=True)
+        GMAssessment.objects.create(
+            patient=patient,
+            video_file=video,
+            date_of_assessment=timezone.now(),
+            diagnosis_conclusion='NORMAL',
+            added_by=self.user,
         )
-
-        self.assertIn(patient.id, result_ids)
+        self.assertIn(patient, getPatientList(PtStatus.DX_NORMAL))
 
 
 class CalculateAgeStringTest(SimpleTestCase):

@@ -72,9 +72,20 @@ Fixed during the work:
 - The birth date is checked against records only when it moves later - patients with old wrong records stay editable - those records stay wrong until corrected.
 - The admissions chart now shows registrations by month - admission dates were never collected - it can go back to admissions when enough dates exist.
 
+## Follow-up (2026-12-26)
+
+Two faults found during this work, not in the report, are fixed in a later commit. Baseline: `792497b`. Both tests failed before the fix.
+
+| Fault | Implementation | Executed test | Observed result |
+|---|---|---|---|
+| The age was blank in the HINE list and on the HINE page: the templates used a name that only the developmental model has | `hine/manager.html`, `hine/view.html` use `assessment_age_in_months` | `test_hine_age_is_shown`; browser | pass |
+| The "Normal" filter listed children with a video but no assessment, and left out assessed children without a video | `getPatientList`, `PtStatus.DX_NORMAL` | `test_normal_filter_lists_exactly_the_patients_with_a_normal_badge`, `test_video_alone_is_not_a_normal_diagnosis`; browser | pass |
+
+- Ruling: the filter lists exactly the patients with the NORMAL badge - the list and its filter must agree - children with a normal HINE or DA but no video are now listed too.
+
+Full suites: 1,782 Django tests and 15 script tests pass (2 script tests skipped). Reviewed inline by the builder (`low`).
+
 ## Known limits
 
-- The "Normal" list filter still includes patients who have a video but no assessment. They show NOT ASSESSED. An existing test expects the filter to work this way.
-- The "Age" column of the HINE list is always blank, before and after this work, because `HINEAssessment` has no age method. It is not in the report.
 - Old log files still contain patient names. Remove them by hand if needed.
 - NOT VERIFIED on PostgreSQL: only SQLite was used.

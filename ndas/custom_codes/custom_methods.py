@@ -681,7 +681,8 @@ def getPatientList(pts_type, institution=None):
             - PtStatus.NEW: Patients without videos
             - PtStatus.DISCHARGED: Patients whose latest CDIC record is a discharge
             - PtStatus.DIAGNOSED: Patients with any abnormal diagnosis
-            - PtStatus.DX_NORMAL: Patients with normal diagnosis
+            - PtStatus.DX_NORMAL: Patients with a GMA, HINE or DA, none of them abnormal
+              (the patients with a NORMAL badge in the list)
             - PtStatus.DX_GMA_NORMAL: Patients with normal GMA diagnosis
             - PtStatus.DX_GMA_ABNORMAL: Patients with abnormal GMA diagnosis
             - PtStatus.DX_HINE: Patients with HINE score <= 73 (normal is > 73)
@@ -728,14 +729,14 @@ def getPatientList(pts_type, institution=None):
     elif pts_type == PtStatus.DIAGNOSED:
         return var_ptl.filter(Q(gm_assessments__diagnosis_conclusion='ABNORMAL') | Q(hine_assessments__score__lte = 73) | Q(developmental_assessments__is_dx_normal=False)).distinct()
     elif pts_type == PtStatus.DX_NORMAL:
-        # Must use `|` (bitwise OR), never Python's `and`/`or` — Q objects are
-        # always truthy, so `and` silently short-circuits to just the last Q,
-        # dropping the GMA/HINE exclusions entirely (see spec-fix-medical-data-correctness).
-        return var_ptl.exclude(
-            Q(gm_assessments__diagnosis_conclusion='ABNORMAL') |
-            Q(hine_assessments__score__lte = 73) |
-            Q(developmental_assessments__is_dx_normal=False)
-        ).filter(_has_videos=True).distinct()
+        # The same rule as the NORMAL badge in templates/patients/manager.html.
+        # Combine Q objects with `|`, never `or`: `or` keeps only the first one.
+        return var_ptl.filter(
+            Q(has_gma_ann=True) | Q(has_hine_ann=True) | Q(has_da_ann=True),
+            is_gma_abnormal_ann=False,
+            is_hine_abnormal_ann=False,
+            is_da_abnormal_ann=False,
+        )
     elif pts_type == PtStatus.DX_GMA_ABNORMAL:
         return var_ptl.filter(gm_assessments__diagnosis_conclusion='ABNORMAL').distinct()
     elif pts_type == PtStatus.DX_GMA_NORMAL:

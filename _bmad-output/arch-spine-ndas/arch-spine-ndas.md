@@ -6,7 +6,7 @@ version: 1.0.0
 status: final
 created: "2026-12-24"
 updated: "2026-12-26"
-code_baseline: "main @ a191d00"
+code_baseline: "main @ 792497b"
 companions:
   - backend.md
   - data-model.md
@@ -425,3 +425,4 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 | 2026-12-25 | `9f30147` | Without Redis, sessions are read from the database only, so a session ended by one worker ends in all of them. Settled: OQ-9 (`CLAUDE.md` lists `RatelimitMiddleware`, `AGENTS.md` no longer says `db.sqlite3` is tracked, and `DEPLOYMENT.md` describes the current Redis cache and session settings) |
 | 2026-12-26 | `a191d00` | Backup and restore after the code review (CR-02): write guard during a full restore, change check before the delete, shared archives for super admins only, matching per institution, committed marker for full restores |
 | 2026-12-26 | `8ce36bd` | Institutions and subscriptions after the code review (CR-06): subscription rules and tenant on `/institution/` pages, grace period end enforced, move and switch logs keep institution ids and names |
+| 2026-12-26 | `792497b` | Patient pages after the code review (CR-03): latest results by assessment date, one definition of the HINE bands and age ranges, admission, discharge and problems on the patient form, `/print/` removed. Then: the Normal filter lists exactly the patients with the NORMAL badge |
