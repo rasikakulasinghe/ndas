@@ -4,13 +4,12 @@
 {% block main_content %}
 
 </br>
-{% include 'src/form_error.html' %}
 
 <div class="container-sm">
   <div class="card">
   <div class="card-header bg-info"><h3 class="card-title">Create New CDIC Record</h3></div>
 
-  <form action="{% url 'cdic-assessment-add' patient.id %}" method="POST" novalidate>
+  <form action="{% url 'cdic-assessment-add' patient.id %}" method="POST" id="cdic-form" novalidate>
     {% csrf_token %}
 
     <div class="card-body">
@@ -267,7 +266,7 @@
     $('[data-toggle="tooltip"]').tooltip();
 
     // Add form validation
-    const form = document.querySelector('form');
+    const form = document.getElementById('cdic-form');
     const assessmentDateField = document.getElementById('{{ cdic_assemnt_form.assessment_date.id_for_label }}');
     const assessorField = document.getElementById('{{ cdic_assemnt_form.assessment_done_by.id_for_label }}');
     const isDischargedField = document.getElementById('{{ cdic_assemnt_form.is_discharged.id_for_label }}');

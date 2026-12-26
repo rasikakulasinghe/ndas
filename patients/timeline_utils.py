@@ -251,20 +251,23 @@ def get_patient_timeline_events(
             if dev.date_of_assessment:
                 assessment_datetime = dev.date_of_assessment
 
-                is_normal = "Normal development" if dev.isNormal else "Developmental concerns"
+                result, color = {
+                    True: ("Normal development", "success"),
+                    False: ("Developmental concerns", "warning"),
+                }.get(dev.is_dx_normal, ("Incomplete assessment", "secondary"))
                 events.append({
                     'datetime': assessment_datetime,
                     'formatted_datetime': format_event_datetime(assessment_datetime),
                     'age_at_event': get_event_age_at_time(patient.dob_tob, assessment_datetime),
                     'type': 'developmental',
                     'icon': 'fa-child',
-                    'color': 'success' if dev.isNormal else 'warning',
+                    'color': color,
                     'title': 'Developmental Assessment',
-                    'description': f"{is_normal} by {dev.added_by.get_full_name() if dev.added_by else 'Unknown'}",
+                    'description': f"{result} by {dev.added_by.get_full_name() if dev.added_by else 'Unknown'}",
                     'detail_url': reverse('da-assessment-view', args=[dev.id]),
                     'can_preview': True,
                     'preview_data': json.dumps({
-                        'status': is_normal,
+                        'status': result,
                         'assessor': dev.added_by.get_full_name() if dev.added_by else 'Unknown'
                     })
                 })

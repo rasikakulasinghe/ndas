@@ -347,7 +347,7 @@ class VideoDeleteViewTest(VideoTestBase):
         from patients.models import GMAssessment
         assessment = GMAssessment.objects.create(
             patient=self.patient, video_file=self.video,
-            date_of_assessment=timezone.now(), added_by=self.staff_user,
+            date_of_assessment=timezone.now(), added_by=self.staff_user, diagnosis_conclusion='NORMAL',
         )
         response = self._delete_request(self.video.pk, self.PASSWORD, self.staff_user)
         self.assertEqual(response.status_code, 400)

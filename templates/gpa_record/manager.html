@@ -18,19 +18,11 @@
 
         <div class="card-tools d-flex align-items-center">
           <!-- Search Bar -->
-          <div class="input-group input-group-sm mr-3" style="width: 200px">
-            <input
-              type="text"
-              class="form-control form-control-sm"
-              placeholder="Search GPA records..."
-              id="cardSearchInput"
-            />
-            <div class="input-group-append">
-              <button class="btn btn-outline-light btn-sm" type="button">
-                <i class="fas fa-search"></i>
-              </button>
-            </div>
-          </div>
+          {% if patient %}
+          {% include "src/partials/list_search.html" with placeholder="Search provider or problem..." %}
+          {% else %}
+          {% include "src/partials/list_search.html" with placeholder="Search GPA records..." %}
+          {% endif %}
 
           <!-- Filter Dropdown -->
           <div class="dropdown mr-2">
@@ -50,32 +42,22 @@
               style="min-width: 220px"
             >
               <h6 class="dropdown-header">Filter Options</h6>
-              <a class="dropdown-item" href="?filter=all">
+              <a class="dropdown-item{% if not filter_type %} active{% endif %}" href="{{ request.path }}">
                 <i class="fas fa-stethoscope mr-2"></i>All GPA Records
               </a>
               <div class="dropdown-divider"></div>
-              <a class="dropdown-item" href="?filter=active">
+              <a class="dropdown-item{% if filter_type == 'active' %} active{% endif %}" href="?{{ search_prefix }}filter=active">
                 <i class="fas fa-check-circle mr-2 text-success"></i>Active Patients
               </a>
-              <a class="dropdown-item" href="?filter=discharged">
+              <a class="dropdown-item{% if filter_type == 'discharged' %} active{% endif %}" href="?{{ search_prefix }}filter=discharged">
                 <i class="fas fa-user-check mr-2 text-info"></i>Discharged Patients
               </a>
               <div class="dropdown-divider"></div>
-              <a class="dropdown-item" href="?filter=recent">
+              <a class="dropdown-item{% if filter_type == 'recent' %} active{% endif %}" href="?{{ search_prefix }}filter=recent">
                 <i class="fas fa-clock mr-2"></i>Recent Assessments
               </a>
             </div>
           </div>
-
-          <!-- Export Button -->
-          <button
-            type="button"
-            class="btn btn-tool text-white"
-            data-toggle="tooltip"
-            title="Export Records"
-          >
-            <i class="fas fa-download"></i>
-          </button>
         </div>
       </div>
       <div class="card-body p-0">
@@ -220,78 +202,7 @@
             <tfoot class="bg-light">
               <tr>
                 <td colspan="8" class="border-0 py-2">
-                  <div class="d-flex justify-content-between align-items-center">
-                    <!-- Results Info -->
-                    <small class="text-muted">
-                      Showing <strong>{{ gpa_page_obj.start_index }}-{{ gpa_page_obj.end_index }}</strong>
-                      of <strong>{{ gpa_page_obj.paginator.count }}</strong> GPA records
-                    </small>
-
-                    <!-- Compact Pagination -->
-                    <nav aria-label="GPA records pagination">
-                      <ul class="pagination pagination-sm mb-0">
-                        <!-- Previous -->
-                        <li class="page-item {% if not gpa_page_obj.has_previous %}disabled{% endif %}">
-                          {% if gpa_page_obj.has_previous %}
-                            <a class="page-link px-2" href="?page={{ gpa_page_obj.previous_page_number }}{% if filter_type %}&filter={{ filter_type }}{% endif %}{% if search_query %}&search={{ search_query }}{% endif %}" title="Previous">
-                              <i class="fas fa-chevron-left"></i>
-                            </a>
-                          {% else %}
-                            <span class="page-link px-2 text-muted">
-                              <i class="fas fa-chevron-left"></i>
-                            </span>
-                          {% endif %}
-                        </li>
-
-                        <!-- Page Numbers -->
-                        {% for page_num in gpa_page_obj.paginator.page_range %}
-                          {% if page_num == gpa_page_obj.number %}
-                            <li class="page-item active">
-                              <span class="page-link bg-info border-info px-2">{{ page_num }}</span>
-                            </li>
-                          {% elif page_num > gpa_page_obj.number|add:'-3' and page_num < gpa_page_obj.number|add:'3' %}
-                            <li class="page-item">
-                              <a class="page-link px-2" href="?page={{ page_num }}{% if filter_type %}&filter={{ filter_type }}{% endif %}{% if search_query %}&search={{ search_query }}{% endif %}">{{ page_num }}</a>
-                            </li>
-                          {% elif page_num == 1 or page_num == gpa_page_obj.paginator.num_pages %}
-                            <li class="page-item">
-                              <a class="page-link px-2" href="?page={{ page_num }}{% if filter_type %}&filter={{ filter_type }}{% endif %}{% if search_query %}&search={{ search_query }}{% endif %}">{{ page_num }}</a>
-                            </li>
-                          {% elif page_num == gpa_page_obj.number|add:'-4' or page_num == gpa_page_obj.number|add:'3' %}
-                            <li class="page-item disabled">
-                              <span class="page-link px-2">...</span>
-                            </li>
-                          {% endif %}
-                        {% endfor %}
-
-                        <!-- Next -->
-                        <li class="page-item {% if not gpa_page_obj.has_next %}disabled{% endif %}">
-                          {% if gpa_page_obj.has_next %}
-                            <a class="page-link px-2" href="?page={{ gpa_page_obj.next_page_number }}{% if filter_type %}&filter={{ filter_type }}{% endif %}{% if search_query %}&search={{ search_query }}{% endif %}" title="Next">
-                              <i class="fas fa-chevron-right"></i>
-                            </a>
-                          {% else %}
-                            <span class="page-link px-2 text-muted">
-                              <i class="fas fa-chevron-right"></i>
-                            </span>
-                          {% endif %}
-                        </li>
-                      </ul>
-                    </nav>
-
-                    <!-- Quick Page Jump (for large datasets) -->
-                    {% if gpa_page_obj.paginator.num_pages > 10 %}
-                    <div class="d-flex align-items-center">
-                      <small class="text-muted mr-1">Page:</small>
-                      <input type="number" class="form-control form-control-sm" style="width: 50px;"
-                             min="1" max="{{ gpa_page_obj.paginator.num_pages }}"
-                             value="{{ gpa_page_obj.number }}" id="pageJump">
-                      <button class="btn btn-sm btn-outline-info ml-1 px-2" data-action="jump-page" title="Go to page">
-                        <i class="fas fa-arrow-right fa-xs"></i>
-                      </button>
-                    </div>
-                    {% endif %}
-                  </div>
+                  {% include "src/partials/list_pagination.html" with page_obj=gpa_page_obj label="GPA records" %}
                 </td>
               </tr>
             </tfoot>
@@ -304,7 +215,9 @@
             <i class="fas fa-stethoscope fa-3x text-muted mb-4"></i>
             <h4 class="text-muted mb-3">No GPA Records Found</h4>
             <p class="text-muted mb-4">
-              {% if patient %}
+              {% if filter_query %}
+                No GPA records match your search or filter. <a href="{{ request.path }}">Show all records</a>
+              {% elif patient %}
                 No general paediatric assessment records found for <strong>{{ patient.baby_name }}</strong>.
               {% else %}
                 No general paediatric assessment records found in the system.

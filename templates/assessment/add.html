@@ -410,23 +410,9 @@
                     if (response.success) {
                         handleSaveSuccess(response);
                     } else {
-                        handleSaveError(response.errors || response.msg || 'Save failed');
+                        handleSaveError(response.errors || response.msg || 'Save failed', response.redirect_url);
                     }
                 } catch (e) {
-                    // Handle non-AJAX responses (regular form submission success)
-                    if (currentXHR.responseText.includes('<!DOCTYPE html>')) {
-                        // Redirect happened, parse for redirect URL or reload
-                        const tempDiv = document.createElement('div');
-                        tempDiv.innerHTML = currentXHR.responseText;
-                        const successMessage = tempDiv.querySelector('.alert-success');
-                        if (successMessage) {
-                            showAlert('Assessment created successfully!', 'success');
-                            setTimeout(() => {
-                                window.location.href = '/assessment/view/' + 'PLACEHOLDER' + '/';
-                            }, 1500);
-                            return;
-                        }
-                    }
                     console.error('Error parsing response:', e);
                     handleSaveError('Invalid server response');
                 }
@@ -476,7 +462,8 @@
         }, 1500);
     }
     
-    function handleSaveError(errors) {
+    // recordUrl: the record that already exists, when that is why the save failed.
+    function handleSaveError(errors, recordUrl) {
         resetSaveState();
         
         let errorMessage = 'Failed to create assessment. ';
@@ -495,7 +482,7 @@
             errorMessage += errors;
         }
         
-        showAlert(errorMessage, 'danger');
+        showAlert(errorMessage, 'danger', recordUrl);
     }
     
     function resetSaveState() {
@@ -515,7 +502,7 @@
         });
     }
     
-    function showAlert(message, type) {
+    function showAlert(message, type, recordUrl) {
         // Remove any existing alerts
         const existingAlerts = document.querySelectorAll('.assessment-alert');
         existingAlerts.forEach(alert => alert.remove());
@@ -523,12 +510,15 @@
         // Create new alert
         const alert = document.createElement('div');
         alert.className = `alert alert-${type} alert-dismissible assessment-alert`;
-        alert.innerHTML = `
-            ${message}
-            <button type="button" class="close" data-dismiss="alert">
-                <span>&times;</span>
-            </button>
-        `;
+        alert.innerHTML = '<button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>';
+        alert.append(message);
+        if (recordUrl) {
+            const link = document.createElement('a');
+            link.href = recordUrl;
+            link.className = 'alert-link ml-1';
+            link.textContent = 'Open the existing assessment';
+            alert.append(link);
+        }
         
         // Insert alert at the top of the form
         const cardBody = form.querySelector('.card-body');

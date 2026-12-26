@@ -18,19 +18,11 @@
 
         <div class="card-tools d-flex align-items-center">
           <!-- Search Bar -->
-          <div class="input-group input-group-sm mr-3" style="width: 200px">
-            <input
-              type="text"
-              class="form-control form-control-sm"
-              placeholder="Search HINE records..."
-              id="cardSearchInput"
-            />
-            <div class="input-group-append">
-              <button class="btn btn-outline-light btn-sm" type="button">
-                <i class="fas fa-search"></i>
-              </button>
-            </div>
-          </div>
+          {% if patient %}
+          {% include "src/partials/list_search.html" with placeholder="Search by assessor..." %}
+          {% else %}
+          {% include "src/partials/list_search.html" with placeholder="Search by patient name..." %}
+          {% endif %}
 
           <!-- Filter Dropdown -->
           <div class="dropdown mr-2">
@@ -50,31 +42,21 @@
               style="min-width: 220px"
             >
               <h6 class="dropdown-header">Filter Options</h6>
-              <a class="dropdown-item{% if not score_range %} active{% endif %}" href="{{ request.path }}">
+              <a class="dropdown-item{% if not score_range and not date_range %} active{% endif %}" href="{{ request.path }}">
                 <i class="fas fa-brain mr-2"></i>All HINE Records
               </a>
               <div class="dropdown-divider"></div>
               {% for key, band in score_bands.items %}
-              <a class="dropdown-item{% if score_range == key %} active{% endif %}" href="?score_range={{ key }}">
+              <a class="dropdown-item{% if score_range == key %} active{% endif %}" href="?{{ search_prefix }}score_range={{ key }}">
                 {{ band.0 }} ({{ band.1 }}-{{ band.2 }})
               </a>
               {% endfor %}
               <div class="dropdown-divider"></div>
-              <a class="dropdown-item" href="?date_range=month">
+              <a class="dropdown-item{% if date_range == 'month' %} active{% endif %}" href="?{{ search_prefix }}date_range=month">
                 <i class="fas fa-clock mr-2"></i>Last 30 days
               </a>
             </div>
           </div>
-
-          <!-- Export Button -->
-          <button
-            type="button"
-            class="btn btn-tool text-white"
-            data-toggle="tooltip"
-            title="Export Records"
-          >
-            <i class="fas fa-download"></i>
-          </button>
         </div>
       </div>
       <div class="card-body p-0">
@@ -158,13 +140,12 @@
                 </td>
 
                 <td class="align-middle py-3 px-3">
+                  <span class="badge badge-{% if HINERecord.score_band == 'normal' %}success{% elif HINERecord.score_band == 'significant' %}danger{% else %}warning{% endif %} px-2 py-1">
+                    <i class="fas fa-{% if HINERecord.score_band == 'normal' %}check-circle{% else %}exclamation-triangle{% endif %} mr-1"></i>{{ HINERecord.severity_category|upper }}
+                  </span>
                   {% if HINERecord.user_bookmark %}
                   <span class="badge badge-warning px-2 py-1">
                     <i class="fas fa-star mr-1"></i>BOOKMARKED
-                  </span>
-                  {% else %}
-                  <span class="badge badge-{% if HINERecord.score_band == 'normal' %}success{% elif HINERecord.score_band == 'significant' %}danger{% else %}warning{% endif %} px-2 py-1">
-                    <i class="fas fa-{% if HINERecord.score_band == 'normal' %}check-circle{% else %}exclamation-triangle{% endif %} mr-1"></i>{{ HINERecord.severity_category|upper }}
                   </span>
                   {% endif %}
                 </td>
@@ -231,78 +212,7 @@
             <tfoot class="bg-light">
               <tr>
                 <td colspan="9" class="border-0 py-2">
-                  <div class="d-flex justify-content-between align-items-center">
-                    <!-- Results Info -->
-                    <small class="text-muted">
-                      Showing <strong>{{ hine_record_list.start_index }}-{{ hine_record_list.end_index }}</strong>
-                      of <strong>{{ hine_record_list.paginator.count }}</strong> HINE records
-                    </small>
-
-                    <!-- Compact Pagination -->
-                    <nav aria-label="HINE records pagination">
-                      <ul class="pagination pagination-sm mb-0">
-                        <!-- Previous -->
-                        <li class="page-item {% if not hine_record_list.has_previous %}disabled{% endif %}">
-                          {% if hine_record_list.has_previous %}
-                            <a class="page-link px-2" href="?{{ filter_query }}page={{ hine_record_list.previous_page_number }}" title="Previous">
-                              <i class="fas fa-chevron-left"></i>
-                            </a>
-                          {% else %}
-                            <span class="page-link px-2 text-muted">
-                              <i class="fas fa-chevron-left"></i>
-                            </span>
-                          {% endif %}
-                        </li>
-
-                        <!-- Page Numbers -->
-                        {% for page_num in hine_record_list.paginator.page_range %}
-                          {% if page_num == hine_record_list.number %}
-                            <li class="page-item active">
-                              <span class="page-link bg-info border-info px-2">{{ page_num }}</span>
-                            </li>
-                          {% elif page_num > hine_record_list.number|add:'-3' and page_num < hine_record_list.number|add:'3' %}
-                            <li class="page-item">
-                              <a class="page-link px-2" href="?{{ filter_query }}page={{ page_num }}">{{ page_num }}</a>
-                            </li>
-                          {% elif page_num == 1 or page_num == hine_record_list.paginator.num_pages %}
-                            <li class="page-item">
-                              <a class="page-link px-2" href="?{{ filter_query }}page={{ page_num }}">{{ page_num }}</a>
-                            </li>
-                          {% elif page_num == hine_record_list.number|add:'-4' or page_num == hine_record_list.number|add:'3' %}
-                            <li class="page-item disabled">
-                              <span class="page-link px-2">...</span>
-                            </li>
-                          {% endif %}
-                        {% endfor %}
-
-                        <!-- Next -->
-                        <li class="page-item {% if not hine_record_list.has_next %}disabled{% endif %}">
-                          {% if hine_record_list.has_next %}
-                            <a class="page-link px-2" href="?{{ filter_query }}page={{ hine_record_list.next_page_number }}" title="Next">
-                              <i class="fas fa-chevron-right"></i>
-                            </a>
-                          {% else %}
-                            <span class="page-link px-2 text-muted">
-                              <i class="fas fa-chevron-right"></i>
-                            </span>
-                          {% endif %}
-                        </li>
-                      </ul>
-                    </nav>
-
-                    <!-- Quick Page Jump (for large datasets) -->
-                    {% if hine_record_list.paginator.num_pages > 10 %}
-                    <div class="d-flex align-items-center">
-                      <small class="text-muted mr-1">Page:</small>
-                      <input type="number" class="form-control form-control-sm" style="width: 50px;"
-                             min="1" max="{{ hine_record_list.paginator.num_pages }}"
-                             value="{{ hine_record_list.number }}" id="pageJump">
-                      <button class="btn btn-sm btn-outline-info ml-1 px-2" data-action="jump-page" title="Go to page">
-                        <i class="fas fa-arrow-right fa-xs"></i>
-                      </button>
-                    </div>
-                    {% endif %}
-                  </div>
+                  {% include "src/partials/list_pagination.html" with page_obj=hine_record_list label="HINE records" %}
                 </td>
               </tr>
             </tfoot>
@@ -315,7 +225,9 @@
             <i class="fas fa-brain fa-3x text-muted mb-4"></i>
             <h4 class="text-muted mb-3">No HINE Records Found</h4>
             <p class="text-muted mb-4">
-              {% if patient %}
+              {% if filter_query %}
+                No HINE records match your search or filter. <a href="{{ request.path }}">Show all records</a>
+              {% elif patient %}
                 No HINE assessment records found for <strong>{{ patient.baby_name }}</strong>.
               {% else %}
                 No HINE assessment records found in the system.

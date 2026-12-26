@@ -78,7 +78,7 @@ class PatientWorkflowIntegrationTest(IntegrationBase):
             recorded_on=timezone.now(),
         )
         assessment = GMAssessment.objects.create(
-            patient=patient, video_file=video, date_of_assessment=timezone.now(),
+            patient=patient, video_file=video, date_of_assessment=timezone.now(), diagnosis_conclusion='NORMAL',
             added_by=self.user, last_edit_by=self.user,
         )
 
@@ -173,7 +173,7 @@ class DataConsistencyIntegrationTest(IntegrationBase):
             video_file=SimpleUploadedFile('c.mp4', b'x', content_type='video/mp4'),
         )
         assessment = GMAssessment.objects.create(
-            patient=patient, video_file=video, date_of_assessment=timezone.now(), added_by=self.user,
+            patient=patient, video_file=video, date_of_assessment=timezone.now(), added_by=self.user, diagnosis_conclusion='NORMAL',
         )
         patient.delete()
         self.assertFalse(Video.objects.filter(pk=video.pk).exists())

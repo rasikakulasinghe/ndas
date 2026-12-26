@@ -1,0 +1,21 @@
+{# Search box of a list. Needs placeholder and the context of _list_controls in patients/views.py. #}
+<form method="GET" class="mr-3" role="search">
+  {% for name, value in other_filters %}
+  <input type="hidden" name="{{ name }}" value="{{ value }}">
+  {% endfor %}
+  <div class="input-group input-group-sm" style="width: 200px">
+    <input
+      type="text"
+      class="form-control form-control-sm"
+      name="{{ search_param }}"
+      value="{{ search_value }}"
+      placeholder="{{ placeholder }}"
+      aria-label="{{ placeholder }}"
+    />
+    <div class="input-group-append">
+      <button class="btn btn-outline-light btn-sm" type="submit" title="Search">
+        <i class="fas fa-search"></i>
+      </button>
+    </div>
+  </div>
+</form>

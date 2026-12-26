@@ -5,7 +5,7 @@
 
 
 </br>
-{% include 'src/form_error.html' %}
+{% include 'src/form_error.html' with form=da_form %}
 
 <div class="container-sm">
   <div class="card">
@@ -37,6 +37,8 @@
       </div>
 
       </br> <div> <hr> </div>
+
+      <p class="text-muted">Enter the age range of at least one area. Fill both ages of a range, or leave both blank.</p>
 
       <div class="form-group row">
         <label class="col-form-label col-sm-2">Gross Motor Assessment : </label>

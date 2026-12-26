@@ -4,7 +4,6 @@
 {% block main_content %}
 
 </br>
-{% include 'src/form_error.html' %}
 
 <div class="container-fluid">
   {% csrf_token %}
@@ -12,7 +11,7 @@
     <div class="card">
     <div class="card-header bg-info"><h3 class="card-title">Create New HINE Record</h3></div>
 
-    <form action="{% url 'hine-assessment-add' patient.id %}" method="POST" novalidate>
+    <form action="{% url 'hine-assessment-add' patient.id %}" method="POST" id="hine-form" novalidate>
       {% csrf_token %}
 
     <div class="card-body">
@@ -135,7 +134,7 @@
 <script nonce="{{ request.csp_nonce }}">
 document.addEventListener('DOMContentLoaded', function() {
     // Add form validation
-    const form = document.querySelector('form');
+    const form = document.getElementById('hine-form');
     const scoreField = document.getElementById('{{ hine_form.score.id_for_label }}');
     const dateField = document.getElementById('{{ hine_form.date_of_assessment.id_for_label }}');
     const assessorField = document.getElementById('{{ hine_form.assessment_done_by.id_for_label }}');

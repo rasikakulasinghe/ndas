@@ -3,7 +3,7 @@ title: "NDAS Backend Architecture"
 status: final
 created: "2026-12-24"
 updated: "2026-12-26"
-code_baseline: "main @ 792497b"
+code_baseline: "main @ f18c9ae"
 ---
 
 # NDAS Backend Architecture
@@ -80,7 +80,7 @@ The clinical core and the root URL space.
 - **Bookmarks.** A type string plus an object id, resolved through `Bookmark.MODEL_MAPPING`. There is no database foreign key to the target.
 - **Help.** Articles with rich text and optional tutorial videos.
 
-Clinical thresholds in code: HINE is normal above 73 of 78; GMA is normal when `diagnosis_conclusion` is `NORMAL`; DA `is_dx_normal` is computed from the age ranges and the birth date. "Latest" means the newest assessment date, then the highest id. The score bands are `HINEAssessment.SCORE_BANDS` and the age ranges `DevelopmentalAssessment.AGE_RANGES`; do not repeat them in views or templates. In the patient list, any abnormal GMA, HINE or DA gives ABNORMAL; otherwise at least one of them gives NORMAL, and none gives NOT ASSESSED. The Normal filter (`PtStatus.DX_NORMAL`) lists exactly the patients with the NORMAL badge; a video alone does not count.
+Clinical thresholds in code: HINE is normal above 73 of 78; GMA is normal when `diagnosis_conclusion` is `NORMAL`; DA `is_dx_normal` is computed from the age ranges and the birth date, and is null (incomplete) when no area has a full range or one has only one end. An incomplete DA counts as neither normal nor abnormal. A GMA conclusion of `NORMAL` is refused with any diagnosis outside `DiagnosisList.NORMAL_ABBREVIATIONS`. No assessment may be dated before the birth (`validate_not_before_birth`); forms get the record's patient through `PatientRecordFormMixin`. "Latest" means the newest assessment date, then the highest id. The score bands are `HINEAssessment.SCORE_BANDS` and the age ranges `DevelopmentalAssessment.AGE_RANGES`; do not repeat them in views or templates. In the patient list, any abnormal GMA, HINE or DA gives ABNORMAL; otherwise at least one of them with a result gives NORMAL, and none gives NOT ASSESSED. The Normal filter (`PtStatus.DX_NORMAL`) lists exactly the patients with the NORMAL badge; a video alone does not count.
 
 ### video
 

@@ -24,6 +24,7 @@
 - source_plan: none
   summary: Fix story CR-04 (Assessment pages and records) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-043, F-044, F-045, F-046, F-102, F-103, F-104, F-105, F-106, F-107, F-108, F-109, F-110, F-195, F-196.
+  status: done 2026-12-26, see `_bmad-output/cr-04-assessment-pages-result.md`
 - source_plan: none
   summary: Fix story CR-05 (Accounts, login and audit) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-004. Fix: F-047, F-048, F-049, F-050, F-051, F-052, F-111, F-112, F-113, F-114, F-115, F-116, F-117, F-118, F-119, F-120, F-121, F-122, F-123, F-124, F-125, F-197, F-198.

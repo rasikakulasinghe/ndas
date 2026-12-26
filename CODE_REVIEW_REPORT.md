@@ -222,12 +222,12 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: The field has no institution filter. Names leak, and a person from another hospital can be saved as authorizer.
   - Fix: Pass the institution to the form and list only its active users, keeping the saved value on edit.
   - Severity: high. Story: CR-03. Source: 01.4, 02.12, 13.30.
-- [ ] [Review][Patch] **F-043** A developmental assessment with missing ranges is saved as normal [patients/models.py:2769-2794,2818-2821]
+- [x] [Review][Patch] **F-043** A developmental assessment with missing ranges is saved as normal [patients/models.py:2769-2794,2818-2821]
   - Location: `patients/models.py:2769-2794,2818-2821`; `patients/forms.py:941`
   - Problem: Blank or half-filled domains are skipped, then the result is `True`.
   - Fix: Require both ends of a range and at least one domain; add an "incomplete" state.
   - Severity: high. Story: CR-04. Source: 02.2, 13.18.
-- [ ] [Review][Patch] **F-044** A GMA can be stored as Normal while abnormal diagnoses are ticked [patients/models.py:891-896,928-950,971-997]
+- [x] [Review][Patch] **F-044** A GMA can be stored as Normal while abnormal diagnoses are ticked [patients/models.py:891-896,928-950,971-997]
   - Location: `patients/models.py:891-896,928-950,971-997`; `patients/forms.py:660`; `templates/assessment/view.html:102-121`
   - Problem: "Normal" is preselected, nothing rejects the conflict, and the page then hides the diagnoses.
   - Fix: Remove the default, reject the conflict, and always list the diagnoses.
@@ -237,7 +237,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: The model treats 73 and below as abnormal. The list shows the same record as MODERATE.
   - Fix: Show `HINERecord.severity_category`.
   - Severity: high. Story: CR-04. Source: 13.14.
-- [ ] [Review][Patch] **F-046** An invalid CDIC edit gives a 500 error and loses the text [patients/views.py:2480-2484]
+- [x] [Review][Patch] **F-046** An invalid CDIC edit gives a 500 error and loses the text [patients/views.py:2480-2484]
   - Location: `patients/views.py:2480-2484`; `templates/cdic_record/edit.html:13`
   - Problem: The error branch does not pass `cdic_record`.
   - Fix: Add it to the context; add a test.
@@ -520,47 +520,47 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: The choices stop at 42; the validator, help text and docs say 44.
   - Fix: Add 43 and 44, or correct the stated range.
   - Severity: medium. Story: CR-03. Source: 02.19, 09.16.
-- [ ] [Review][Patch] **F-102** A CDIC discharge without an assessment date crashes [patients/models.py:1215]
+- [x] [Review][Patch] **F-102** A CDIC discharge without an assessment date crashes [patients/models.py:1215]
   - Location: `patients/models.py:1215`
   - Problem: `None` is compared with a date.
   - Fix: Check `assessment_date` first.
   - Severity: medium. Story: CR-04. Source: 13.26.
-- [ ] [Review][Patch] **F-103** GMA, CDIC and GPA dates can be before birth [patients/models.py:928,1176,1420]
+- [x] [Review][Patch] **F-103** GMA, CDIC and GPA dates can be before birth [patients/models.py:928,1176,1420]
   - Location: `patients/models.py:928,1176,1420`
   - Problem: HINE, DA and video already reject this.
   - Fix: Add one shared check and pass the patient to the forms.
   - Severity: medium. Story: CR-04. Source: 01.8, 02.13, 13.21.
-- [ ] [Review][Patch] **F-104** The social domain shows the lower age twice [templates/develop_assemnt/view.html:118]
+- [x] [Review][Patch] **F-104** The social domain shows the lower age twice [templates/develop_assemnt/view.html:118]
   - Location: `templates/develop_assemnt/view.html:118`
   - Problem: Both values are `seb_age_from`.
   - Fix: Use `seb_age_to` for the second.
   - Severity: medium. Story: CR-04. Source: 13.17.
-- [ ] [Review][Patch] **F-105** Assessment age is missing or garbled on the HINE and DA pages [templates/hine/view.html:68]
+- [x] [Review][Patch] **F-105** Assessment age is missing or garbled on the HINE and DA pages [templates/hine/view.html:68]
   - Location: `templates/hine/view.html:68`; `templates/hine/manager.html:207`; `templates/develop_assemnt/manager.html:185,199-207`
   - Problem: HINE uses a name that exists only on DA. The DA list adds "mo" to a full sentence.
   - Fix: Use `assessment_age_in_months`; print the DA text unchanged.
   - Severity: medium. Story: CR-04. Source: 13.16, 13.23.
-- [ ] [Review][Patch] **F-106** The GM page shows the age under "Assessment Date" [templates/assessment/view.html:95-96]
+- [x] [Review][Patch] **F-106** The GM page shows the age under "Assessment Date" [templates/assessment/view.html:95-96]
   - Location: `templates/assessment/view.html:95-96`
   - Problem: The real date is not on the page.
   - Fix: Show `date_of_assessment` and add an age row.
   - Severity: medium. Story: CR-04. Source: 13.19.
-- [ ] [Review][Patch] **F-107** Discharged children are marked OVERDUE, and a bookmark hides the clinical status [templates/cdic_record/manager.html:164-173]
+- [x] [Review][Patch] **F-107** Discharged children are marked OVERDUE, and a bookmark hides the clinical status [templates/cdic_record/manager.html:164-173]
   - Location: `templates/cdic_record/manager.html:164-173`; `templates/hine/manager.html:165`; `templates/develop_assemnt/manager.html:165`
   - Problem: The list ignores `is_discharged`. The bookmark badge replaces the status badge.
   - Fix: Check discharge first; show the bookmark badge as an extra.
   - Severity: medium. Story: CR-04. Source: 13.22, 13.24.
-- [ ] [Review][Patch] **F-108** A duplicate GM assessment is reported as created, then opens a dead link [templates/assessment/add.html:415-428]
+- [x] [Review][Patch] **F-108** A duplicate GM assessment is reported as created, then opens a dead link [templates/assessment/add.html:415-428]
   - Location: `templates/assessment/add.html:415-428`; `patients/views.py:903-907`
   - Problem: The script finds any green alert in the returned page and goes to `/assessment/view/PLACEHOLDER/`.
   - Fix: Return JSON with the existing record's URL; delete the HTML check.
   - Severity: medium. Story: CR-04. Source: 13.27.
-- [ ] [Review][Patch] **F-109** CDIC and DA lists cannot show more than 15 records [templates/cdic_record/manager.html:17,321-331]
+- [x] [Review][Patch] **F-109** CDIC and DA lists cannot show more than 15 records [templates/cdic_record/manager.html:17,321-331]
   - Location: `templates/cdic_record/manager.html:17,321-331`; `templates/develop_assemnt/manager.html:17,320-330`
   - Problem: The pages print "1 of 1" and have no page links.
   - Fix: Reuse the HINE pagination block.
   - Severity: medium. Story: CR-04. Source: 13.28. **Recheck first.**
-- [ ] [Review][Patch] **F-110** Search, filter and export controls on assessment lists do nothing [templates/cdic_record/manager.html:23-97]
+- [x] [Review][Patch] **F-110** Search, filter and export controls on assessment lists do nothing [templates/cdic_record/manager.html:23-97]
   - Location: `templates/cdic_record/manager.html:23-97`; `templates/develop_assemnt/manager.html:23-91`; `templates/hine/manager.html:21-81`; `templates/gpa_record/manager.html:21-33`
   - Problem: Search boxes are not in a form and filter links are `#`.
   - Fix: Use a GET form and real links; remove export buttons until they work.
@@ -988,12 +988,12 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: The default delivery mode is not a valid choice, phone cleaning returns the uncleaned value, and `file_size_display` is defined twice.
   - Fix: Use the real choice value, return the digits, delete the first property.
   - Severity: low. Story: CR-03. Source: 02.20, 02.21, 02.30.
-- [ ] [Review][Patch] **F-195** Four forms attach their check script to the wrong form for super admins [templates/hine/add.html:138]
+- [x] [Review][Patch] **F-195** Four forms attach their check script to the wrong form for super admins [templates/hine/add.html:138]
   - Location: `templates/hine/add.html:138`; `templates/hine/edit.html:136`; `templates/cdic_record/add.html:270`; `templates/develop_assemnt/add.html:361`
   - Problem: `querySelector('form')` finds the institution-switch form first. Server checks still run.
   - Fix: Select each form by id.
   - Severity: low. Story: CR-04. Source: 13.31. **Recheck first.**
-- [ ] [Review][Patch] **F-196** Blank fields print "None" and some form errors are not shown [templates/assessment/view.html:127,142]
+- [x] [Review][Patch] **F-196** Blank fields print "None" and some form errors are not shown [templates/assessment/view.html:127,142]
   - Location: `templates/assessment/view.html:127,142`; `templates/develop_assemnt/view.html:73-123`; `templates/cdic_record/view.html:32-67`; `templates/src/form_error.html`
   - Problem: The error partial reads `form`, but these views pass other names.
   - Fix: Add "Not recorded" defaults and pass `with form=...`.

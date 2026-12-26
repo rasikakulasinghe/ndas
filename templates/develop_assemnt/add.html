@@ -4,13 +4,12 @@
 {% block main_content %}
 
 </br>
-{% include 'src/form_error.html' %}
 
 <div class="container-sm">
   <div class="card">
   <div class="card-header bg-info"><h3 class="card-title">Create New Developmental Assessment Record</h3></div>
 
-  <form action="{% url 'da-assessment-add' patient.id %}" method="POST" novalidate>
+  <form action="{% url 'da-assessment-add' patient.id %}" method="POST" id="da-form" novalidate>
     {% csrf_token %}
 
     <div class="card-body">
@@ -54,6 +53,8 @@
       </div>
 
       </br> <div class="section-divider"> <hr> </div>
+
+      <p class="text-muted">Enter the age range of at least one area. Fill both ages of a range, or leave both blank.</p>
 
       <!-- Gross Motor Assessment Section -->
       <div class="assessment-section">
@@ -358,7 +359,7 @@
 <script nonce="{{ request.csp_nonce }}">
 document.addEventListener('DOMContentLoaded', function() {
     // Add form validation
-    const form = document.querySelector('form');
+    const form = document.getElementById('da-form');
     const dateField = document.getElementById('{{ da_form.date_of_assessment.id_for_label }}');
     const assessorField = document.getElementById('{{ da_form.assessment_done_by.id_for_label }}');
 

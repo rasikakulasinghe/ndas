@@ -1,5 +1,6 @@
 from django.shortcuts import redirect, render, get_object_or_404
-from datetime import timedelta, date
+from datetime import timedelta
+from urllib.parse import urlencode
 from django.utils import timezone
 from django.urls import reverse
 from django.db import transaction, IntegrityError
@@ -813,6 +814,22 @@ def search_results(request):
 
 
 # methods for assessment operations ------------------------------------------------------------------------------
+def _existing_assessment_response(request, video_file):
+    """The answer when the video already has its one assessment, or None."""
+    existing = GMAssessment.objects.filter(video_file=video_file).first()
+    if existing is None:
+        return None
+    text = "An assessment already exists for this video."
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return JsonResponse({
+            "success": False,
+            "msg": f"{text} Your entry was not saved.",
+            "redirect_url": reverse("assessment-view", kwargs={"pk": existing.pk}),
+        })
+    messages.warning(request, text)
+    return redirect("assessment-view", pk=existing.pk)
+
+
 @login_required(login_url="user-login")
 @ratelimit(key='user_or_ip', rate='10/m', method='POST', block=True)
 def assessment_add(request, ptid, fid):
@@ -830,13 +847,12 @@ def assessment_add(request, ptid, fid):
         return redirect("view-patient", pk=patient.pk)
 
     # Check if assessment already exists for this video
-    existing_assessment = GMAssessment.objects.filter(video_file=video_file).first()
-    if existing_assessment:
-        messages.warning(request, "An assessment already exists for this video.")
-        return redirect("assessment-view", pk=existing_assessment.id)
+    existing_response = _existing_assessment_response(request, video_file)
+    if existing_response:
+        return existing_response
 
     if request.method == "POST":
-        assessment_form = GMAssessmentForm(request.POST)
+        assessment_form = GMAssessmentForm(request.POST, patient=patient)
         
         if assessment_form.is_valid():
             try:
@@ -878,9 +894,17 @@ def assessment_add(request, ptid, fid):
                 return redirect("assessment-view", pk=assessment.id)
                 
             except ValidationError as e:
+                # Another user may have saved this video's assessment meanwhile.
+                existing_response = _existing_assessment_response(request, video_file)
+                if existing_response:
+                    return existing_response
                 logger.error(f"Validation error in assessment creation: {e}")
-                messages.error(request, "Please correct the errors below.")
+                if not assessment_form.errors:
+                    assessment_form.add_error(None, e.messages)
             except IntegrityError as e:
+                existing_response = _existing_assessment_response(request, video_file)
+                if existing_response:
+                    return existing_response
                 logger.error(f"Database integrity error in assessment_add: {e}")
                 assessment_form.add_error(None, "A data conflict occurred. Please refresh and try again.")
                 messages.error(request, "A data conflict occurred. Please refresh and try again.")
@@ -1021,7 +1045,7 @@ def assessment_edit(request, pk):
             messages.success(request, "Assessment details are updated succesfully...")
             return redirect("assessment-view", pk=assmnt.id)
         else:
-            messages.error(request, assessment_form_data.errors)
+            messages.error(request, "Please correct the errors below.")
             return render(
                 request,
                 "assessment/edit.html",
@@ -1049,7 +1073,7 @@ def assessment_edit_by_fileid(request, pk):
             messages.success(request, "Assessment details are updated succesfully...")
             return redirect("assessment-view", pk=assmnt.id)
         else:
-            messages.error(request, assessment_form_data.errors)
+            messages.error(request, "Please correct the errors below.")
             return render(
                 request,
                 "assessment/edit.html",
@@ -1293,6 +1317,35 @@ def _filter_query(request):
     params = request.GET.copy()
     params.pop("page", None)
     return f"{params.urlencode()}&" if params else ""
+
+
+def _list_controls(request, search_param):
+    """Context for a list page's search form, filter links and page links.
+
+    A new search keeps the other filters, and a filter link keeps the search;
+    both start again at page 1.
+    """
+    params = request.GET.copy()
+    params.pop("page", None)
+    search_value = params.get(search_param, "").strip()
+    params.pop(search_param, None)
+    return {
+        "search_param": search_param,
+        "search_value": search_value,
+        "search_prefix": f"{urlencode({search_param: search_value})}&" if search_value else "",
+        "other_filters": [(name, value) for name, value in params.items() if value],
+        "filter_query": _filter_query(request),
+    }
+
+
+def _form_error_text(form):
+    """All errors of a form as one line for a page message."""
+    texts = []
+    for name, errors in form.errors.items():
+        field = form.fields.get(name)
+        label = field and (field.label or name.replace("_", " ").title())
+        texts += [f"{label}: {error}" if label else str(error) for error in errors]
+    return "Please correct the following errors: " + "; ".join(texts)
 
 
 def _filter_bookmarks(bookmarks, params):
@@ -2307,7 +2360,7 @@ def cdic_assessment_add(request, pid):
     cdic_assemnt_form = CDICRecordForm()
 
     if request.method == "POST":
-        cdic_assemnt_form_data = CDICRecordForm(request.POST)
+        cdic_assemnt_form_data = CDICRecordForm(request.POST, patient=selected_patient)
         if cdic_assemnt_form_data.is_valid():
             try:
                 cdic_record = cdic_assemnt_form_data.save(commit=False)
@@ -2326,16 +2379,7 @@ def cdic_assessment_add(request, pid):
                     {"patient": selected_patient, "cdic_assemnt_form": cdic_assemnt_form_data},
                 )
         else:
-            # Format errors for better user experience
-            error_messages = []
-            for field, errors in cdic_assemnt_form_data.errors.items():
-                field_name = cdic_assemnt_form_data.fields[field].label or field.replace('_', ' ').title()
-                for error in errors:
-                    error_messages.append(f"{field_name}: {error}")
-            
-            if error_messages:
-                messages.error(request, "Please correct the following errors: " + "; ".join(error_messages))
-            
+            messages.error(request, _form_error_text(cdic_assemnt_form_data))
             return render(
                 request,
                 "cdic_record/add.html",
@@ -2374,11 +2418,11 @@ def cdic_assessment_edit(request, aid):
             messages.success(request, "CDIC record updated succesfully...")
             return redirect("cdic-assessment-view", cdicr.id)
         else:
-            messages.error(request, cdicr_form_data.errors)
+            messages.error(request, "Please correct the errors below.")
             return render(
                 request,
                 "cdic_record/edit.html",
-                {"cdic_assemnt_form": cdicr_form_data, "patient": spt},
+                {"cdic_assemnt_form": cdicr_form_data, "cdic_record": srecord, "patient": spt},
             )
     return render(
         request,
@@ -2432,24 +2476,7 @@ def cdic_assessment_manager(request):
         if start_date:
             var_cdic_list = var_cdic_list.filter(assessment_date__gte=start_date)
 
-        # Apply follow-up status filters
-        if follow_up_status:
-            today = date.today()
-
-            if follow_up_status == 'pending':
-                var_cdic_list = var_cdic_list.filter(
-                    next_appointment_date__isnull=False,
-                    next_appointment_date__gte=today
-                )
-            elif follow_up_status == 'completed':
-                var_cdic_list = var_cdic_list.filter(
-                    next_appointment_date__isnull=True
-                )
-            elif follow_up_status == 'overdue':
-                var_cdic_list = var_cdic_list.filter(
-                    next_appointment_date__isnull=False,
-                    next_appointment_date__lt=today
-                )
+        var_cdic_list = CDICRecord.filter_by_follow_up(var_cdic_list, follow_up_status)
 
         # Pagination
         paginator = Paginator(var_cdic_list, 15)
@@ -2460,6 +2487,10 @@ def cdic_assessment_manager(request):
         context = {
             "cdic_record_list": cdic_record_list,
             "patient": None,
+            "follow_up_statuses": CDICRecord.FOLLOW_UP_STATUSES,
+            "follow_up_status": follow_up_status,
+            "date_range": date_range,
+            **_list_controls(request, "search_patient"),
         }
         
         return render(request, "cdic_record/manager.html", context)
@@ -2497,23 +2528,7 @@ def cdic_assessment_manager_by_patients(request, pid):
         if start_date:
             var_cdic_list = var_cdic_list.filter(assessment_date__gte=start_date)
 
-        if follow_up_status:
-            today = date.today()
-            
-            if follow_up_status == 'pending':
-                var_cdic_list = var_cdic_list.filter(
-                    next_appointment_date__isnull=False,
-                    next_appointment_date__gte=today
-                )
-            elif follow_up_status == 'completed':
-                var_cdic_list = var_cdic_list.filter(
-                    next_appointment_date__isnull=True
-                )
-            elif follow_up_status == 'overdue':
-                var_cdic_list = var_cdic_list.filter(
-                    next_appointment_date__isnull=False,
-                    next_appointment_date__lt=today
-                )
+        var_cdic_list = CDICRecord.filter_by_follow_up(var_cdic_list, follow_up_status)
 
         # Pagination
         paginator = Paginator(var_cdic_list, 15)
@@ -2524,6 +2539,10 @@ def cdic_assessment_manager_by_patients(request, pid):
         context = {
             "patient": sp,
             "cdic_record_list": cdic_record_list,
+            "follow_up_statuses": CDICRecord.FOLLOW_UP_STATUSES,
+            "follow_up_status": follow_up_status,
+            "date_range": date_range,
+            **_list_controls(request, "created_by"),
         }
         
         return render(request, "cdic_record/manager.html", context)
@@ -2675,24 +2694,7 @@ def hine_assessment_add(request, pid):
                     request, "hine/add.html", {"patient": sp, "hine_form": hine_form}
                 )
         else:
-            # Format errors for better user experience
-            error_messages = []
-            for field, errors in hine_form.errors.items():
-                if field != '__all__':
-                    field_name = hine_form.fields.get(field, None)
-                    if field_name:
-                        field_name = field_name.label or field.replace('_', ' ').title()
-                    else:
-                        field_name = field.replace('_', ' ').title()
-                    for error in errors:
-                        error_messages.append(f"{field_name}: {error}")
-                else:
-                    for error in errors:
-                        error_messages.append(str(error))
-            
-            if error_messages:
-                messages.error(request, "Please correct the following errors: " + "; ".join(error_messages))
-            
+            messages.error(request, _form_error_text(hine_form))
             return render(
                 request, "hine/add.html", {"patient": sp, "hine_form": hine_form}
             )
@@ -2717,24 +2719,7 @@ def hine_assessment_edit(request, hine_id):
             messages.success(request, "HINE record updated successfully.")
             return redirect("hine-assessment-view", hine_record.id)
         else:
-            # Format errors for better user experience
-            error_messages = []
-            for field, errors in hine_form.errors.items():
-                if field != '__all__':
-                    field_name = hine_form.fields.get(field, None)
-                    if field_name:
-                        field_name = field_name.label or field.replace('_', ' ').title()
-                    else:
-                        field_name = field.replace('_', ' ').title()
-                    for error in errors:
-                        error_messages.append(f"{field_name}: {error}")
-                else:
-                    for error in errors:
-                        error_messages.append(str(error))
-            
-            if error_messages:
-                messages.error(request, "Please correct the following errors: " + "; ".join(error_messages))
-            
+            messages.error(request, _form_error_text(hine_form))
             return render(
                 request,
                 "hine/edit.html",
@@ -2808,7 +2793,8 @@ def hine_assessment_manager(request):
             "hine_record_list": hine_record_list,
             "score_bands": HINEAssessment.SCORE_BANDS,
             "score_range": score_range,
-            "filter_query": _filter_query(request),
+            "date_range": date_range,
+            **_list_controls(request, "search_patient"),
         }
         
         return render(request, "hine/manager.html", context)
@@ -2859,7 +2845,8 @@ def hine_assessment_manager_by_patients(request, pid):
             "hine_record_list": hine_record_list,
             "score_bands": HINEAssessment.SCORE_BANDS,
             "score_range": score_range,
-            "filter_query": _filter_query(request),
+            "date_range": date_range,
+            **_list_controls(request, "search_assessor"),
         }
         
         return render(request, "hine/manager.html", context)
@@ -3016,15 +3003,7 @@ def da_assessment_add(request, pid):
                     {"patient": sp, "da_form": da_form_data},
                 )
         else:
-            # Format errors for better user experience
-            error_messages = []
-            for field, errors in da_form_data.errors.items():
-                field_name = da_form_data.fields[field].label or field.replace('_', ' ').title()
-                for error in errors:
-                    error_messages.append(f"{field_name}: {error}")
-
-            if error_messages:
-                messages.error(request, "Please correct the following errors: " + "; ".join(error_messages))
+            messages.error(request, _form_error_text(da_form_data))
 
             # Pass form data directly without saving to avoid patient relation issues
             return render(
@@ -3062,7 +3041,7 @@ def da_assessment_edit(request, da_id):
             )
             return redirect("da-assessment-view", dar.id)
         else:
-            messages.error(request, assessment_form_data.errors)
+            messages.error(request, "Please correct the errors below.")
             return render(
                 request,
                 "develop_assemnt/edit.html",
@@ -3121,6 +3100,8 @@ def da_assessment_manager(request):
                 var_da_list = var_da_list.filter(is_dx_normal=True)
             elif development_status == 'delayed':
                 var_da_list = var_da_list.filter(is_dx_normal=False)
+            elif development_status == 'incomplete':
+                var_da_list = var_da_list.filter(is_dx_normal=None)
         
         var_da_list = DevelopmentalAssessment.filter_by_age_range(var_da_list, age_range)
         
@@ -3138,6 +3119,9 @@ def da_assessment_manager(request):
         context = {
             "patient": None,
             "da_record_list": da_record_list,
+            "development_status": development_status,
+            "date_range": date_range,
+            **_list_controls(request, "search_patient"),
         }
         
         return render(request, "develop_assemnt/manager.html", context)
@@ -3177,6 +3161,8 @@ def da_assessment_manager_by_patients(request, pid):
                 var_da_list = var_da_list.filter(is_dx_normal=True)
             elif development_status == 'delayed':
                 var_da_list = var_da_list.filter(is_dx_normal=False)
+            elif development_status == 'incomplete':
+                var_da_list = var_da_list.filter(is_dx_normal=None)
         
         var_da_list = DevelopmentalAssessment.filter_by_age_range(var_da_list, age_range)
         
@@ -3194,6 +3180,9 @@ def da_assessment_manager_by_patients(request, pid):
         context = {
             "patient": sp,
             "da_record_list": da_record_list,
+            "development_status": development_status,
+            "date_range": date_range,
+            **_list_controls(request, "assessor"),
         }
         
         return render(request, "develop_assemnt/manager.html", context)
@@ -3415,6 +3404,17 @@ def gpa_view(request, gpa_id):
     return render(request, "gpa_record/view.html", context)
 
 
+def _filter_gpa_status(queryset, filter_type):
+    """Apply the GPA list's status filter; an unknown one changes nothing."""
+    if filter_type == "recent":
+        return queryset.filter(assessment_date__gte=timezone.now() - timedelta(days=30))
+    if filter_type == "active":
+        return queryset.filter(is_discharged=False)
+    if filter_type == "discharged":
+        return queryset.filter(is_discharged=True)
+    return queryset
+
+
 @login_required(login_url="user-login")
 def gpa_manager(request):
     """List all General Paediatric Assessment records with filtering, search, and pagination"""
@@ -3440,15 +3440,7 @@ def gpa_manager(request):
             | Q(current_problems__icontains=search_query)
         )
 
-    # Apply status filters
-    if filter_type == "recent":
-        # Last 30 days
-        cutoff_date = timezone.now() - timedelta(days=30)
-        queryset = queryset.filter(assessment_date__gte=cutoff_date)
-    elif filter_type == "active":
-        queryset = queryset.filter(is_discharged=False)
-    elif filter_type == "discharged":
-        queryset = queryset.filter(is_discharged=True)
+    queryset = _filter_gpa_status(queryset, filter_type)
 
     # Get total count before pagination
     count = queryset.count()
@@ -3465,7 +3457,7 @@ def gpa_manager(request):
         "gpa_page_obj": page_obj,
         "count": count,
         "filter_type": filter_type,
-        "search_query": search_query,
+        **_list_controls(request, "search"),
     }
     return render(request, "gpa_record/manager.html", context)
 
@@ -3475,7 +3467,8 @@ def gpa_manager_by_patient(request, pid):
     """List all GPA records for a specific patient with search and pagination"""
     patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
 
-    # Get search parameter
+    # Get filter and search parameters
+    filter_type = request.GET.get("filter", "")
     search_query = request.GET.get("search", "").strip()
     page_number = request.GET.get("page", 1)
 
@@ -3494,6 +3487,8 @@ def gpa_manager_by_patient(request, pid):
             | Q(current_problems__icontains=search_query)
         )
 
+    queryset = _filter_gpa_status(queryset, filter_type)
+
     # Get total count before pagination
     count = queryset.count()
 
@@ -3509,8 +3504,8 @@ def gpa_manager_by_patient(request, pid):
         "gpa_page_obj": page_obj,
         "count": count,
         "patient": patient,
-        "search_query": search_query,
-        "filter_type": "patient",
+        "filter_type": filter_type,
+        **_list_controls(request, "search"),
     }
     return render(request, "gpa_record/manager.html", context)
 

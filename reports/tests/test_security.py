@@ -82,7 +82,7 @@ class ReportSecurityBase(TestCase):
         self.assessment_b = GMAssessment.objects.create(
             patient=self.patient_b,
             video_file=self.video_b,
-            date_of_assessment=timezone.now(),
+            date_of_assessment=timezone.now(), diagnosis_conclusion='NORMAL',
         )
 
 
@@ -309,7 +309,7 @@ class ExcelExportInstitutionScopingTest(TestCase):
             (self.patient_b, self.video_b),
         ):
             GMAssessment.objects.create(
-                patient=patient, video_file=video, date_of_assessment=now,
+                patient=patient, video_file=video, date_of_assessment=now, diagnosis_conclusion='NORMAL',
             )
             HINEAssessment.objects.create(
                 patient=patient, date_of_assessment=now, score=70,

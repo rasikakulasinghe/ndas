@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from dateutil.relativedelta import relativedelta
-from datetime import timedelta
+from datetime import datetime, timedelta
 import logging
 from djrichtextfield.models import RichTextField
 
@@ -53,6 +53,29 @@ from django.apps import apps
 from institution.managers import InstitutionScopedManager as _InstitutionScopedManager
 
 logger = logging.getLogger(__name__)
+
+
+def validate_not_before_birth(record, field):
+    """Refuse a patient record dated before the patient's birth.
+
+    `field` is a date or a date and time. A date without a time may be the day of
+    birth. Without a patient there is nothing to compare, so forms must set one.
+    """
+    value = getattr(record, field)
+    if not value or not record.patient_id:
+        return
+    try:
+        born = record.patient.dob_tob
+    except Patient.DoesNotExist:
+        return
+    if not born:
+        return
+    if not isinstance(value, datetime):
+        born = timezone.localdate(born)
+    if value < born:
+        raise ValidationError(
+            {field: _("Assessment date cannot be before patient birth date.")}
+        )
 
 
 class PatientQuerySet(models.QuerySet):
@@ -121,10 +144,12 @@ class PatientQuerySet(models.QuerySet):
                 ),
                 Value(True)  # Default: no assessment → treated as normal (matches property fallback)
             ),
-            # DA: is_dx_normal is an actual DB field
+            # DA: is_dx_normal is an actual DB field; null means incomplete, so the
+            # last record that has a result decides
             _is_last_da_normal=Coalesce(
                 Subquery(
-                    DevelopmentalAssessment.objects.filter(patient=OuterRef('pk'))
+                    DevelopmentalAssessment.objects.filter(
+                        patient=OuterRef('pk'), is_dx_normal__isnull=False)
                     .order_by('-date_of_assessment', '-id').values('is_dx_normal')[:1],
                     output_field=BooleanField()
                 ),
@@ -659,13 +684,17 @@ class Patient(TimeStampedModel, UserTrackingMixin):
 
     @property
     def isLastDANormal(self):
-        """Check if last DA assessment is normal. Uses annotation if pre-fetched."""
+        """Check if the last DA with a result is normal. Uses annotation if pre-fetched."""
         annotated = getattr(self, '_is_last_da_normal', None)
         if annotated is not None:
             return annotated
         if not hasattr(self, "pk") or not self.pk:
             return True
-        latest = self.get_latest_da_assessment()
+        latest = (
+            DevelopmentalAssessment.objects.filter(patient=self, is_dx_normal__isnull=False)
+            .order_by("-date_of_assessment", "-id")
+            .first()
+        )
         return latest.is_dx_normal if latest else True
 
     @property
@@ -700,7 +729,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         return (
             ", ".join(d.title for d in gma.diagnosis.all()) if gma else "No GM assessments",
             f"Score - {hine.score}" if hine else "No HINE records",
-            ("Normal" if da.is_dx_normal else "Abnormal") if da else "No DA records",
+            da.result_label if da else "No DA records",
         )
 
     @classmethod
@@ -950,7 +979,6 @@ class GMAssessment(TimeStampedModel, UserTrackingMixin):
     diagnosis_conclusion = models.CharField(
         max_length=8,
         choices=DX_CONCLUTION,
-        default="NORMAL",
         db_index=True,
         verbose_name=_("Diagnosis Conclusion"),
         help_text=_("Overall assessment conclusion"),
@@ -1011,6 +1039,8 @@ class GMAssessment(TimeStampedModel, UserTrackingMixin):
                 {"date_of_assessment": _("Assessment date cannot be in the future")}
             )
 
+        validate_not_before_birth(self, "date_of_assessment")
+
         # Validate next assessment date is after current assessment
         if (
             self.next_assessment_date
@@ -1044,6 +1074,13 @@ class GMAssessment(TimeStampedModel, UserTrackingMixin):
         return self.diagnosis_conclusion == "NORMAL"
 
     @property
+    def contradicts_diagnoses(self):
+        """True for a Normal conclusion with abnormal diagnoses (older records only)."""
+        return self.is_diagnosis_normal and any(
+            not diagnosis.is_normal_finding for diagnosis in self.diagnosis.all()
+        )
+
+    @property
     def diagnosis_display(self):
         """Get formatted diagnosis string - optimized version"""
         if not self.pk:
@@ -1054,11 +1091,6 @@ class GMAssessment(TimeStampedModel, UserTrackingMixin):
 
         if not diagnosis_items:
             return self.diagnosis_other or "No specific diagnosis"
-
-        # Check for normal diagnosis first
-        for title, abr in diagnosis_items:
-            if abr == "Normal":
-                return "Normal"
 
         # Return comma-separated list of diagnoses
         titles = [title for title, abr in diagnosis_items]
@@ -1132,6 +1164,13 @@ class GMAssessment(TimeStampedModel, UserTrackingMixin):
 
 
 class CDICRecord(TimeStampedModel, UserTrackingMixin):
+    FOLLOW_UP_STATUSES = {
+        "scheduled": "Scheduled",
+        "overdue": "Overdue",
+        "not_scheduled": "Not scheduled",
+        "discharged": "Discharged",
+    }
+
     # Core fields with proper validation and indexing
     patient = models.ForeignKey(
         Patient,
@@ -1259,6 +1298,8 @@ class CDICRecord(TimeStampedModel, UserTrackingMixin):
                 {"assessment_date": _("Assessment date cannot be in the future")}
             )
 
+        validate_not_before_birth(self, "assessment_date")
+
         # Validate next appointment date
         if self.next_appointment_date and self.assessment_date:
             if timezone.localdate(self.next_appointment_date) <= self.assessment_date:
@@ -1288,7 +1329,7 @@ class CDICRecord(TimeStampedModel, UserTrackingMixin):
                         )
                     }
                 )
-            if self.discharge_date < self.assessment_date:
+            if self.assessment_date and self.discharge_date < self.assessment_date:
                 raise ValidationError(
                     {
                         "discharge_date": _(
@@ -1350,6 +1391,21 @@ class CDICRecord(TimeStampedModel, UserTrackingMixin):
         )
 
     # Class methods for efficient queries
+    @classmethod
+    def filter_by_follow_up(cls, queryset, status):
+        """Limit a queryset to one FOLLOW_UP_STATUSES entry; an unknown one changes nothing.
+
+        The same rules as the status badges in templates/cdic_record/manager.html.
+        """
+        today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+        rules = {
+            "scheduled": {"is_discharged": False, "next_appointment_date__gte": today},
+            "overdue": {"is_discharged": False, "next_appointment_date__lt": today},
+            "not_scheduled": {"is_discharged": False, "next_appointment_date__isnull": True},
+            "discharged": {"is_discharged": True},
+        }
+        return queryset.filter(**rules.get(status, {}))
+
     @classmethod
     def get_active_records(cls):
         """Get all non-discharged CDIC records"""
@@ -1502,6 +1558,8 @@ class GeneralPaediatricAssessment(TimeStampedModel, UserTrackingMixin):
             raise ValidationError(
                 {"assessment_date": _("Assessment date cannot be in the future")}
             )
+
+        validate_not_before_birth(self, "assessment_date")
 
         # Validate next assessment date
         if self.next_assessment_date and self.assessment_date:
@@ -2420,6 +2478,10 @@ class DiagnosisList(TimeStampedModel, UserTrackingMixin):
     title = models.CharField(max_length=255, null=False, blank=False, db_index=True)
     description = models.TextField()
 
+    # Abbreviations of the findings that agree with a Normal GMA conclusion:
+    # "Normal" and present fidgety movements. Every other entry is abnormal.
+    NORMAL_ABBREVIATIONS = ("normal", "fms")
+
     class Meta:
         verbose_name = "Diagnosis"
         verbose_name_plural = "Diagnoses"
@@ -2431,6 +2493,10 @@ class DiagnosisList(TimeStampedModel, UserTrackingMixin):
 
     def __str__(self):
         return str(self.title + " (" + self.abr + ")")
+
+    @property
+    def is_normal_finding(self):
+        return self.abr.strip().lower() in self.NORMAL_ABBREVIATIONS
 
 
 class Help(TimeStampedModel, UserTrackingMixin):
@@ -2564,26 +2630,7 @@ class HINEAssessment(TimeStampedModel, UserTrackingMixin):
                 {"date_of_assessment": _("Assessment date cannot be in the future.")}
             )
 
-        # Validate assessment date is not before patient's birth
-        # Only validate if patient is already set (skip during form validation)
-        if self.patient_id:
-            try:
-                if (
-                    self.date_of_assessment
-                    and self.patient
-                    and self.patient.dob_tob
-                    and self.date_of_assessment < self.patient.dob_tob
-                ):
-                    raise ValidationError(
-                        {
-                            "date_of_assessment": _(
-                                "Assessment date cannot be before patient birth date."
-                            )
-                        }
-                    )
-            except Patient.DoesNotExist:
-                # Patient relationship not yet established, skip validation
-                pass
+        validate_not_before_birth(self, "date_of_assessment")
 
     @property
     def assessment_age_in_months(self):
@@ -2635,6 +2682,15 @@ class DevelopmentalAssessment(TimeStampedModel, UserTrackingMixin):
         "36-48": (36, 48),
         "48-72": (48, 73),
     }
+    # Field prefix -> name of each developmental area.
+    DOMAINS = {
+        "gm": "Gross Motor",
+        "fmv": "Fine Motor and Vision",
+        "hsl": "Hearing, Speech and Language",
+        "seb": "Social, Emotional and Behavioral",
+    }
+    # Values of is_dx_normal -> text shown to the user.
+    RESULT_LABELS = {True: "Normal", False: "Abnormal", None: "Incomplete"}
 
     patient = models.ForeignKey(
         Patient,
@@ -2763,12 +2819,14 @@ class DevelopmentalAssessment(TimeStampedModel, UserTrackingMixin):
         help_text=_("Additional notes and observations from the assessment"),
     )
     is_dx_normal = models.BooleanField(
-        default=False,
+        null=True,
+        blank=True,
         db_index=True,
         db_column="isDxNormal",
         verbose_name=_("Is Diagnosis Normal"),
         help_text=_(
-            "Whether the overall developmental assessment is considered normal"
+            "Whether the overall developmental assessment is considered normal; "
+            "empty when the age ranges are incomplete"
         ),
     )
 
@@ -2799,47 +2857,39 @@ class DevelopmentalAssessment(TimeStampedModel, UserTrackingMixin):
                 {"date_of_assessment": _("Assessment date cannot be in the future.")}
             )
 
-        # Validate assessment date is not before patient's birth
-        # Only validate if patient is already set (skip during form validation)
-        if self.patient_id:
-            try:
-                if (
-                    self.date_of_assessment
-                    and self.patient
-                    and self.patient.dob_tob
-                    and self.date_of_assessment < self.patient.dob_tob
-                ):
-                    raise ValidationError(
-                        {
-                            "date_of_assessment": _(
-                                "Assessment date cannot be before patient birth date."
-                            )
-                        }
-                    )
-            except Patient.DoesNotExist:
-                # Patient relationship not yet established, skip validation
-                pass
+        validate_not_before_birth(self, "date_of_assessment")
 
         # Validate age ranges for each domain
-        domains = [
-            ("gm_age_from", "gm_age_to", "Gross Motor"),
-            ("fmv_age_from", "fmv_age_to", "Fine Motor and Vision"),
-            ("hsl_age_from", "hsl_age_to", "Hearing, Speech and Language"),
-            ("seb_age_from", "seb_age_to", "Social, Emotional and Behavioral"),
-        ]
-
-        for from_field, to_field, domain_name in domains:
-            from_val = getattr(self, from_field)
-            to_val = getattr(self, to_field)
-
+        for prefix, (from_val, to_val) in self.age_ranges.items():
             if from_val is not None and to_val is not None and from_val > to_val:
                 raise ValidationError(
                     {
-                        to_field: _(
-                            f'{domain_name} age range "to" value must be greater than or equal to "from" value.'
+                        f"{prefix}_age_to": _(
+                            f'{self.DOMAINS[prefix]} age range "to" value must be greater than or equal to "from" value.'
                         )
                     }
                 )
+
+    @property
+    def age_ranges(self):
+        """Field prefix -> (from, to) in months for every developmental area."""
+        return {
+            prefix: (getattr(self, f"{prefix}_age_from"), getattr(self, f"{prefix}_age_to"))
+            for prefix in self.DOMAINS
+        }
+
+    @property
+    def domain_details(self):
+        """The developmental areas in the order of the form, for the record page."""
+        return [
+            {
+                "name": self.DOMAINS[prefix],
+                "age_from": age_from,
+                "age_to": age_to,
+                "details": getattr(self, f"{prefix}_details"),
+            }
+            for prefix, (age_from, age_to) in self.age_ranges.items()
+        ]
 
     @property
     def assessment_age_in_months(self):
@@ -2876,26 +2926,20 @@ class DevelopmentalAssessment(TimeStampedModel, UserTrackingMixin):
 
     @property
     def is_normal(self):
-        """Determine if all developmental domains are within normal range for patient's age"""
-        if not self.date_of_assessment or not self.patient.dob_tob:
-            return False
+        """Whether every recorded area is within the normal range for the patient's age.
 
+        None means incomplete: no area has a full age range, or one has only one end.
+        """
         age_in_months = self.age_in_months
+        ranges = [r for r in self.age_ranges.values() if r != (None, None)]
+        if age_in_months is None or not ranges or any(None in r for r in ranges):
+            return None
+        return all(age_from <= age_in_months <= age_to for age_from, age_to in ranges)
 
-        # Check each domain against patient's actual age
-        domains = [
-            (self.gm_age_from, self.gm_age_to),
-            (self.fmv_age_from, self.fmv_age_to),
-            (self.hsl_age_from, self.hsl_age_to),
-            (self.seb_age_from, self.seb_age_to),
-        ]
-
-        for age_from, age_to in domains:
-            if age_from is not None and age_to is not None:
-                if not (age_from <= age_in_months <= age_to):
-                    return False
-
-        return True
+    @property
+    def result_label(self):
+        """The stored result as text: Normal, Abnormal or Incomplete."""
+        return self.RESULT_LABELS[self.is_dx_normal]
 
     @property
     def developmental_summary(self):

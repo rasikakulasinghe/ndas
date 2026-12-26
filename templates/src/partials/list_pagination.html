@@ -1,0 +1,73 @@
+{# Page links of a list. Needs page_obj, label (what is listed) and filter_query (_filter_query in patients/views.py). #}
+<div class="d-flex justify-content-between align-items-center">
+  <!-- Results Info -->
+  <small class="text-muted">
+    Showing <strong>{{ page_obj.start_index }}-{{ page_obj.end_index }}</strong>
+    of <strong>{{ page_obj.paginator.count }}</strong> {{ label }}
+  </small>
+
+  <!-- Compact Pagination -->
+  <nav aria-label="{{ label }} pagination">
+    <ul class="pagination pagination-sm mb-0">
+      <!-- Previous -->
+      <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
+        {% if page_obj.has_previous %}
+          <a class="page-link px-2" href="?{{ filter_query }}page={{ page_obj.previous_page_number }}" title="Previous">
+            <i class="fas fa-chevron-left"></i>
+          </a>
+        {% else %}
+          <span class="page-link px-2 text-muted">
+            <i class="fas fa-chevron-left"></i>
+          </span>
+        {% endif %}
+      </li>
+
+      <!-- Page Numbers -->
+      {% for page_num in page_obj.paginator.page_range %}
+        {% if page_num == page_obj.number %}
+          <li class="page-item active">
+            <span class="page-link bg-info border-info px-2">{{ page_num }}</span>
+          </li>
+        {% elif page_num > page_obj.number|add:'-3' and page_num < page_obj.number|add:'3' %}
+          <li class="page-item">
+            <a class="page-link px-2" href="?{{ filter_query }}page={{ page_num }}">{{ page_num }}</a>
+          </li>
+        {% elif page_num == 1 or page_num == page_obj.paginator.num_pages %}
+          <li class="page-item">
+            <a class="page-link px-2" href="?{{ filter_query }}page={{ page_num }}">{{ page_num }}</a>
+          </li>
+        {% elif page_num == page_obj.number|add:'-4' or page_num == page_obj.number|add:'3' %}
+          <li class="page-item disabled">
+            <span class="page-link px-2">...</span>
+          </li>
+        {% endif %}
+      {% endfor %}
+
+      <!-- Next -->
+      <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
+        {% if page_obj.has_next %}
+          <a class="page-link px-2" href="?{{ filter_query }}page={{ page_obj.next_page_number }}" title="Next">
+            <i class="fas fa-chevron-right"></i>
+          </a>
+        {% else %}
+          <span class="page-link px-2 text-muted">
+            <i class="fas fa-chevron-right"></i>
+          </span>
+        {% endif %}
+      </li>
+    </ul>
+  </nav>
+
+  <!-- Quick Page Jump (for large datasets) -->
+  {% if page_obj.paginator.num_pages > 10 %}
+  <div class="d-flex align-items-center">
+    <small class="text-muted mr-1">Page:</small>
+    <input type="number" class="form-control form-control-sm" style="width: 50px;"
+           min="1" max="{{ page_obj.paginator.num_pages }}"
+           value="{{ page_obj.number }}" id="pageJump">
+    <button class="btn btn-sm btn-outline-info ml-1 px-2" data-action="jump-page" title="Go to page">
+      <i class="fas fa-arrow-right fa-xs"></i>
+    </button>
+  </div>
+  {% endif %}
+</div>

@@ -14,25 +14,17 @@
         </h3>
 
         {% if cdic_record_list %} <a> &nbsp;:&nbsp;
-           ({{ cdic_record_list|length }})
+           ({{ cdic_record_list.paginator.count }})
         </a>
         {% endif %}
         
         <div class="card-tools d-flex align-items-center">
           <!-- Search Bar -->
-          <div class="input-group input-group-sm mr-3 w-search-input">
-            <input
-              type="text"
-              class="form-control form-control-sm"
-              placeholder="Search CDIC records..."
-              id="cardSearchInput"
-            />
-            <div class="input-group-append">
-              <button class="btn btn-outline-light btn-sm" type="button">
-                <i class="fas fa-search"></i>
-              </button>
-            </div>
-          </div>
+          {% if patient %}
+          {% include "src/partials/list_search.html" with placeholder="Search by creator..." %}
+          {% else %}
+          {% include "src/partials/list_search.html" with placeholder="Search by patient name..." %}
+          {% endif %}
 
           <!-- Filter Dropdown -->
           <div class="dropdown mr-2">
@@ -51,50 +43,21 @@
               class="dropdown-menu dropdown-menu-right w-dropdown-min"
             >
               <h6 class="dropdown-header">Filter Options</h6>
-              <a
-                class="dropdown-item"
-                href="#"
-              >
+              <a class="dropdown-item{% if not follow_up_status and not date_range %} active{% endif %}" href="{{ request.path }}">
                 <i class="fas fa-clipboard-list mr-2"></i>All CDIC Records
               </a>
               <div class="dropdown-divider"></div>
-              <a
-                class="dropdown-item"
-                href="#"
-              >
-                <i class="fas fa-check-circle mr-2"></i>Completed
+              {% for key, label in follow_up_statuses.items %}
+              <a class="dropdown-item{% if follow_up_status == key %} active{% endif %}" href="?{{ search_prefix }}follow_up_status={{ key }}">
+                {{ label }}
               </a>
-              <a
-                class="dropdown-item"
-                href="#"
-              >
-                <i class="fas fa-clock mr-2"></i>Pending Follow-up
-              </a>
-              <a
-                class="dropdown-item"
-                href="#"
-              >
-                <i class="fas fa-exclamation-triangle mr-2"></i>Overdue
-              </a>
+              {% endfor %}
               <div class="dropdown-divider"></div>
-              <a
-                class="dropdown-item"
-                href="#"
-              >
-                <i class="fas fa-calendar-week mr-2"></i>This Week
+              <a class="dropdown-item{% if date_range == 'week' %} active{% endif %}" href="?{{ search_prefix }}date_range=week">
+                <i class="fas fa-calendar-week mr-2"></i>Last 7 days
               </a>
             </div>
           </div>
-
-          <!-- Export Button -->
-          <button
-            type="button"
-            class="btn btn-tool text-white"
-            data-toggle="tooltip"
-            title="Export Records"
-          >
-            <i class="fas fa-download"></i>
-          </button>
         </div>
       </div>
       <div class="card-body p-0">
@@ -161,9 +124,9 @@
                 </td>
 
                 <td class="align-middle py-3 px-3">
-                  {% if CDICRecord.user_bookmark %}
-                  <span class="badge badge-warning px-2 py-1">
-                    <i class="fas fa-star mr-1"></i>BOOKMARKED
+                  {% if CDICRecord.is_discharged %}
+                  <span class="badge badge-dark px-2 py-1">
+                    <i class="fas fa-user-check mr-1"></i>DISCHARGED
                   </span>
                   {% elif CDICRecord.next_appointment_date %}
                     {% now "Y-m-d" as today %}
@@ -183,6 +146,11 @@
                   {% else %}
                   <span class="badge badge-secondary px-2 py-1">
                     <i class="fas fa-question mr-1"></i>NOT SCHEDULED
+                  </span>
+                  {% endif %}
+                  {% if CDICRecord.user_bookmark %}
+                  <span class="badge badge-warning px-2 py-1">
+                    <i class="fas fa-star mr-1"></i>BOOKMARKED
                   </span>
                   {% endif %}
                 </td>
@@ -286,7 +254,7 @@
             <i class="fas fa-clipboard-list fa-3x text-muted mb-4"></i>
             <h4 class="text-muted mb-3">No CDIC Records Found</h4>
             <p class="text-muted mb-4">
-              {% if request.GET %}
+              {% if filter_query %}
                 No CDIC records match your search criteria. Try adjusting your filters.
               {% else %}
                 No CDIC assessment records have been created yet.
@@ -312,28 +280,10 @@
 
       </div>
 
-      <!-- Compact Bootstrap Pagination -->
+      <!-- Pagination -->
       {% if cdic_record_list %}
       <div class="card-footer bg-light py-3">
-        <div class="d-flex justify-content-between align-items-center">
-          <!-- Results Info -->
-          <div class="text-muted small">
-            <span class="font-weight-medium">1-{{ cdic_record_list|length }}</span>
-            of <span class="font-weight-medium">{{ cdic_record_list|length }}</span> records
-          </div>
-
-          <!-- Compact Pagination -->
-          <nav aria-label="CDIC records pagination">
-            <ul class="pagination pagination-sm mb-0">
-              <!-- Placeholder for pagination if needed -->
-              <li class="page-item active">
-                <span class="page-link bg-info border-info">
-                  1 of 1
-                </span>
-              </li>
-            </ul>
-          </nav>
-        </div>
+        {% include "src/partials/list_pagination.html" with page_obj=cdic_record_list label="CDIC records" %}
       </div>
       {% endif %}
     </div>

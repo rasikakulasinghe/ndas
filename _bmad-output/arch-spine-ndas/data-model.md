@@ -3,7 +3,7 @@ title: "NDAS Data Model"
 status: final
 created: "2026-12-24"
 updated: "2026-12-26"
-code_baseline: "main @ 792497b"
+code_baseline: "main @ f18c9ae"
 ---
 
 # NDAS Data Model
@@ -141,7 +141,7 @@ Constraints: `patient_bht_unique_per_inst`, `patient_bht_unique_no_inst`, `patie
 | `video_file` | O2O → Video |  | CASCADE; unique |
 | `date_of_assessment` | DateTime |  | indexed |
 | `diagnosis_other` | Text | yes |  |
-| `diagnosis_conclusion` | Char(8) |  | indexed; one of NORMAL, ABNORMAL |
+| `diagnosis_conclusion` | Char(8) |  | indexed; one of NORMAL, ABNORMAL; no default |
 | `management_plan` | Text | yes |  |
 | `next_assessment_date` | Date | yes | indexed |
 | `parent_informed` | Boolean |  |  |
@@ -285,7 +285,7 @@ Composite and named indexes: `(patient, -date_of_assessment)`, `(score, date_of_
 | `seb_details` | Text | yes |  |
 | `assessment_done_by` | Char(200) |  | indexed |
 | `comment` | Text | yes |  |
-| `is_dx_normal` | Boolean |  | indexed |
+| `is_dx_normal` | Boolean | yes | indexed; computed on save; null means incomplete |
 
 Composite and named indexes: `(patient, -date_of_assessment)`, `(is_dx_normal, date_of_assessment)`, `(assessment_done_by)`.
 

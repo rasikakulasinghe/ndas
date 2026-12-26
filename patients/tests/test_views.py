@@ -124,10 +124,10 @@ class PatientManagerTestCase(TestCase):
         video_pending.video_file.name = 'videos/test_pending.mp4'
         video_pending.save()
 
-        # Add GM assessment without diagnosis (dx_pending state)
+        # Add a normal GM assessment without a diagnosis (dx_pending state)
         GMAssessment.objects.create(
             patient=self.patient_dx_pending,
-            date_of_assessment=timezone.now(),
+            date_of_assessment=timezone.now(), diagnosis_conclusion='NORMAL',
             video_file=video_pending,
             added_by=self.user
         )
@@ -216,8 +216,8 @@ class PatientManagerTestCase(TestCase):
         or DevelopmentalAssessment(is_dx_normal=False) row. patient_dx_normal and
         patient_dx_abnormal (despite their names/comments) have no such row
         attached in setUp -- only patient_dx_pending has an assessment, and its
-        diagnosis_conclusion is left at the model's own default ('NORMAL', not
-        'ABNORMAL') -- so the 'diagnosed' filter is verified to return zero
+        diagnosis_conclusion is 'NORMAL', not
+        'ABNORMAL' -- so the 'diagnosed' filter is verified to return zero
         patients against this fixture set today.
         """
         response = self.client.get(reverse('manage-patients-filtered', kwargs={'filter_type': 'diagnosed'}))
@@ -886,7 +886,7 @@ class UserStatsQueryCountTest(TestCase):
         GMAssessment.objects.create(
             patient=p1,
             video_file=video,
-            date_of_assessment=timezone.now(),
+            date_of_assessment=timezone.now(), diagnosis_conclusion='NORMAL',
             added_by=self.user,
         )
 

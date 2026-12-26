@@ -681,7 +681,7 @@ def getPatientList(pts_type, institution=None):
             - PtStatus.NEW: Patients without videos
             - PtStatus.DISCHARGED: Patients whose latest CDIC record is a discharge
             - PtStatus.DIAGNOSED: Patients with any abnormal diagnosis
-            - PtStatus.DX_NORMAL: Patients with a GMA, HINE or DA, none of them abnormal
+            - PtStatus.DX_NORMAL: Patients with a GMA, HINE or DA result, none of them abnormal
               (the patients with a NORMAL badge in the list)
             - PtStatus.DX_GMA_NORMAL: Patients with normal GMA diagnosis
             - PtStatus.DX_GMA_ABNORMAL: Patients with abnormal GMA diagnosis
@@ -716,7 +716,8 @@ def getPatientList(pts_type, institution=None):
         is_da_abnormal_ann=Exists(DevelopmentalAssessment.objects.filter(patient=OuterRef('pk'), is_dx_normal=False)),
         has_gma_ann=Exists(GMAssessment.objects.filter(patient=OuterRef('pk'))),
         has_hine_ann=Exists(HINEAssessment.objects.filter(patient=OuterRef('pk'))),
-        has_da_ann=Exists(DevelopmentalAssessment.objects.filter(patient=OuterRef('pk'))),
+        # An incomplete DA has no result, so it does not make a patient "assessed".
+        has_da_ann=Exists(DevelopmentalAssessment.objects.filter(patient=OuterRef('pk'), is_dx_normal__isnull=False)),
     )
 
     if pts_type == PtStatus.ALL:

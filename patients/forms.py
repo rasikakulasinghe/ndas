@@ -104,6 +104,20 @@ class TimezoneDateTimeMixin:
         return value
 
 
+class PatientRecordFormMixin:
+    """For the form of a record that belongs to a patient.
+
+    The patient is set before validation, so the model can compare the record
+    with the birth date and report the error at its field.
+    """
+
+    def __init__(self, *args, patient=None, **kwargs):
+        """`patient` is required for a new record; an existing record has its own."""
+        super().__init__(*args, **kwargs)
+        if patient is not None:
+            self.instance.patient = patient
+
+
 class PhoneNumberField(forms.CharField):
     """Accepts "071 234-5678" and stores the number without the separators."""
 
@@ -673,15 +687,31 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
         return cleaned_data
 
 
-class GMAssessmentForm(TimezoneDateTimeMixin, forms.ModelForm):
+class GMAssessmentForm(PatientRecordFormMixin, TimezoneDateTimeMixin, forms.ModelForm):
 
     diagnosis_conclusion = forms.ChoiceField(
-        choices=DX_CONCLUTION, widget=forms.Select(attrs={"class": "form-control"})
+        choices=(("", _("Select the conclusion")), *DX_CONCLUTION),
+        widget=forms.Select(attrs={"class": "form-control"}),
     )
 
     def clean_date_of_assessment(self):
         """Validate and make timezone-aware the assessment date - FIX 2.2"""
         return self.clean_datetime_field("date_of_assessment")
+
+    def clean(self):
+        """A Normal conclusion must agree with the ticked diagnoses."""
+        cleaned_data = super().clean()
+        if cleaned_data.get("diagnosis_conclusion") == "NORMAL":
+            abnormal = [
+                d.title for d in cleaned_data.get("diagnosis") or [] if not d.is_normal_finding
+            ]
+            if abnormal:
+                self.add_error(
+                    "diagnosis_conclusion",
+                    _("The conclusion cannot be Normal with these diagnoses: %(titles)s.")
+                    % {"titles": ", ".join(abnormal)},
+                )
+        return cleaned_data
 
     class Meta:
         model = GMAssessment
@@ -808,7 +838,7 @@ class AttachmentkForm(forms.ModelForm):
         return attachment
 
 
-class CDICRecordForm(TimezoneDateTimeMixin, forms.ModelForm):
+class CDICRecordForm(PatientRecordFormMixin, TimezoneDateTimeMixin, forms.ModelForm):
 
     def clean_next_appointment_date(self):
         """Validate and make timezone-aware the next appointment date - FIX 2.2"""
@@ -898,25 +928,11 @@ class CDICRecordForm(TimezoneDateTimeMixin, forms.ModelForm):
         }
 
 
-class HINEAssessmentForm(TimezoneDateTimeMixin, forms.ModelForm):
-
-    def __init__(self, *args, **kwargs):
-        """Initialize form with optional patient instance for validation"""
-        self.patient = kwargs.pop('patient', None)
-        super().__init__(*args, **kwargs)
+class HINEAssessmentForm(PatientRecordFormMixin, TimezoneDateTimeMixin, forms.ModelForm):
 
     def clean_date_of_assessment(self):
         """Validate and make timezone-aware the assessment date - FIX 2.2"""
-        date_of_assessment = self.clean_datetime_field("date_of_assessment")
-
-        # Validate against patient's birth date if patient is provided
-        if date_of_assessment and self.patient and self.patient.dob_tob:
-            if date_of_assessment < self.patient.dob_tob:
-                raise forms.ValidationError(
-                    _("Assessment date cannot be before patient birth date.")
-                )
-
-        return date_of_assessment
+        return self.clean_datetime_field("date_of_assessment")
     
     class Meta:
         model = HINEAssessment
@@ -954,26 +970,32 @@ class HINEAssessmentForm(TimezoneDateTimeMixin, forms.ModelForm):
         }
 
 
-class DevelopmentalAssessmentForm(TimezoneDateTimeMixin, forms.ModelForm):
-
-    def __init__(self, *args, **kwargs):
-        """Initialize form with optional patient instance for validation"""
-        self.patient = kwargs.pop('patient', None)
-        super().__init__(*args, **kwargs)
+class DevelopmentalAssessmentForm(PatientRecordFormMixin, TimezoneDateTimeMixin, forms.ModelForm):
 
     def clean_date_of_assessment(self):
         """Validate and make timezone-aware the assessment date - FIX 2.2"""
-        date_of_assessment = self.clean_datetime_field("date_of_assessment")
+        return self.clean_datetime_field("date_of_assessment")
 
-        # Validate against patient's birth date if patient is provided
-        if date_of_assessment and self.patient and self.patient.dob_tob:
-            if date_of_assessment < self.patient.dob_tob:
-                raise forms.ValidationError(
-                    _("Assessment date cannot be before patient birth date.")
-                )
+    def clean(self):
+        """At least one area needs an age range, and every range needs both ages."""
+        cleaned_data = super().clean()
+        complete = False
+        for prefix in DevelopmentalAssessment.DOMAINS:
+            names = [f"{prefix}_age_from", f"{prefix}_age_to"]
+            missing = [name for name in names if cleaned_data.get(name) is None]
+            if any(name in self.errors for name in names):
+                complete = True  # already reported at the field
+            elif not missing:
+                complete = True
+            elif len(missing) == 1:
+                complete = True
+                self.add_error(missing[0], _("Enter both ages of the range, or leave both blank."))
+        if not complete:
+            raise ValidationError(
+                _("Enter the age range of at least one developmental area.")
+            )
+        return cleaned_data
 
-        return date_of_assessment
-    
     class Meta:
         model = DevelopmentalAssessment
         fields = [
@@ -1039,7 +1061,7 @@ class DevelopmentalAssessmentForm(TimezoneDateTimeMixin, forms.ModelForm):
         }
 
 
-class GeneralPaediatricAssessmentForm(TimezoneDateTimeMixin, forms.ModelForm):
+class GeneralPaediatricAssessmentForm(PatientRecordFormMixin, TimezoneDateTimeMixin, forms.ModelForm):
     """
     Form for General Paediatric Assessment (GPA) records with comprehensive
     validation and Bootstrap styling.
@@ -1047,7 +1069,7 @@ class GeneralPaediatricAssessmentForm(TimezoneDateTimeMixin, forms.ModelForm):
 
     def __init__(self, *args, patient=None, **kwargs):
         """`patient` is required for a new record; an existing record has its own."""
-        super().__init__(*args, **kwargs)
+        super().__init__(*args, patient=patient, **kwargs)
         if patient is None and self.instance.patient_id:
             patient = self.instance.patient
         # Only the hospital's own active staff may be named, plus whoever is

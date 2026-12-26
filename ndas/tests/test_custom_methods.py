@@ -178,11 +178,11 @@ class GetPatientListDxNormalTest(TestCase):
             diagnosis_conclusion='ABNORMAL',
             added_by=self.user,
         )
-        # Otherwise-normal developmental assessment: no domain age ranges
-        # set, so DevelopmentalAssessment.is_normal (and thus is_dx_normal,
-        # auto-computed on save()) evaluates to True.
+        # Otherwise-normal developmental assessment: the age range includes the
+        # patient's age, so is_dx_normal (computed on save()) is True.
         patient.developmental_assessments.create(
             date_of_assessment=timezone.now(),
+            gm_age_from=0, gm_age_to=72,
             assessment_done_by='Dr. Test',
             added_by=self.user,
         )

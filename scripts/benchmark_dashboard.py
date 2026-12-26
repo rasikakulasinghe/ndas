@@ -85,6 +85,7 @@ def create_test_data(num_patients=100):
                     video_file=video,
                     defaults={
                         'date_of_assessment': timezone.now(),
+                        'diagnosis_conclusion': 'NORMAL',
                         'added_by': user,
                     }
                 )

@@ -2,8 +2,8 @@
 title: "NDAS Frontend Architecture"
 status: final
 created: "2026-12-24"
-updated: "2026-12-24"
-code_baseline: "main @ b9962f8"
+updated: "2026-12-26"
+code_baseline: "main @ f18c9ae"
 ---
 
 # NDAS Frontend Architecture
@@ -65,7 +65,9 @@ flowchart TD
 | `{% page_header accent= title= %}` | Heading card with a right-hand slot |
 | `{% delete_modal entity %}`, `{% delete_modal_id %}` | Password-confirmed delete dialog |
 | `{% superadmin_overlay %}` | Banner and switcher showing the active institution |
-| `src/form_error.html` | Form error list |
+| `src/form_error.html` | Form error list; needs `with form=...` when the form has another name |
+| `src/partials/list_search.html` | Search box of a list; needs `placeholder` and the context of `_list_controls` (`patients/views.py`) |
+| `src/partials/list_pagination.html` | Page links of a list; needs `page_obj`, `label` and `filter_query` |
 
 The context processor `institution_context` gives every page `active_institution`, `user_type` and `is_superadmin`. Use these, not `request.user.institution`, so pages stay correct when a super admin switches institution.
 

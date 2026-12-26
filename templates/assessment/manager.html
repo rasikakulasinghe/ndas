@@ -125,16 +125,6 @@
               </a>
             </div>
           </div>
-
-          <!-- Export Button -->
-          <button
-            type="button"
-            class="btn btn-tool text-white"
-            data-toggle="tooltip"
-            title="Export Records"
-          >
-            <i class="fas fa-download"></i>
-          </button>
         </div>
       </div>
       <div class="card-body p-0">
@@ -304,7 +294,7 @@
             <p class="text-muted mb-4">
               No assessments match your current filter criteria.
             </p>
-            <a href="#" class="btn btn-primary">
+            <a href="{% url 'assessment-manager' %}" class="btn btn-primary">
               <i class="fas fa-clipboard-check mr-2"></i>View All Assessments
             </a>
           </div>

@@ -49,7 +49,7 @@ class PDFEscapingTest(TestCase):
             video_file='videos/dummy.mp4', recorded_on=now,
         )])[0]
         gm = GMAssessment.objects.create(
-            patient=self.patient, video_file=video, date_of_assessment=now,
+            patient=self.patient, video_file=video, date_of_assessment=now, diagnosis_conclusion='NORMAL',
             diagnosis_other=OTHER,
         )
         gm.diagnosis.add(DiagnosisList.objects.create(
