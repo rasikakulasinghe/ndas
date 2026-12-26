@@ -61,6 +61,9 @@
                 <tr><th class="text-muted" style="width:50%">Birth Weight</th><td>{{ peri.birth_weight|default:"—" }}g</td></tr>
                 <tr><th class="text-muted">POG</th><td>{{ peri.pog_wks|default:"—" }}w {{ peri.pog_days|default:0 }}d</td></tr>
                 <tr><th class="text-muted">APGAR 1/5</th><td>{{ peri.apgar_1|default:"—" }} / {{ peri.apgar_5|default:"—" }}</td></tr>
+                {% if peri.do_admission %}<tr><th class="text-muted">Admitted</th><td>{{ peri.do_admission|slice:":10" }}</td></tr>{% endif %}
+                {% if peri.do_discharge %}<tr><th class="text-muted">Discharged</th><td>{{ peri.do_discharge|slice:":10" }}</td></tr>{% endif %}
+                {% if peri.problems %}<tr><th class="text-muted">Problems</th><td>{{ peri.problems }}</td></tr>{% endif %}
               </table>
             </div>
           </div>

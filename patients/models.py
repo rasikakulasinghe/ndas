@@ -1,5 +1,7 @@
-from django.db import models
-from django.db.models import Exists, OuterRef, Subquery, BooleanField, Case, When, Value
+from django.db import models, transaction
+from django.db.models import (
+    BooleanField, Case, Exists, ExpressionWrapper, F, OuterRef, Subquery, Value, When,
+)
 from django.db.models.functions import Coalesce
 from django.utils.functional import cached_property
 from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
@@ -67,6 +69,7 @@ class PatientQuerySet(models.QuerySet):
 
         Semantic note (F10):
             - _is_last_gma_normal / _is_last_hine_normal: "is the LATEST assessment normal?"
+              Latest means by assessment date, not by order of data entry.
               Used for display badges. A patient with past abnormal + recent normal shows True.
             - is_gma_abnormal_ann / is_hine_abnormal_ann (added by getPatientList for filtering):
               "does ANY historical assessment show abnormal?" Used for list filtering.
@@ -80,14 +83,21 @@ class PatientQuerySet(models.QuerySet):
             _has_videos=Exists(
                 Video.objects.filter(patient=OuterRef('pk'))
             ),
-            _is_discharged=Exists(
-                CDICRecord.objects.filter(patient=OuterRef('pk'), is_discharged=True)
+            # The latest CDIC record decides, as on the patient page: a child who
+            # came back after a discharge is active again.
+            _is_discharged=Coalesce(
+                Subquery(
+                    CDICRecord.objects.filter(patient=OuterRef('pk'))
+                    .order_by('-assessment_date', '-id').values('is_discharged')[:1],
+                    output_field=BooleanField()
+                ),
+                Value(False)
             ),
             # GMA: is_diagnosis_normal is a property checking diagnosis_conclusion=='NORMAL'
             _is_last_gma_normal=Coalesce(
                 Subquery(
                     GMAssessment.objects.filter(patient=OuterRef('pk'))
-                    .order_by('-id')
+                    .order_by('-date_of_assessment', '-id')
                     .values(is_norm=Case(
                         When(diagnosis_conclusion='NORMAL', then=Value(True)),
                         default=Value(False),
@@ -101,7 +111,7 @@ class PatientQuerySet(models.QuerySet):
             _is_last_hine_normal=Coalesce(
                 Subquery(
                     HINEAssessment.objects.filter(patient=OuterRef('pk'))
-                    .order_by('-id')
+                    .order_by('-date_of_assessment', '-id')
                     .values(is_norm=Case(
                         When(score__gt=73, then=Value(True)),
                         default=Value(False),
@@ -115,7 +125,7 @@ class PatientQuerySet(models.QuerySet):
             _is_last_da_normal=Coalesce(
                 Subquery(
                     DevelopmentalAssessment.objects.filter(patient=OuterRef('pk'))
-                    .order_by('-id').values('is_dx_normal')[:1],
+                    .order_by('-date_of_assessment', '-id').values('is_dx_normal')[:1],
                     output_field=BooleanField()
                 ),
                 Value(True)  # Default: no assessment → treated as normal (matches property fallback)
@@ -233,7 +243,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
     mo_delivery = models.CharField(
         max_length=35,
         choices=MODE_OF_DELIVERY,
-        default="NVD",
+        default="Normal vaginal delivery (NVD)",
         verbose_name=_("Mode of Delivery"),
         help_text=_("Method by which the baby was delivered"),
     )
@@ -458,11 +468,77 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         if self.dob_tob and self.dob_tob > timezone.now():
             raise ValidationError({"dob_tob": _("Birth date cannot be in the future")})
 
+        self._validate_birth_date_against_records()
+
+        for field, label in (("do_admission", _("Admission")), ("do_discharge", _("Discharge"))):
+            value = getattr(self, field)
+            if not value:
+                continue
+            if value > timezone.now():
+                raise ValidationError(
+                    {field: _("%(label)s date cannot be in the future") % {"label": label}}
+                )
+            # Whole days: the admission time is often rounded to before the birth time.
+            if self.dob_tob and timezone.localdate(value) < timezone.localdate(self.dob_tob):
+                raise ValidationError(
+                    {field: _("%(label)s date cannot be before the date of birth") % {"label": label}}
+                )
+
         # Validate discharge date is after admission date
         if self.do_admission and self.do_discharge:
             if self.do_discharge <= self.do_admission:
                 raise ValidationError(
                     {"do_discharge": _("Discharge date must be after admission date")}
+                )
+
+    def _stored_dob(self):
+        """The birth date now in the database, or None for a new patient."""
+        if not self.pk:
+            return None
+        return (
+            Patient._base_manager.filter(pk=self.pk).values_list("dob_tob", flat=True).first()
+        )
+
+    def _validate_birth_date_against_records(self):
+        """Refuse to move the birth date past the patient's earliest dated record.
+
+        Only a later date is checked, so a patient whose old records are already
+        dated before birth can still be edited.
+        """
+        stored = self._stored_dob()
+        if stored is None or not self.dob_tob or self.dob_tob <= stored:
+            return
+
+        dates = [
+            relation.aggregate(first=models.Min(field))["first"]
+            for relation, field in (
+                (self.gm_assessments, "date_of_assessment"),
+                (self.hine_assessments, "date_of_assessment"),
+                (self.developmental_assessments, "date_of_assessment"),
+                (self.gpa_assessments, "assessment_date"),
+                (self.videos, "recorded_on"),
+            )
+        ]
+        conflicts = [timezone.localdate(d) for d in dates if d and d < self.dob_tob]
+        # CDIC records carry a date without a time.
+        cdic = self.cdic_records.aggregate(first=models.Min("assessment_date"))["first"]
+        if cdic and cdic < timezone.localdate(self.dob_tob):
+            conflicts.append(cdic)
+        if conflicts:
+            raise ValidationError(
+                {
+                    "dob_tob": _(
+                        "Date of birth cannot be after the patient's earliest record (%(date)s)."
+                    ) % {"date": min(conflicts).strftime("%d %b %Y")}
+                }
+            )
+
+    def _recalculate_developmental_results(self):
+        """Refresh the stored results, which depend on the birth date."""
+        for assessment in self.developmental_assessments.all():
+            if assessment.is_dx_normal != assessment.is_normal:
+                DevelopmentalAssessment.objects.filter(pk=assessment.pk).update(
+                    is_dx_normal=assessment.is_normal
                 )
 
     def save(self, *args, **kwargs):
@@ -472,7 +548,16 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         for prop in ('isScreeningPositive', 'getGMAIndicationsList', 'getDiagnosisList'):
             self.__dict__.pop(prop, None)
         self.full_clean()
-        super().save(*args, **kwargs)
+        update_fields = kwargs.get("update_fields")
+        stored_dob = (
+            self._stored_dob()
+            if update_fields is None or "dob_tob" in update_fields
+            else None
+        )
+        with transaction.atomic(using=kwargs.get("using")):
+            super().save(*args, **kwargs)
+            if stored_dob is not None and stored_dob != self.dob_tob:
+                self._recalculate_developmental_results()
 
     # Optimized properties with annotation-first fallback pattern
     @property
@@ -493,7 +578,9 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         annotated = getattr(self, '_is_discharged', None)
         if annotated is not None:
             return annotated
-        latest_record = CDICRecord.objects.filter(patient=self).order_by("-id").first()
+        latest_record = (
+            CDICRecord.objects.filter(patient=self).order_by("-assessment_date", "-id").first()
+        )
         return latest_record.is_discharged if latest_record else False
 
     @property
@@ -507,9 +594,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         if not hasattr(self, "pk") or not self.pk:
             return False
 
-        var_gma_record = (
-            GMAssessment.objects.filter(patient=self).order_by("-id").first()
-        )
+        var_gma_record = self.get_latest_gma_assessment()
         if var_gma_record is not None:
             latest_gma_assessment = var_gma_record.is_diagnosis_normal
         else:
@@ -522,7 +607,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
             return False
         if hine_record_count > 0:
 
-            last_hine_record = hine_records.order_by("-id").first()
+            last_hine_record = self.get_latest_hine_assessment()
             last_hine_score = last_hine_record.score if last_hine_record else 0
 
             if latest_gma_assessment == True and last_hine_score > 73:
@@ -555,7 +640,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         if not hasattr(self, "pk") or not self.pk:
             return True
         try:
-            latest = GMAssessment.objects.filter(patient=self).order_by("-id").first()
+            latest = self.get_latest_gma_assessment()
             return latest.is_diagnosis_normal if latest else True
         except Exception as e:
             logger.warning(f"Error checking last GMA status for patient {self.pk}: {e}")
@@ -569,7 +654,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
             return annotated
         if not hasattr(self, "pk") or not self.pk:
             return True
-        latest = HINEAssessment.objects.filter(patient=self).order_by("-id").first()
+        latest = self.get_latest_hine_assessment()
         return latest.is_normal if latest else True
 
     @property
@@ -580,9 +665,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
             return annotated
         if not hasattr(self, "pk") or not self.pk:
             return True
-        latest = (
-            DevelopmentalAssessment.objects.filter(patient=self).order_by("-id").first()
-        )
+        latest = self.get_latest_da_assessment()
         return latest.is_dx_normal if latest else True
 
     @property
@@ -605,42 +688,41 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         if not hasattr(self, "pk") or not self.pk:
             return "No assessments", "No assessments", "No assessments"
 
-        try:
-            latest_gma = (
-                GMAssessment.objects.filter(patient=self).order_by("-id").first()
+        return self._diagnosis_list(
+            self.get_latest_gma_assessment(),
+            self.get_latest_hine_assessment(),
+            self.get_latest_da_assessment(),
+        )
+
+    @staticmethod
+    def _diagnosis_list(gma, hine, da):
+        """Display texts (GMA, HINE, DA) for the latest record of each type, or None."""
+        return (
+            ", ".join(d.title for d in gma.diagnosis.all()) if gma else "No GM assessments",
+            f"Score - {hine.score}" if hine else "No HINE records",
+            ("Normal" if da.is_dx_normal else "Abnormal") if da else "No DA records",
+        )
+
+    @classmethod
+    def attach_diagnosis_lists(cls, patients):
+        """Fill getDiagnosisList for a page of patients with a fixed number of queries."""
+        patients = list(patients)
+        latest = []
+        for queryset in (
+            GMAssessment.objects.prefetch_related("diagnosis"),
+            HINEAssessment.objects.all(),
+            DevelopmentalAssessment.objects.all(),
+        ):
+            by_patient = {}
+            for record in queryset.filter(patient__in=[p.pk for p in patients]).order_by(
+                "-date_of_assessment", "-id"
+            ):
+                by_patient.setdefault(record.patient_id, record)
+            latest.append(by_patient)
+        for patient in patients:
+            patient.__dict__["getDiagnosisList"] = cls._diagnosis_list(
+                *(by_patient.get(patient.pk) for by_patient in latest)
             )
-            var_gma_dx_list = (
-                ", ".join(
-                    map(
-                        str,
-                        list(
-                            latest_gma.diagnosis.all().values_list("title", flat=True)
-                        ),
-                    )
-                )
-                if latest_gma
-                else "No GM assessments"
-            )
-        except Exception as e:
-            logger.warning(f"Error getting GMA diagnosis list for patient {self.pk}: {e}")
-            var_gma_dx_list = "No GM assessments"
-
-        var_dx_hine = (
-            HINEAssessment.objects.filter(patient=self).order_by("-id").first()
-        )
-        var_dx_da = (
-            DevelopmentalAssessment.objects.filter(patient=self).order_by("-id").first()
-        )
-
-        dx_gma = var_gma_dx_list
-        dx_hine = (
-            f"Score - {var_dx_hine.score}"
-            if var_dx_hine is not None
-            else "No HINE records"
-        )
-        dx_da = var_dx_da.is_dx_normal if var_dx_da is not None else "No DA records"
-
-        return dx_gma, dx_hine, dx_da
 
     @property
     def getCurrentAge(self):
@@ -780,16 +862,10 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         else:
             rc_state = False
 
-        # check discharge state
-        cdic_record = CDICRecord.objects.filter(patient=self).order_by("-id").first()
-
-        if cdic_record is not None:
-            discharge_state = cdic_record.is_discharged
-        else:
-            discharge_state = False
-
-        if discharge_state:
+        if self.isDischarged:
             return False
+        elif not rc_state:
+            return []  # nothing due: falsy, so the page shows no box
         else:
             return [
                 rc_state,
@@ -1708,26 +1784,6 @@ class Attachment(TimeStampedModel, UserTrackingMixin):
         # "pending" (Not Scanned); the attachment page shows a notice for them.
         return True
 
-    @property
-    def file_size_display(self):
-        """Human-readable file size"""
-        if not self.file_size:
-            if self.file_exists:
-                try:
-                    self.file_size = self.attachment.size
-                    self.save(update_fields=['file_size'])
-                except (FileNotFoundError, OSError):
-                    return "Unknown"
-            else:
-                return "File not available"
-
-        size = self.file_size
-        for unit in ['B', 'KB', 'MB', 'GB']:
-            if size < 1024.0:
-                return f"{size:.1f} {unit}"
-            size /= 1024.0
-        return f"{size:.1f} TB"
-
     def clean(self):
         """Model-wide validation"""
         super().clean()
@@ -2441,6 +2497,15 @@ class Help(TimeStampedModel, UserTrackingMixin):
 
 
 class HINEAssessment(TimeStampedModel, UserTrackingMixin):
+    # The only definition of the score bands: key -> (label, lowest, highest score).
+    # Together they must cover 0-78 without a gap.
+    SCORE_BANDS = {
+        "normal": ("Normal", 74, 78),
+        "mild": ("Mild Abnormality", 61, 73),
+        "moderate": ("Moderate Abnormality", 41, 60),
+        "significant": ("Severe Abnormality", 0, 40),
+    }
+
 
     patient = models.ForeignKey(
         Patient,
@@ -2536,19 +2601,40 @@ class HINEAssessment(TimeStampedModel, UserTrackingMixin):
         return self.score > 73
 
     @property
+    def score_band(self):
+        """Key of the SCORE_BANDS entry this score falls in."""
+        for key, (_label, low, high) in self.SCORE_BANDS.items():
+            if low <= self.score <= high:
+                return key
+        return None
+
+    @property
     def severity_category(self):
         """Categorize HINE score severity"""
-        if self.score > 73:
-            return "Normal"
-        elif self.score > 60:
-            return "Mild Abnormality"
-        elif self.score > 40:
-            return "Moderate Abnormality"
-        else:
-            return "Severe Abnormality"
+        band = self.SCORE_BANDS.get(self.score_band)
+        return band[0] if band else "Unknown"
+
+    @classmethod
+    def filter_by_band(cls, queryset, band):
+        """Limit a HINE queryset to one score band; an unknown band changes nothing."""
+        if band not in cls.SCORE_BANDS:
+            return queryset
+        _label, low, high = cls.SCORE_BANDS[band]
+        return queryset.filter(score__gte=low, score__lte=high)
 
 
 class DevelopmentalAssessment(TimeStampedModel, UserTrackingMixin):
+    DAYS_PER_MONTH = 30
+    # Completed months: from the first value up to, but not including, the second.
+    # The last range includes 72 months.
+    AGE_RANGES = {
+        "0-6": (0, 6),
+        "6-12": (6, 12),
+        "12-24": (12, 24),
+        "24-36": (24, 36),
+        "36-48": (36, 48),
+        "48-72": (48, 73),
+    }
 
     patient = models.ForeignKey(
         Patient,
@@ -2766,13 +2852,35 @@ class DevelopmentalAssessment(TimeStampedModel, UserTrackingMixin):
         return f"{months} months and {days} days"
 
     @property
+    def age_in_months(self):
+        """Completed 30-day months at the assessment, or None."""
+        if not self.date_of_assessment or not self.patient.dob_tob:
+            return None
+        return (self.date_of_assessment - self.patient.dob_tob).days // self.DAYS_PER_MONTH
+
+    @classmethod
+    def filter_by_age_range(cls, queryset, age_range):
+        """Limit a queryset to one AGE_RANGES entry; an unknown range changes nothing."""
+        if age_range not in cls.AGE_RANGES:
+            return queryset
+        low, high = cls.AGE_RANGES[age_range]
+        return queryset.annotate(
+            _age=ExpressionWrapper(
+                F("date_of_assessment") - F("patient__dob_tob"),
+                output_field=models.DurationField(),
+            )
+        ).filter(
+            _age__gte=timedelta(days=low * cls.DAYS_PER_MONTH),
+            _age__lt=timedelta(days=high * cls.DAYS_PER_MONTH),
+        )
+
+    @property
     def is_normal(self):
         """Determine if all developmental domains are within normal range for patient's age"""
         if not self.date_of_assessment or not self.patient.dob_tob:
             return False
 
-        age_in_days = (self.date_of_assessment - self.patient.dob_tob).days
-        age_in_months, _ = divmod(age_in_days, 30)
+        age_in_months = self.age_in_months
 
         # Check each domain against patient's actual age
         domains = [

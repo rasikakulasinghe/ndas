@@ -13,8 +13,9 @@ Usage:
 Author: NDAS Development Team
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Dict, List, Any, Optional
+from dateutil.relativedelta import relativedelta
 from django.urls import reverse
 from django.utils import timezone
 import logging
@@ -79,28 +80,20 @@ def get_event_age_at_time(birth_date: Optional[datetime], event_date: Optional[d
     if birth_date is None or event_date is None:
         return "Unknown age"
 
-    # Handle timezone-aware datetimes
+    # Compare local calendar dates: the time of day must not change an age in days.
     if timezone.is_aware(birth_date):
-        birth_date = timezone.localtime(birth_date).replace(tzinfo=None)
+        birth_date = timezone.localtime(birth_date)
     if timezone.is_aware(event_date):
-        event_date = timezone.localtime(event_date).replace(tzinfo=None)
+        event_date = timezone.localtime(event_date)
+    birth_date, event_date = birth_date.date(), event_date.date()
 
-    # Same day as birth
-    if event_date.date() == birth_date.date():
+    if event_date == birth_date:
         return "At birth"
-
-    # Calculate age difference
-    age_delta = event_date - birth_date
-    total_days = age_delta.days
-
-    if total_days < 0:
+    if event_date < birth_date:
         return "Before birth"
 
-    # Calculate years, months, and days
-    years = total_days // 365
-    remaining_days = total_days % 365
-    months = remaining_days // 30
-    days = remaining_days % 30
+    age = relativedelta(event_date, birth_date)
+    years, months, days = age.years, age.months, age.days
 
     # Format age string
     age_parts = []
@@ -111,7 +104,7 @@ def get_event_age_at_time(birth_date: Optional[datetime], event_date: Optional[d
     if days > 0 and years == 0:  # Only show days if less than 1 year old
         age_parts.append(f"{days} day{'s' if days > 1 else ''}")
 
-    return ", ".join(age_parts) if age_parts else "0 days"
+    return ", ".join(age_parts)
 
 
 def get_patient_timeline_events(
@@ -290,7 +283,8 @@ def get_patient_timeline_events(
 
                 events.append({
                     'datetime': assessment_datetime,
-                    'formatted_datetime': format_event_datetime(assessment_datetime),
+                    # The record has no time, so show none.
+                    'formatted_datetime': {**format_event_datetime(assessment_datetime), 'time': ''},
                     'age_at_event': get_event_age_at_time(patient.dob_tob, assessment_datetime),
                     'type': 'cdic',
                     'icon': 'fa-hands-helping',

@@ -1,4 +1,4 @@
-import os, math, mimetypes, re, html, logging
+import os, math, mimetypes, re, html, logging, unicodedata
 from django.core.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
@@ -333,29 +333,19 @@ def BHT_validation(request, value):
         return True
 
 
-# validate PHN
+# validate PHN. PatientForm accepts any text here, so any saved value must be searchable.
 def PHN_validation(request, value):
     if value == "":
         messages.error(request, "Please enter PHN number, field cant be empty...")
-        return False
-    elif not value.isnumeric():
-        messages.error(
-            request, "Please enter valid PHN number, it cant contain any letter..."
-        )
         return False
     else:
         return True
 
 
-# validate NNC
+# validate NNC. PatientForm accepts any text here, such as NNC/123/2023.
 def NNC_validation(request, value):
     if value == "":
         messages.error(request, "Please enter NNC number, field cant be empty...")
-        return False
-    elif not value.isnumeric():
-        messages.error(
-            request, "Please enter valid NNC number, it cant contain any letter..."
-        )
         return False
     else:
         return True
@@ -525,6 +515,21 @@ def validate_apgar_score(value):
     """Validate APGAR score is between 0-10"""
     if value < 0 or value > 10:
         raise ValidationError("APGAR score must be between 0 and 10")
+
+
+def is_valid_person_name(value, allow_digits=False):
+    """True if value holds only letters of any script and spaces - ' .
+
+    Combining marks and the zero-width joiners belong to Sinhala and Tamil
+    spelling. allow_digits also accepts digits and underscores ("Twin 2").
+    """
+    for char in value:
+        if char in " -'.\u200c\u200d" or unicodedata.category(char)[0] in "LM":
+            continue
+        if allow_digits and (char == "_" or unicodedata.category(char)[0] == "N"):
+            continue
+        return False
+    return True
 
 
 def validate_phone_number(value):

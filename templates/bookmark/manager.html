@@ -21,7 +21,7 @@
            {% if request.GET.search %}
            <small class="text-light ml-2">
              <i class="fas fa-search"></i> "{{ request.GET.search }}"
-             <a href="{% url 'bookmark-manager' %}" class="text-light ml-1" title="Clear search">
+             <a href="{{ request.path }}" class="text-light ml-1" title="Clear search">
                <i class="fas fa-times"></i>
              </a>
            </small>
@@ -30,24 +30,8 @@
            {% if request.GET.bookmark_type %}
            <small class="text-light ml-2">
              <i class="fas fa-filter"></i>
-             {% if request.GET.bookmark_type == 'Patient' %}
-               <i class="fas fa-user mr-1"></i>Patient Bookmarks
-             {% elif request.GET.bookmark_type == 'Video' %}
-               <i class="fas fa-video mr-1"></i>Video Bookmarks
-             {% elif request.GET.bookmark_type == 'GMA' %}
-               <i class="fas fa-stethoscope mr-1"></i>GMA Bookmarks
-             {% elif request.GET.bookmark_type == 'HINE' %}
-               <i class="fas fa-brain mr-1"></i>HINE Bookmarks
-             {% elif request.GET.bookmark_type == 'DA' %}
-               <i class="fas fa-child mr-1"></i>DA Bookmarks
-             {% elif request.GET.bookmark_type == 'CDICR' %}
-               <i class="fas fa-clipboard-list mr-1"></i>CDIC Bookmarks
-             {% elif request.GET.bookmark_type == 'Attachment' %}
-               <i class="fas fa-paperclip mr-1"></i>Attachment Bookmarks
-             {% else %}
-               {{ request.GET.bookmark_type }} Bookmarks
-             {% endif %}
-             <a href="{% url 'bookmark-manager' %}" class="text-light ml-1" title="Clear filter">
+             {{ request.GET.bookmark_type }} Bookmarks
+             <a href="{{ request.path }}" class="text-light ml-1" title="Clear filter">
                <i class="fas fa-times"></i>
              </a>
            </small>
@@ -65,7 +49,7 @@
              {% elif request.GET.date_range == 'year' %}
                <i class="fas fa-calendar mr-1"></i>This Year
              {% endif %}
-             <a href="{% url 'bookmark-manager' %}" class="text-light ml-1" title="Clear date filter">
+             <a href="{{ request.path }}" class="text-light ml-1" title="Clear date filter">
                <i class="fas fa-times"></i>
              </a>
            </small>
@@ -116,54 +100,20 @@
               <h6 class="dropdown-header">Filter Options</h6>
               <a
                 class="dropdown-item{% if not request.GET.bookmark_type %} active{% endif %}"
-                href="{% url 'bookmark-manager' %}"
+                href="{{ request.path }}"
               >
                 <i class="fas fa-bookmark mr-2"></i>All Bookmarks
               </a>
               <div class="dropdown-divider"></div>
               <h6 class="dropdown-header">By Type</h6>
+              {% for value, label in bookmark_types %}
               <a
-                class="dropdown-item{% if request.GET.bookmark_type == 'Patient' %} active{% endif %}"
-                href="?bookmark_type=Patient"
+                class="dropdown-item{% if request.GET.bookmark_type == value %} active{% endif %}"
+                href="?bookmark_type={{ value }}"
               >
-                <i class="fas fa-user mr-2"></i>Patient Bookmarks
+                <i class="fas fa-bookmark mr-2"></i>{{ label }} Bookmarks
               </a>
-              <a
-                class="dropdown-item{% if request.GET.bookmark_type == 'Video' %} active{% endif %}"
-                href="?bookmark_type=Video"
-              >
-                <i class="fas fa-video mr-2"></i>Video Bookmarks
-              </a>
-              <a
-                class="dropdown-item{% if request.GET.bookmark_type == 'GMA' %} active{% endif %}"
-                href="?bookmark_type=GMA"
-              >
-                <i class="fas fa-stethoscope mr-2"></i>GMA Bookmarks
-              </a>
-              <a
-                class="dropdown-item{% if request.GET.bookmark_type == 'HINE' %} active{% endif %}"
-                href="?bookmark_type=HINE"
-              >
-                <i class="fas fa-brain mr-2"></i>HINE Bookmarks
-              </a>
-              <a
-                class="dropdown-item{% if request.GET.bookmark_type == 'DA' %} active{% endif %}"
-                href="?bookmark_type=DA"
-              >
-                <i class="fas fa-child mr-2"></i>DA Bookmarks
-              </a>
-              <a
-                class="dropdown-item{% if request.GET.bookmark_type == 'CDICR' %} active{% endif %}"
-                href="?bookmark_type=CDICR"
-              >
-                <i class="fas fa-clipboard-list mr-2"></i>CDIC Bookmarks
-              </a>
-              <a
-                class="dropdown-item{% if request.GET.bookmark_type == 'Attachment' %} active{% endif %}"
-                href="?bookmark_type=Attachment"
-              >
-                <i class="fas fa-paperclip mr-2"></i>Attachment Bookmarks
-              </a>
+              {% endfor %}
               <div class="dropdown-divider"></div>
               <h6 class="dropdown-header">By Date</h6>
               <a
@@ -428,7 +378,11 @@
                           <i class="fas fa-external-link-alt mr-2"></i>View CDIC Record
                         </a>
                         <div class="dropdown-divider"></div>
-                      {% endif %}
+                      {% elif Bookmark.bookmark_type == 'GPA' and Bookmark.object_id %}
+                        <a class="dropdown-item" href="{% url 'gpa-view' Bookmark.object_id %}">
+                          <i class="fas fa-external-link-alt mr-2"></i>View GPA Record
+                        </a>
+                        <div class="dropdown-divider"></div>                      {% endif %}
 
                       <!-- Bookmark Management Actions -->
                       <a class="dropdown-item" href="{% url 'bookmark-view' Bookmark.id %}">
@@ -466,7 +420,7 @@
               {% endif %}
             </p>
             <div class="btn-group" role="group">
-              <a href="{% url 'bookmark-manager' %}" class="btn btn-outline-primary">
+              <a href="{{ request.path }}" class="btn btn-outline-primary">
                 <i class="fas fa-refresh mr-1"></i>Reset Filters
               </a>
               <a href="{% url 'home' %}" class="btn btn-primary">

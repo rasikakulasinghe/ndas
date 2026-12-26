@@ -99,16 +99,18 @@
               </div>
             </div>
 
-            {% if patient.getRC %}
+            {% with recommendations=patient.getRC %}
+            {% if recommendations %}
             <div class="alert alert-warning">
               <h6 class="mb-2"><i class="fas fa-exclamation-triangle"></i> Recommendations</h6>
-              {% for item in patient.getRC %}
+              {% for item in recommendations %}
                 {% if item.display %}
                 <div class="mb-1"><i class="fas fa-lightbulb"></i> {{ item.msg }}</div>
                 {% endif %}
               {% endfor %}
             </div>
             {% endif %}
+            {% endwith %}
           </div>
 
           <!-- Birth Information -->
@@ -176,15 +178,15 @@
                 <table class="table table-sm">
                   <tr>
                     <th width="40%">Antenatal History</th>
-                    <td>{{patient.antenatal_hx|default:"No antenatal complications noted"}}</td>
+                    <td>{{patient.antenatal_hx|default:"Not recorded"}}</td>
                   </tr>
                   <tr>
                     <th>Intranatal History</th>
-                    <td>{{patient.intranatal_hx|default:"Normal delivery process"}}</td>
+                    <td>{{patient.intranatal_hx|default:"Not recorded"}}</td>
                   </tr>
                   <tr>
                     <th>Postnatal History</th>
-                    <td>{{patient.postnatal_hx|default:"Normal postnatal period"}}</td>
+                    <td>{{patient.postnatal_hx|default:"Not recorded"}}</td>
                   </tr>
                 </table>
               </div>
@@ -192,7 +194,19 @@
                 <table class="table table-sm">
                   <tr>
                     <th width="40%">Other Relevant Details</th>
-                    <td>{{patient.other_relavent_details|default:"No additional details noted"}}</td>
+                    <td>{{patient.other_relavent_details|default:"Not recorded"}}</td>
+                  </tr>
+                  <tr>
+                    <th>Medical Problems</th>
+                    <td>{{patient.problems|default:"Not recorded"|linebreaksbr}}</td>
+                  </tr>
+                  <tr>
+                    <th>Date of Admission</th>
+                    <td>{{patient.do_admission|default:"Not recorded"}}</td>
+                  </tr>
+                  <tr>
+                    <th>Date of Discharge</th>
+                    <td>{{patient.do_discharge|default:"Not recorded"}}</td>
                   </tr>
                 </table>
               </div>
@@ -257,6 +271,9 @@
                 {% else %}
                 <small class="text-muted"><i class="fas fa-info-circle"></i> No indications recorded</small>
                 {% endif %}
+                {% if patient.indecation_for_gma_other %}
+                <p class="mb-0 mt-2"><strong>Other indication details:</strong> {{ patient.indecation_for_gma_other }}</p>
+                {% endif %}
               </div>
             </div>
           </div>
@@ -265,9 +282,11 @@
           <div class="tab-pane fade" id="diagnosis-section" role="tabpanel">
             <div class="mb-0">
               <div class="card-body p-2">
-                <span class="badge badge-primary p-2 mr-2">GMA: {{patient.getDiagnosisList.0}}</span>
-                <span class="badge badge-warning p-2 mr-2">HINE: {{patient.getDiagnosisList.1}}</span>
-                <span class="badge badge-success p-2">DA: {{patient.getDiagnosisList.2}}</span>
+                {% with dx=patient.getDiagnosisList %}
+                <span class="badge badge-primary p-2 mr-2">GMA: {{ dx.0 }}</span>
+                <span class="badge badge-warning p-2 mr-2">HINE: {{ dx.1 }}</span>
+                <span class="badge badge-{% if dx.2 == 'Abnormal' %}danger{% elif dx.2 == 'Normal' %}success{% else %}secondary{% endif %} p-2">DA: {{ dx.2 }}</span>
+                {% endwith %}
               </div>
             </div>
           </div>
@@ -462,7 +481,7 @@
                     <td>{{DA.id}}</td>
                     <td>{{DA.date_of_assessment}}</td>
                     <td>{{DA.getAssessmentAgeInMonths}}</td>
-                    <td><span class="badge badge-{% if DA.isNormal %}success{% else %}danger{% endif %}">{{DA.isNormal}}</span></td>
+                    <td><span class="badge badge-{% if DA.isNormal %}success{% else %}danger{% endif %}">{{ DA.isNormal|yesno:'Normal,Abnormal' }}</span></td>
                     <td>{{DA.assessment_done_by}}</td>
                     <td>
                       <div class="btn-group btn-group-sm">

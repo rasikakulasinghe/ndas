@@ -102,39 +102,15 @@ document.addEventListener('DOMContentLoaded', function() {
     if (titleField) {
         titleField.addEventListener('input', function() {
             const value = this.value.trim();
-            const feedback = this.parentNode.querySelector('.invalid-feedback');
-            
-            // Title validation
-            if (!value || value.length < 2) {
-                this.classList.add('is-invalid');
-                if (!feedback) {
-                    const div = document.createElement('div');
-                    div.className = 'invalid-feedback d-block';
-                    div.innerHTML = '<small class="text-danger">Title must be at least 2 characters long</small>';
-                    this.parentNode.appendChild(div);
-                }
+            let message = '';
+            if (value.length < 2) {
+                message = 'Title must be at least 2 characters long';
             } else if (value.length > 200) {
-                this.classList.add('is-invalid');
-                if (!feedback) {
-                    const div = document.createElement('div');
-                    div.className = 'invalid-feedback d-block';
-                    div.innerHTML = '<small class="text-danger">Title cannot exceed 200 characters</small>';
-                    this.parentNode.appendChild(div);
-                }
+                message = 'Title cannot exceed 200 characters';
             } else if (!/^[a-zA-Z0-9\s\-_\.(),!?]+$/.test(value)) {
-                this.classList.add('is-invalid');
-                if (!feedback) {
-                    const div = document.createElement('div');
-                    div.className = 'invalid-feedback d-block';
-                    div.innerHTML = '<small class="text-danger">Title can only contain letters, numbers, spaces, and basic punctuation</small>';
-                    this.parentNode.appendChild(div);
-                }
-            } else {
-                this.classList.remove('is-invalid');
-                if (feedback && !feedback.innerHTML.includes('{{ form.title.errors|first }}')) {
-                    feedback.remove();
-                }
+                message = 'Title can only contain letters, numbers, spaces, and basic punctuation';
             }
+            NDASEventHandlers.setFieldMessage(this, message);
 
             // Update character counter
             updateCharCounter(this, 200, 'title-counter');
@@ -144,24 +120,10 @@ document.addEventListener('DOMContentLoaded', function() {
     // Real-time validation for description
     if (descriptionField) {
         descriptionField.addEventListener('input', function() {
-            const value = this.value.trim();
-            
-            if (value.length > 1000) {
-                this.classList.add('is-invalid');
-                const feedback = this.parentNode.querySelector('.invalid-feedback');
-                if (!feedback) {
-                    const div = document.createElement('div');
-                    div.className = 'invalid-feedback d-block';
-                    div.innerHTML = '<small class="text-danger">Description cannot exceed 1000 characters</small>';
-                    this.parentNode.appendChild(div);
-                }
-            } else {
-                this.classList.remove('is-invalid');
-                const feedback = this.parentNode.querySelector('.invalid-feedback');
-                if (feedback && !feedback.innerHTML.includes('{{ form.description.errors|first }}')) {
-                    feedback.remove();
-                }
-            }
+            NDASEventHandlers.setFieldMessage(
+                this,
+                this.value.trim().length > 1000 ? 'Description cannot exceed 1000 characters' : ''
+            );
 
             // Update character counter
             updateCharCounter(this, 1000, 'desc-counter');

@@ -11,9 +11,7 @@
 <div class="card-body table-responsive p-0">
 
 <!-- results for patients -->
-{% if patient %}
-{% include './partials/patient_view.html' %}
-{% elif patients_page_obj %}
+{% if patients_page_obj %}
 <div class="card">
 <div class="card-body table-responsive p-0">
 
@@ -33,7 +31,7 @@
      {% for Patient in patients_page_obj %}
    <tr>
      <td>{{ Patient.bht }}</td>
-     <td>{{ Patient.clinic_no }}</td>
+     <td>{{ Patient.nnc_no|default:"-" }}</td>
      <td>{{ Patient.baby_name }}</td>
      <td>{{ Patient.gender }}</td>
      <td>{{ Patient.dob_tob }}</td>
@@ -46,16 +44,12 @@
          <div class="dropdown-menu" aria-labelledby="btnGroupDrop1">
            <a class="dropdown-item" href="{% url 'view-patient' Patient.id %}"><i class="fas fa-eye"></i> View Patient</a>
            <a class="dropdown-item" href="{% url 'edit-patient' Patient.id %}"><i class="fas fa-pencil-alt"></i> Modify Infomations</a>
-           <a class="dropdown-item" href="#"><i class="fas fa-circle fa-plus"></i> Add record</a>
-           <a class="dropdown-item" href="#"><i class="fas fa-circle fa-plus"></i> Add Video</a>
-           <a class="dropdown-item" href="{% url 'delete-confirm-patient' Patient.id %}"><i class="far fa-trash-alt"></i> Delete Patient</a>
          </div>
        </div>
-     </div>
    </td>
    </tr>
-   </tbody>
    {% endfor %}
+   </tbody>
    </table>
    {% if patients_page_obj.has_other_pages %}
    <form method="post" action="{% url 'search-results' %}" class="p-2 d-flex align-items-center">

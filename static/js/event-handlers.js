@@ -131,6 +131,26 @@
         },
 
         /**
+         * Show a live validation message under a field, or clear it with ''.
+         * The field's error state is replaced, including a message from the
+         * server, which no longer applies once the value has changed.
+         * @param {HTMLElement} field
+         * @param {string} message
+         */
+        setFieldMessage: function(field, message) {
+            field.parentNode.querySelectorAll('.invalid-feedback').forEach(function(el) {
+                el.remove();
+            });
+            field.classList.toggle('is-invalid', Boolean(message));
+            if (message) {
+                var div = document.createElement('div');
+                div.className = 'invalid-feedback d-block';
+                div.textContent = message;
+                field.parentNode.appendChild(div);
+            }
+        },
+
+        /**
          * Confirmation Handlers
          * Handles: data-confirm="message" on buttons/links/forms
          */

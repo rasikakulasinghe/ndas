@@ -86,7 +86,7 @@ def get_gma_diagnosis_data(institution=None):
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
     _pts = Patient.objects.for_institution(institution)
     # Use annotate to get a count of patients for each diagnosis title
-    data = GMAssessment.objects.filter(patient__in=_pts).values('diagnosis__abr').annotate(patient_count=Count('patient'))
+    data = GMAssessment.objects.filter(patient__in=_pts).values('diagnosis__abr').annotate(patient_count=Count('patient', distinct=True))
 
     # Create a dictionary mapping diagnosis titles to patient counts
     diagnosis_data = {}
@@ -101,9 +101,14 @@ def get_all_diagnosis_data(institution=None):
     from patients.models import GMAssessment, HINEAssessment, DevelopmentalAssessment, Patient
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
     _pts = Patient.objects.for_institution(institution)
-    dx_gma_data = getCountZeroIfNone(GMAssessment.objects.filter(patient__in=_pts, diagnosis_conclusion='ABNORMAL'))
-    dx_hine_data = getCountZeroIfNone(HINEAssessment.objects.filter(patient__in=_pts, score__lte=73))
-    dx_da_data = getCountZeroIfNone(DevelopmentalAssessment.objects.filter(patient__in=_pts, is_dx_normal=False))
+
+    def _patients(queryset):
+        # One child with two abnormal results is one patient.
+        return queryset.filter(patient__in=_pts).aggregate(n=Count('patient', distinct=True))['n']
+
+    dx_gma_data = _patients(GMAssessment.objects.filter(diagnosis_conclusion='ABNORMAL'))
+    dx_hine_data = _patients(HINEAssessment.objects.filter(score__lte=73))
+    dx_da_data = _patients(DevelopmentalAssessment.objects.filter(is_dx_normal=False))
 
     # Create a dictionary mapping diagnosis titles to patient counts
     diagnosis_data = {'GMA': dx_gma_data,
@@ -158,17 +163,26 @@ def get_userStats(institution=None):
         }
     return user_stats
 
-def get_admissions_data_barchart(institution=None):
+def date_range_start(date_range):
+    """Start of a list page's date filter, in local time; None for an unknown name."""
+    now_local = timezone.localtime()
+    if date_range == 'today':
+        return now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    days = {'week': 7, 'month': 30, 'quarter': 90, 'year': 365}.get(date_range)
+    return now_local - timedelta(days=days) if days else None
+
+
+def get_registrations_data_barchart(institution=None):
+    """Patients added per month: this month and the five before it."""
     from patients.models import Patient
 
-    today = timezone.now().date()
-    five_months_ago = today - timedelta(days=30*5)
+    first_month = date_range_start('today').replace(day=1) - relativedelta(months=5)
 
-    admissions = (
+    registrations = (
         # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
         Patient.objects.for_institution(institution)
-        .filter(dob_tob__gte=five_months_ago)
-        .annotate(month=TruncMonth('dob_tob'))
+        .filter(created_at__gte=first_month)
+        .annotate(month=TruncMonth('created_at'))
         .values('month')
         .annotate(count=Count('id'))
         .order_by('month')
@@ -177,9 +191,9 @@ def get_admissions_data_barchart(institution=None):
     months = []
     counts = []
     
-    for admission in admissions:
-        months.append(admission['month'].strftime('%b %Y'))
-        counts.append(admission['count'])
+    for registration in registrations:
+        months.append(registration['month'].strftime('%b %Y'))
+        counts.append(registration['count'])
 
     return {
         'labels': months,
@@ -659,14 +673,13 @@ def getPatientList(pts_type, institution=None):
     """
     Get filtered patient queryset based on patient status type.
 
-    Optimized with select_related and prefetch_related to eliminate N+1 queries
-    on user references and related assessments.
+    The list page needs only the annotations, so no related records are loaded.
 
     Args:
         pts_type (PtStatus): Patient status filter type from PtStatus enum:
             - PtStatus.ALL: All patients
             - PtStatus.NEW: Patients without videos
-            - PtStatus.DISCHARGED: Patients marked as discharged
+            - PtStatus.DISCHARGED: Patients whose latest CDIC record is a discharge
             - PtStatus.DIAGNOSED: Patients with any abnormal diagnosis
             - PtStatus.DX_NORMAL: Patients with normal diagnosis
             - PtStatus.DX_GMA_NORMAL: Patients with normal GMA diagnosis
@@ -678,20 +691,16 @@ def getPatientList(pts_type, institution=None):
             Phase 1 backward-compatible). Uses InstitutionScopedManager.for_institution().
 
     Returns:
-        QuerySet: Optimized Patient queryset with related objects prefetched
+        QuerySet: Patient queryset with status annotations
 
     Example:
         >>> all_patients = getPatientList(PtStatus.ALL, institution=request.institution)
         >>> diagnosed = getPatientList(PtStatus.DIAGNOSED)
     """
-    from patients.models import Patient, CDICRecord, GMAssessment, HINEAssessment
+    from patients.models import Patient, DevelopmentalAssessment, GMAssessment, HINEAssessment
 
-    # Optimized queryset with select_related and prefetch_related to reduce N+1 queries
     var_ptl = Patient.objects.for_institution(institution).select_related(
         'added_by', 'last_edit_by'
-    ).prefetch_related(
-        'indecation_for_gma', 'videos', 'gm_assessments',
-        'hine_assessments', 'developmental_assessments', 'cdic_records'
     )
 
     # Add status annotations that model properties will use (eliminates N+1 in list views).
@@ -703,6 +712,10 @@ def getPatientList(pts_type, institution=None):
     var_ptl = var_ptl.annotate(
         is_gma_abnormal_ann=Exists(GMAssessment.objects.filter(patient=OuterRef('pk'), diagnosis_conclusion='ABNORMAL')),
         is_hine_abnormal_ann=Exists(HINEAssessment.objects.filter(patient=OuterRef('pk'), score__lte=73)),
+        is_da_abnormal_ann=Exists(DevelopmentalAssessment.objects.filter(patient=OuterRef('pk'), is_dx_normal=False)),
+        has_gma_ann=Exists(GMAssessment.objects.filter(patient=OuterRef('pk'))),
+        has_hine_ann=Exists(HINEAssessment.objects.filter(patient=OuterRef('pk'))),
+        has_da_ann=Exists(DevelopmentalAssessment.objects.filter(patient=OuterRef('pk'))),
     )
 
     if pts_type == PtStatus.ALL:
@@ -711,7 +724,7 @@ def getPatientList(pts_type, institution=None):
         # _has_videos provided by with_status_annotations() above
         return var_ptl.filter(_has_videos=False)
     elif pts_type == PtStatus.DISCHARGED:
-        return var_ptl.filter(cdic_records__is_discharged=True).distinct()
+        return var_ptl.filter(_is_discharged=True)
     elif pts_type == PtStatus.DIAGNOSED:
         return var_ptl.filter(Q(gm_assessments__diagnosis_conclusion='ABNORMAL') | Q(hine_assessments__score__lte = 73) | Q(developmental_assessments__is_dx_normal=False)).distinct()
     elif pts_type == PtStatus.DX_NORMAL:

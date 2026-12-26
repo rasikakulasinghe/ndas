@@ -24,28 +24,9 @@ Manager{% endblock title%}
            </small>
            {% endif %}
 
-           {% if type %}
+           {% if filter_type != 'all' %}
            <small class="text-light ml-2">
-             <i class="fas fa-filter"></i>
-             {% if type == 'NEW' %}
-               <i class="fas fa-user-plus mr-1"></i>New Patients
-             {% elif type == 'DIAGNOSED' %}
-               <i class="fas fa-user-check mr-1"></i>Diagnosed
-             {% elif type == 'DX_NORMAL' %}
-               <i class="fas fa-circle text-success mr-1"></i>Normal
-             {% elif type == 'DX_GMA_NORMAL' %}
-               <i class="fas fa-circle text-success mr-1"></i>GMA Normal
-             {% elif type == 'DX_GMA_ABNORMAL' %}
-               <i class="fas fa-circle text-warning mr-1"></i>GMA Abnormal
-             {% elif type == 'DX_DA_NORMAL' %}
-               <i class="fas fa-circle text-success mr-1"></i>DA Normal
-             {% elif type == 'DX_DA_ABNORMAL' %}
-               <i class="fas fa-circle text-warning mr-1"></i>DA Abnormal
-             {% elif type == 'DX_HINE' %}
-               <i class="fas fa-stethoscope mr-1"></i>HINE Diagnosed
-             {% elif type == 'DISCHARGED' %}
-               <i class="fas fa-sign-out-alt mr-1"></i>Discharged
-             {% endif %}
+             <i class="fas fa-filter"></i> {{ filter_label }}
              <a href="{% url 'manage-patients' %}" class="text-light ml-1" title="Clear filter">
                <i class="fas fa-times"></i>
              </a>
@@ -92,20 +73,20 @@ Manager{% endblock title%}
             >
               <h6 class="dropdown-header">Filter Options</h6>
               <a
-                class="dropdown-item{% if not type %} active{% endif %}"
+                class="dropdown-item{% if filter_type == 'all' %} active{% endif %}"
                 href="{% url 'manage-patients' %}"
               >
                 <i class="fas fa-users mr-2"></i>All Patients
               </a>
               <div class="dropdown-divider"></div>
               <a
-                class="dropdown-item{% if type == 'NEW' %} active{% endif %}"
+                class="dropdown-item{% if filter_type == 'new' %} active{% endif %}"
                 href="{% url 'manage-patients-new' %}"
               >
                 <i class="fas fa-user-plus mr-2"></i>New Patients
               </a>
               <a
-                class="dropdown-item{% if type == 'DIAGNOSED' %} active{% endif %}"
+                class="dropdown-item{% if filter_type == 'diagnosed' %} active{% endif %}"
                 href="{% url 'manage-patients-diagnosed-any' %}"
               >
                 <i class="fas fa-user-check mr-2"></i>Diagnosed
@@ -113,44 +94,44 @@ Manager{% endblock title%}
               <div class="dropdown-divider"></div>
               <h6 class="dropdown-header">By Assessment Type</h6>
               <a
-                class="dropdown-item{% if type == 'DX_NORMAL' %} active{% endif %}"
+                class="dropdown-item{% if filter_type == 'dx_normal' %} active{% endif %}"
                 href="{% url 'manage-patients-diagnosis-normal' %}"
               >
                 <i class="fas fa-circle text-success mr-2"></i>Normal
               </a>
               <a
-                class="dropdown-item{% if type == 'DX_GMA_NORMAL' %} active{% endif %}"
+                class="dropdown-item{% if filter_type == 'gma_normal' %} active{% endif %}"
                 href="{% url 'manage-patients-diagnosed-gma-normal' %}"
               >
                 <i class="fas fa-circle text-success mr-2"></i>GMA Normal
               </a>
               <a
-                class="dropdown-item{% if type == 'DX_GMA_ABNORMAL' %} active{% endif %}"
+                class="dropdown-item{% if filter_type == 'gma_abnormal' %} active{% endif %}"
                 href="{% url 'manage-patients-diagnosed-gma-abnormal' %}"
               >
                 <i class="fas fa-circle text-warning mr-2"></i>GMA Abnormal
               </a>
               <a
-                class="dropdown-item{% if type == 'DX_DA_NORMAL' %} active{% endif %}"
+                class="dropdown-item{% if filter_type == 'da_normal' %} active{% endif %}"
                 href="{% url 'manage-patients-diagnosed-da-normal' %}"
               >
                 <i class="fas fa-circle text-success mr-2"></i>DA Normal
               </a>
               <a
-                class="dropdown-item{% if type == 'DX_DA_ABNORMAL' %} active{% endif %}"
+                class="dropdown-item{% if filter_type == 'da_abnormal' %} active{% endif %}"
                 href="{% url 'manage-patients-diagnosed-da-abnormal' %}"
               >
                 <i class="fas fa-circle text-warning mr-2"></i>DA Abnormal
               </a>
               <a
-                class="dropdown-item{% if type == 'DX_HINE' %} active{% endif %}"
+                class="dropdown-item{% if filter_type == 'hine' %} active{% endif %}"
                 href="{% url 'manage-patients-diagnosed-hine' %}"
               >
                 <i class="fas fa-stethoscope mr-2"></i>HINE Diagnosed
               </a>
               <div class="dropdown-divider"></div>
               <a
-                class="dropdown-item{% if type == 'DISCHARGED' %} active{% endif %}"
+                class="dropdown-item{% if filter_type == 'discharged' %} active{% endif %}"
                 href="{% url 'manage-patients-discharged' %}"
               >
                 <i class="fas fa-sign-out-alt mr-2"></i>Discharged
@@ -306,13 +287,17 @@ Manager{% endblock title%}
                     {% if Patient.gender or Patient.dob_tob %}
                     {{ Patient.gender|default:"-" }} • {{ Patient.dob_tob|date:"M d, Y"|default:"-" }}<br>
                     {% endif %}
-                    {% if Patient.is_gma_abnormal_ann or Patient.is_hine_abnormal_ann %}
+                    {% if Patient.is_gma_abnormal_ann or Patient.is_hine_abnormal_ann or Patient.is_da_abnormal_ann %}
                     <span class="badge badge-warning badge-sm mt-1">
                       <i class="fas fa-exclamation-triangle"></i> ABNORMAL
                     </span>
-                    {% else %}
+                    {% elif Patient.has_gma_ann or Patient.has_hine_ann or Patient.has_da_ann %}
                     <span class="badge badge-success badge-sm mt-1">
                       <i class="fas fa-check"></i> NORMAL
+                    </span>
+                    {% else %}
+                    <span class="badge badge-light badge-sm mt-1">
+                      <i class="fas fa-minus"></i> NOT ASSESSED
                     </span>
                     {% endif %}
                   </small>
@@ -345,21 +330,29 @@ Manager{% endblock title%}
                 </td>
 
                 <td class="align-middle py-3 px-3 d-none d-sm-table-cell">
-                  {% if Patient.is_gma_abnormal_ann or Patient.is_hine_abnormal_ann %}
+                  {% if Patient.is_gma_abnormal_ann or Patient.is_hine_abnormal_ann or Patient.is_da_abnormal_ann %}
                   <span
                     class="badge badge-warning px-2 py-1"
                     data-toggle="tooltip"
-                    title="Abnormal: {{ Patient.getDiagnosisList.0 }}, {{ Patient.getDiagnosisList.1 }}, {{ Patient.getDiagnosisList.2 }}"
+                    title="Latest: GMA {{ Patient.getDiagnosisList.0 }}, HINE {{ Patient.getDiagnosisList.1 }}, DA {{ Patient.getDiagnosisList.2 }}"
                   >
                     <i class="fas fa-exclamation-triangle mr-1"></i>ABNORMAL
                   </span>
-                  {% else %}
+                  {% elif Patient.has_gma_ann or Patient.has_hine_ann or Patient.has_da_ann %}
                   <span
                     class="badge badge-success px-2 py-1"
                     data-toggle="tooltip"
                     title="Normal Diagnosis"
                   >
                     <i class="fas fa-check mr-1"></i>NORMAL
+                  </span>
+                  {% else %}
+                  <span
+                    class="badge badge-light px-2 py-1"
+                    data-toggle="tooltip"
+                    title="No GMA, HINE or developmental assessment recorded"
+                  >
+                    <i class="fas fa-minus mr-1"></i>NOT ASSESSED
                   </span>
                   {% endif %}
                 </td>

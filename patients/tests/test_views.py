@@ -331,7 +331,7 @@ class PatientManagerTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
 
         # Should default to 'all' filter
-        self.assertEqual(response.context['filter_type'], 'invalid_filter')
+        self.assertEqual(response.context['filter_type'], 'all')
 
         # Should still return all patients
         patients = response.context['patients_page_obj']

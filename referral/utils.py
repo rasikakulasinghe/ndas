@@ -71,8 +71,8 @@ def build_patient_snapshot(patient):
         'intranatal_hx': getattr(patient, 'intranatal_hx', None),
         'postnatal_hx':  getattr(patient, 'postnatal_hx', None),
         'problems':      getattr(patient, 'problems', None),
-        'do_admission':  serialize_date(getattr(patient, 'do_admission', None)),
-        'do_discharge':  serialize_date(getattr(patient, 'do_discharge', None)),
+        'do_admission':  serialize_date(patient.do_admission and timezone.localtime(patient.do_admission)),
+        'do_discharge':  serialize_date(patient.do_discharge and timezone.localtime(patient.do_discharge)),
     }
 
     # ── GMA Assessments ───────────────────────────────────────────────────

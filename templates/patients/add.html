@@ -304,6 +304,35 @@
                     <div class="text-danger small">{{ form.other_relavent_details.errors.0 }}</div>
                   {% endif %}
                 </div>
+
+                <div class="form-group">
+                  <label for="id_problems">Medical Problems</label>
+                  {{form.problems}}
+                  {% if form.problems.errors %}
+                    <div class="text-danger small">{{ form.problems.errors.0 }}</div>
+                  {% endif %}
+                </div>
+
+                <div class="row">
+                  <div class="col-md-6">
+                    <div class="form-group">
+                      <label for="id_do_admission">Date of Admission</label>
+                      {{form.do_admission}}
+                      {% if form.do_admission.errors %}
+                        <div class="text-danger small">{{ form.do_admission.errors.0 }}</div>
+                      {% endif %}
+                    </div>
+                  </div>
+                  <div class="col-md-6">
+                    <div class="form-group">
+                      <label for="id_do_discharge">Date of Discharge</label>
+                      {{form.do_discharge}}
+                      {% if form.do_discharge.errors %}
+                        <div class="text-danger small">{{ form.do_discharge.errors.0 }}</div>
+                      {% endif %}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -464,7 +493,7 @@
                   <small class="form-text text-muted">Select all applicable indications</small>
 
                   <!-- Other GMA Indication Details - appears when "Other" is selected -->
-                  <div id="gma-other-note" class="callout callout-warning mt-3">
+                  <div id="gma-other-note" class="callout callout-warning mt-3" data-other-ids="{{ form.other_indication_ids|join:',' }}">
                     <div class="form-group mb-0">
                       <label for="id_indecation_for_gma_other">Other Indication Details <span class="text-danger">*</span></label>
                       {{form.indecation_for_gma_other}}
@@ -531,7 +560,14 @@
     const resuscitationTextArea = document.getElementById('id_resustn_note');
     const gmaOtherContainer = document.getElementById('gma-other-note');
     const gmaOtherTextArea = document.getElementById('id_indecation_for_gma_other');
-    const gmaOtherCheckbox = document.querySelector('input[name="indecation_for_gma"][value="27"]');
+    // "Other" is matched by title on the server, because ids differ per database.
+    const gmaOtherIds = gmaOtherContainer ? gmaOtherContainer.dataset.otherIds.split(',') : [];
+    const gmaOtherCheckboxes = Array.from(
+      document.querySelectorAll('input[name="indecation_for_gma"]')
+    ).filter(function(box) { return gmaOtherIds.includes(box.value); });
+    const isGmaOtherChecked = function() {
+      return gmaOtherCheckboxes.some(function(box) { return box.checked; });
+    };
     const patientForm = document.getElementById('patient-form');
     const submitBtn = document.getElementById('submit-btn');
     const bhtInput = document.getElementById('id_bht');
@@ -541,7 +577,7 @@
       resuscitationCheckbox: !!resuscitationCheckbox,
       resuscitationNote: !!resuscitationNote,
       resuscitationTextArea: !!resuscitationTextArea,
-      gmaOtherCheckbox: !!gmaOtherCheckbox,
+      gmaOtherCheckboxes: gmaOtherCheckboxes.length,
       gmaOtherContainer: !!gmaOtherContainer,
       patientForm: !!patientForm
     });
@@ -570,11 +606,11 @@
 
     // Function to toggle GMA other note visibility
     function toggleGMAOtherNote() {
-      if (!gmaOtherCheckbox || !gmaOtherContainer || !gmaOtherTextArea) {
+      if (!gmaOtherContainer || !gmaOtherTextArea) {
         return;
       }
 
-      const isChecked = gmaOtherCheckbox.checked;
+      const isChecked = isGmaOtherChecked();
 
       if (isChecked) {
         gmaOtherContainer.style.display = 'block';
@@ -601,17 +637,10 @@
     }
 
     // Setup GMA other checkbox event listener
-    if (gmaOtherCheckbox) {
-      const gmaContainer = gmaOtherCheckbox.closest('.form-group');
-      if (gmaContainer) {
-        gmaContainer.addEventListener('change', function(e) {
-          if (e.target.name === 'indecation_for_gma') {
-            toggleGMAOtherNote();
-          }
-        });
-        toggleGMAOtherNote();
-      }
-    }
+    gmaOtherCheckboxes.forEach(function(box) {
+      box.addEventListener('change', toggleGMAOtherNote);
+    });
+    toggleGMAOtherNote();
 
     // Form submission validation
     if (patientForm) {
@@ -627,7 +656,7 @@
         }
 
         // Validate GMA other note
-        if (gmaOtherCheckbox && gmaOtherCheckbox.checked) {
+        if (isGmaOtherChecked()) {
           if (!gmaOtherTextArea || !gmaOtherTextArea.value.trim()) {
             e.preventDefault();
             alert('Please provide details when "Other" GMA indication is selected.');

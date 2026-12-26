@@ -73,14 +73,14 @@ The order of `@ratelimit` and `@handle_view_errors` changes the result of a refu
 
 The clinical core and the root URL space.
 
-- **Patient list.** `patient_manager` serves every filter through one view and `getPatientList(PtStatus)`. `Patient.objects.with_status_annotations()` computes the status badges in SQL to avoid a query per row. Ten patients per page.
-- **Patient page.** `patient_view` loads each related type once as a list, shows the latest five, and passes the same lists to `get_patient_timeline_events()`.
+- **Patient list.** `patient_manager` serves every filter through one view and `getPatientList(PtStatus)`. `Patient.objects.with_status_annotations()` computes the status badges in SQL to avoid a query per row, and `Patient.attach_diagnosis_lists()` loads the badge texts for the page. Ten patients per page.
+- **Patient page.** `patient_view` loads each related type once as a list, shows the latest five by assessment date, and passes the same lists to `get_patient_timeline_events()`.
 - **Assessments.** Five types with matching add, edit, view, manager and delete views. A GMA belongs to exactly one video and is reached from it. The others belong to the patient.
 - **Attachments.** The model stores type, size, MIME type and original name on save. Content is checked against `ATTACHMENT_ALLOWED_MIMES`. There is no virus scanner: `scan_result` stays `pending` ("Not Scanned") and the page shows a notice. A file marked `infected` has no links and `/media/` refuses it. PDFs preview in an iframe on the attachment page.
 - **Bookmarks.** A type string plus an object id, resolved through `Bookmark.MODEL_MAPPING`. There is no database foreign key to the target.
 - **Help.** Articles with rich text and optional tutorial videos.
 
-Clinical thresholds in code: HINE is normal above 73 of 78; GMA is normal when `diagnosis_conclusion` is `NORMAL`; DA uses the clinician's `is_dx_normal` flag. A patient with no assessment of a type counts as normal for badges.
+Clinical thresholds in code: HINE is normal above 73 of 78; GMA is normal when `diagnosis_conclusion` is `NORMAL`; DA `is_dx_normal` is computed from the age ranges and the birth date. "Latest" means the newest assessment date, then the highest id. The score bands are `HINEAssessment.SCORE_BANDS` and the age ranges `DevelopmentalAssessment.AGE_RANGES`; do not repeat them in views or templates. A patient with no GMA, HINE or DA shows NOT ASSESSED in the list.
 
 ### video
 

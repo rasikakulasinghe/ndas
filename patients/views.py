@@ -29,7 +29,7 @@ from patients.forms import (
     DevelopmentalAssessmentForm,
     GeneralPaediatricAssessmentForm,
 )
-from ndas.custom_codes.choice import BOOKMARK_TYPE
+from ndas.custom_codes.choice import ATTACHMENT_TYPE_CHOICES, BOOKMARK_TYPE
 from django.core.paginator import Paginator
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -49,7 +49,8 @@ from ndas.custom_codes.validators import (
     getVideoMaxSizeMB,
 )
 from ndas.custom_codes.custom_methods import (
-    get_admissions_data_barchart,
+    date_range_start,
+    get_registrations_data_barchart,
     get_gma_diagnosis_data,
     get_all_diagnosis_data,
     get_userStats,
@@ -112,24 +113,13 @@ def dashboard(request):
     _patients_qs = Patient.objects.for_institution(_inst)
 
     patients_total_count = _patients_qs.count()
-    patients_discharged_count = _patients_qs.filter(
-        cdic_records__is_discharged=True
-    ).distinct().count()
+    patients_discharged_count = getPatientList(PtStatus.DISCHARGED, institution=_inst).count()
 
     # Count all assessments efficiently (scoped via patient__in)
     all_gm_assessments_count = GMAssessment.objects.filter(patient__in=_patients_qs).count()
     all_hine_assessments_count = HINEAssessment.objects.filter(patient__in=_patients_qs).count()
     all_da_assessments_count = DevelopmentalAssessment.objects.filter(patient__in=_patients_qs).count()
     all_cdic_records_count = CDICRecord.objects.filter(patient__in=_patients_qs).count()
-
-    # Count diagnosed assessments
-    dx_gm_assessments_count = GMAssessment.objects.filter(
-        patient__in=_patients_qs, diagnosis_conclusion='ABNORMAL'
-    ).count()
-    dx_hine_assessments_count = HINEAssessment.objects.filter(patient__in=_patients_qs, score__lte=73).count()
-    dx_da_assessments_count = DevelopmentalAssessment.objects.filter(
-        patient__in=_patients_qs, is_dx_normal=False
-    ).count()
 
     # Efficient counting for misc items
     bookmark_count = Bookmark.objects.filter(owner=request.user).count()
@@ -168,16 +158,13 @@ def dashboard(request):
     )[:5]
 
     # get data for bar chart (institution-scoped)
-    bar_chart_monthly_admissions = get_admissions_data_barchart(_inst)
+    bar_chart_monthly_registrations = get_registrations_data_barchart(_inst)
     diagnosis_data_gma = get_gma_diagnosis_data(_inst)
     diagnosis_data_all = get_all_diagnosis_data(_inst)
     user_stat = get_userStats(_inst)
 
     context = {
         "videos_total_count": videos_total_count,
-        "dx_gm_assessments_count": dx_gm_assessments_count,
-        "dx_hine_assessments_count": dx_hine_assessments_count,
-        "dx_da_assessments_count": dx_da_assessments_count,
         "all_gm_assessments_count": all_gm_assessments_count,
         "all_hine_assessments_count": all_hine_assessments_count,
         "all_da_assessments_count": all_da_assessments_count,
@@ -189,7 +176,7 @@ def dashboard(request):
         "patients_new_count": patients_new_count,
         "patients_discharged_count": patients_discharged_count,
         "bookmark_count": bookmark_count,
-        "bar_chart_monthly_admissions": bar_chart_monthly_admissions,
+        "bar_chart_monthly_registrations": bar_chart_monthly_registrations,
         "diagnosis_data_gma": diagnosis_data_gma,
         "diagnosis_data_all": diagnosis_data_all,
         "users_total_count": users_total_count,
@@ -248,8 +235,9 @@ def patient_manager(request, filter_type='all'):
 
     # Get base filtered list using optimized getPatientList, scoped to institution
     _inst = get_scoped_institution(request)
-    pts_type = FILTER_MAP.get(filter_type, PtStatus.ALL)
-    patients_list = getPatientList(pts_type, institution=_inst)
+    if filter_type not in FILTER_MAP:
+        filter_type = 'all'
+    patients_list = getPatientList(FILTER_MAP[filter_type], institution=_inst)
 
     # Apply search filter if provided
     if search_query:
@@ -266,12 +254,13 @@ def patient_manager(request, filter_type='all'):
     page_number = request.GET.get("page")
     paginated_pt_list = paginator.get_page(page_number)
     Bookmark.attach_for_user(paginated_pt_list, "Patient", request.user)
+    Patient.attach_diagnosis_lists(paginated_pt_list)
 
     context = {
         "patients_page_obj": paginated_pt_list,
         "search_query": search_query,
         "filter_type": filter_type,
-        "filter_label": FILTER_LABELS.get(filter_type, 'All Patients'),
+        "filter_label": FILTER_LABELS[filter_type],
     }
 
     return render(request, "patients/manager.html", context)
@@ -359,7 +348,7 @@ def patient_view(request, pk):
 
     var_gma = list(
         GMAssessment.objects.select_related('added_by', 'last_edit_by', 'video_file')
-        .filter(patient=selected_patient).order_by("-id")
+        .filter(patient=selected_patient).order_by("-date_of_assessment", "-id")
     )
     gm_assessments_count = len(var_gma)
     gm_assessments = var_gma[:5]
@@ -367,21 +356,21 @@ def patient_view(request, pk):
 
     var_hine = list(
         HINEAssessment.objects.select_related('added_by', 'last_edit_by')
-        .filter(patient=selected_patient).order_by("-id")
+        .filter(patient=selected_patient).order_by("-date_of_assessment", "-id")
     )
     hine_assessments_count = len(var_hine)
     hine_assessments = var_hine[:5]
 
     var_da = list(
         DevelopmentalAssessment.objects.select_related('added_by', 'last_edit_by')
-        .filter(patient=selected_patient).order_by("-id")
+        .filter(patient=selected_patient).order_by("-date_of_assessment", "-id")
     )
     da_assessments_count = len(var_da)
     da_assessments = var_da[:5]
 
     var_cdic = list(
         CDICRecord.objects.select_related('added_by', 'last_edit_by')
-        .filter(patient=selected_patient).order_by("-id")
+        .filter(patient=selected_patient).order_by("-assessment_date", "-id")
     )
     cdic_record_count = len(var_cdic)
     cdic_record = var_cdic[:5]
@@ -531,16 +520,8 @@ def patient_delete(request, pk):
                 "message": validation_result['reason']
             }, status=400)
 
-        # 5. Store info for logging and response
+        # 5. Store the name for the response; logs hold ids only
         patient_name = get_entity_display_name(patient)
-        patient_info = {
-            "id": patient.id,
-            "baby_name": patient.baby_name,
-            "mother_name": patient.mother_name,
-            "bht": patient.bht,
-            "deleted_by": request.user.username,
-            "deleted_at": timezone.now().isoformat(),
-        }
 
         # 6. Perform deletion
         patient.delete()
@@ -548,8 +529,7 @@ def patient_delete(request, pk):
         # 7. Audit log
         logger.info(
             f"Deletion successful: user={request.user.username}, "
-            f"entity=Patient, name={patient_name}, id={pk}, "
-            f"details={patient_info}"
+            f"entity=Patient, id={pk}"
         )
 
         # 8. Return success
@@ -575,27 +555,6 @@ def patient_delete(request, pk):
             "error": "Server error",
             "message": "An unexpected error occurred. Please try again."
         }, status=500)
-
-
-@handle_view_errors(redirect_url='manage-patients', error_message='Error loading delete confirmation')
-@login_required(login_url="user-login")
-def patient_delete_confirm(request, pk):
-    patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), id=pk)
-    user = request.user
-    if user.is_superuser:
-        return render(request, "patients/delete-confirm.html", {"patient": patient})
-    else:
-        messages.warning(
-            request,
-            "You dont have permission to delete this record. Please contact Administrator/ Developer",
-        )
-        return render(
-            request, "patients/delete-confirm.html", {
-                "patient_id": patient.id,
-                "patient_name": patient.baby_name,
-                "hide": True,
-            }
-        )
 
 
 @handle_view_errors(redirect_url='manage-patients', error_message='Error editing patient')
@@ -715,17 +674,13 @@ def search_results(request):
             _bht_results = list(Patient.objects.for_institution(_inst).filter(bht=search_text)[:2])
             if len(_bht_results) > 1:
                 logger.warning(
-                    f"Duplicate BHT '{search_text}' found in institution {_inst} — "
+                    f"Duplicate BHT found for patients {[p.pk for p in _bht_results]} — "
                     "data integrity anomaly, returning first result"
                 )
             patient = _bht_results[0] if _bht_results else None
             if patient:
                 messages.success(request, f"Found patient with BHT: {search_text}")
-                return render(request, "patients/view.html", {
-                    "patient": patient,
-                    "pgn": pagn,
-                    "bookmark": Bookmark.get_for_object(patient, "Patient", request.user),
-                })
+                return redirect("view-patient", pk=patient.pk)
             else:
                 messages.warning(request, f"No patient found with BHT: {search_text}")
                 return render(request, "patients/search_notfound.html", {"pgn": pagn})
@@ -737,17 +692,13 @@ def search_results(request):
             _phn_results = list(Patient.objects.for_institution(_inst).filter(pin=search_text)[:2])
             if len(_phn_results) > 1:
                 logger.warning(
-                    f"Duplicate PHN '{search_text}' found in institution {_inst} — "
+                    f"Duplicate PHN found for patients {[p.pk for p in _phn_results]} — "
                     "data integrity anomaly, returning first result"
                 )
             patient = _phn_results[0] if _phn_results else None
             if patient:
                 messages.success(request, f"Found patient with PHN: {search_text}")
-                return render(request, "patients/view.html", {
-                    "patient": patient,
-                    "pgn": pagn,
-                    "bookmark": Bookmark.get_for_object(patient, "Patient", request.user),
-                })
+                return redirect("view-patient", pk=patient.pk)
             else:
                 messages.warning(request, f"No patient found with PHN: {search_text}")
                 return render(request, "patients/search_notfound.html", {"pgn": pagn})
@@ -759,17 +710,13 @@ def search_results(request):
             _nnc_results = list(Patient.objects.for_institution(_inst).filter(nnc_no=search_text)[:2])
             if len(_nnc_results) > 1:
                 logger.warning(
-                    f"Duplicate NNC '{search_text}' found in institution {_inst} — "
+                    f"Duplicate NNC found for patients {[p.pk for p in _nnc_results]} — "
                     "data integrity anomaly, returning first result"
                 )
             patient = _nnc_results[0] if _nnc_results else None
             if patient:
                 messages.success(request, f"Found patient with clinic number: {search_text}")
-                return render(request, "patients/view.html", {
-                    "patient": patient,
-                    "pgn": pagn,
-                    "bookmark": Bookmark.get_for_object(patient, "Patient", request.user),
-                })
+                return redirect("view-patient", pk=patient.pk)
             else:
                 messages.warning(request, f"No patient found with clinic number: {search_text}")
                 return render(request, "patients/search_notfound.html", {"pgn": pagn})
@@ -789,16 +736,7 @@ def search_results(request):
             if patients.count() == 1:
                 messages.success(request, f"Found 1 patient with baby name: {search_text}")
                 patient = patients.first()
-                return render(
-                    request,
-                    "patients/view.html",
-                    {
-                        "patient": patient,
-                        "patients_page_obj": None,
-                        "pgn": pagn,
-                        "bookmark": Bookmark.get_for_object(patient, "Patient", request.user),
-                    },
-                )
+                return redirect("view-patient", pk=patient.pk)
             else:
                 # Multiple results - paginate
                 paginator = Paginator(patients, 10)
@@ -830,16 +768,7 @@ def search_results(request):
             if patients.count() == 1:
                 messages.success(request, f"Found 1 patient with mother name: {search_text}")
                 patient = patients.first()
-                return render(
-                    request,
-                    "patients/view.html",
-                    {
-                        "patient": patient,
-                        "patients_page_obj": None,
-                        "pgn": pagn,
-                        "bookmark": Bookmark.get_for_object(patient, "Patient", request.user),
-                    },
-                )
+                return redirect("view-patient", pk=patient.pk)
             else:
                 # Multiple results - paginate
                 paginator = Paginator(patients, 10)
@@ -1021,7 +950,7 @@ def assessment_view(request, pk):
             'page_title': f"Assessment - {assessment.patient.baby_name}",
         }
         
-        logger.info(f"User {request.user.username} viewed assessment {assessment.id} for patient {assessment.patient.baby_name}")
+        logger.info(f"User {request.user.username} viewed assessment {assessment.id} for patient {assessment.patient_id}")
         
         return render(request, "assessment/view.html", context)
         
@@ -1056,7 +985,7 @@ def assessment_view_by_fileid(request, file_id):
             'page_title': f"Assessment - {assessment.patient.baby_name}",
         }
         
-        logger.info(f"User {request.user.username} viewed assessment by file ID {file_id} for patient {assessment.patient.baby_name}")
+        logger.info(f"User {request.user.username} viewed assessment by file ID {file_id} for patient {assessment.patient_id}")
         
         return render(request, "assessment/view.html", context)
         
@@ -1146,7 +1075,6 @@ def assessment_delete(request, pk):
     from ndas.custom_codes.delete_helpers import (
         has_delete_permission,
         validate_can_delete,
-        get_entity_display_name,
         get_redirect_url
     )
 
@@ -1206,8 +1134,6 @@ def assessment_delete(request, pk):
             }, status=400)
 
         # 5. Store info for logging and response (before lock acquisition)
-        assessment_name = get_entity_display_name(assessment)
-        _patient_name = patient.baby_name
         _patient_id = patient.id
         _uname = request.user.username
 
@@ -1224,8 +1150,8 @@ def assessment_delete(request, pk):
             # 7. Audit log fires only after successful commit
             transaction.on_commit(lambda: logger.info(
                 f"Deletion successful: user={_uname}, "
-                f"entity=GMAssessment, name={assessment_name}, id={pk}, "
-                f"patient={_patient_name}"
+                f"entity=GMAssessment, id={pk}, "
+                f"patient={_patient_id}"
             ))
 
         # 8. Return success
@@ -1355,11 +1281,41 @@ def help_home(request):
 
 @login_required(login_url="user-login")
 def help_article(request, pk):
-    article = get_object_or_404(Help, id=pk)
+    article = get_object_or_404(Help, id=pk, is_active=True)
     articles = Help.objects.filter(is_active=True).order_by("display_order", "title")
     return render(
         request, "help/article.html", {"article": article, "articles": articles}
     )
+
+
+def _filter_query(request):
+    """The current filters as a query string to put before `page=`, or ""."""
+    params = request.GET.copy()
+    params.pop("page", None)
+    return f"{params.urlencode()}&" if params else ""
+
+
+def _filter_bookmarks(bookmarks, params):
+    """Apply the bookmark list's search and filters. Returns (bookmarks, search term)."""
+    # search_title is the older name of the search field.
+    search_term = params.get('search', '').strip() or params.get('search_title', '').strip()
+    if search_term:
+        bookmarks = bookmarks.filter(
+            Q(title__icontains=search_term) | Q(description__icontains=search_term)
+        )
+
+    bookmark_type = params.get('bookmark_type', '')
+    if bookmark_type:
+        bookmarks = bookmarks.filter(bookmark_type=bookmark_type)
+
+    owner = params.get('owner', '').strip()
+    if owner:
+        bookmarks = bookmarks.filter(owner__username__icontains=owner)
+
+    start_date = date_range_start(params.get('date_range', ''))
+    if start_date:
+        bookmarks = bookmarks.filter(created_at__gte=start_date)
+    return bookmarks, search_term
 
 
 @login_required(login_url="user-login")
@@ -1371,64 +1327,8 @@ def bookmark_manager(request):
             'owner', 'last_edit_by'
         ).order_by("-id")
         
-        # Search and filter functionality
-        search_query = request.GET.get('search', '').strip()
-        search_title = request.GET.get('search_title', '').strip()  # Keep for backward compatibility
-        bookmark_type = request.GET.get('bookmark_type', '')
-        owner = request.GET.get('owner', '').strip()
-        date_range = request.GET.get('date_range', '')
+        var_bookmarks_list, search_term = _filter_bookmarks(var_bookmarks_list, request.GET)
 
-        # Use search_query if provided, otherwise fall back to search_title
-        search_term = search_query or search_title
-
-        # Apply search filters
-        if search_term:
-            var_bookmarks_list = var_bookmarks_list.filter(
-                Q(title__icontains=search_term) |
-                Q(description__icontains=search_term)
-            )
-        
-        if bookmark_type:
-            var_bookmarks_list = var_bookmarks_list.filter(
-                bookmark_type=bookmark_type
-            )
-        
-        if owner:
-            var_bookmarks_list = var_bookmarks_list.filter(
-                owner__username__icontains=owner
-            )
-        
-        # Apply date range filters
-        if date_range:
-            now = timezone.now()
-            if date_range == 'today':
-                start_date = now.replace(hour=0, minute=0, second=0, microsecond=0)
-                var_bookmarks_list = var_bookmarks_list.filter(created_at__gte=start_date)
-            elif date_range == 'week':
-                start_date = now - timedelta(days=7)
-                var_bookmarks_list = var_bookmarks_list.filter(created_at__gte=start_date)
-            elif date_range == 'month':
-                start_date = now - timedelta(days=30)
-                var_bookmarks_list = var_bookmarks_list.filter(created_at__gte=start_date)
-            elif date_range == 'year':
-                start_date = now - timedelta(days=365)
-                var_bookmarks_list = var_bookmarks_list.filter(created_at__gte=start_date)
-        
-        # Calculate statistics (optimized: 1 query instead of 4)
-        stats = var_bookmarks_list.aggregate(
-            total=Count('id'),
-            patient=Count('id', filter=Q(bookmark_type='Patient')),
-            video=Count('id', filter=Q(bookmark_type='Video')),
-            assessment=Count('id', filter=Q(bookmark_type__in=['GMA', 'HINE', 'DA', 'CDICR']))
-        )
-
-        bookmark_stats = {
-            'total': stats['total'] or 0,
-            'patient': stats['patient'] or 0,
-            'video': stats['video'] or 0,
-            'assessment': stats['assessment'] or 0,
-        }
-        
         # Pagination
         paginator = Paginator(var_bookmarks_list, 15)
         page_number = request.GET.get("page")
@@ -1436,8 +1336,8 @@ def bookmark_manager(request):
         
         context = {
             "bookmark_page_obj": bookmark_page_obj,
-            "bookmark_stats": bookmark_stats,
             "search_query": search_term,
+            "bookmark_types": BOOKMARK_TYPE,
         }
         
         return render(request, "bookmark/manager.html", context)
@@ -1449,7 +1349,6 @@ def bookmark_manager(request):
         messages.error(request, "Error loading bookmark records. Please try again or contact support.")
         return render(request, "bookmark/manager.html", {
             "bookmark_page_obj": None,
-            "bookmark_stats": {'total': 0, 'patient': 0, 'video': 0, 'assessment': 0},
         })
 
 
@@ -1633,7 +1532,6 @@ def bookmark_delete(request, pk):
     from ndas.custom_codes.delete_helpers import (
         has_delete_permission,
         validate_can_delete,
-        get_entity_display_name,
         get_redirect_url
     )
 
@@ -1692,15 +1590,13 @@ def bookmark_delete(request, pk):
             }, status=400)
 
         # 5. Store info for logging and response
-        bookmark_name = get_entity_display_name(bookmark)
         _uname = request.user.username
-        _bm_name = bookmark_name
 
         # 6. Perform deletion — audit log deferred to post-commit
         with transaction.atomic():
             bookmark.delete()
             transaction.on_commit(lambda: logger.info(
-                f"Deletion successful: user={_uname}, entity=Bookmark, name={_bm_name}, id={pk}"
+                f"Deletion successful: user={_uname}, entity=Bookmark, id={pk}"
             ))
 
         # 7. Return success
@@ -1750,13 +1646,16 @@ def bookmark_manager_user(request, username):
         var_patients_list = visible_bookmarks(request).filter(owner=user).select_related(
             'owner', 'last_edit_by'
         )
+    var_patients_list, search_term = _filter_bookmarks(var_patients_list, request.GET)
     var_patients_list = var_patients_list.order_by("-id")
     paginator = Paginator(var_patients_list, 10)
     page_number = request.GET.get("page")
     bookmark_list = paginator.get_page(page_number)
-    return render(
-        request, "bookmark/manager.html", {"bookmark_page_obj": bookmark_list}
-    )
+    return render(request, "bookmark/manager.html", {
+        "bookmark_page_obj": bookmark_list,
+        "search_query": search_term,
+        "bookmark_types": BOOKMARK_TYPE,
+    })
 
 
 @ratelimit(key='user', rate='10/m', method='POST')
@@ -1927,6 +1826,7 @@ def attachment_manager(request):
         "attachments": page_obj,
         "search_query": search_query,
         "type": type_filter,
+        "attachment_types": ATTACHMENT_TYPE_CHOICES,
         "uploader_filter": uploader_filter,
         "date_from": date_from,
         "date_to": date_to,
@@ -2048,6 +1948,7 @@ def attachment_manager_patient(request, pid):
         "patient": patient,
         "search_query": search_query,
         "type": type_filter,
+        "attachment_types": ATTACHMENT_TYPE_CHOICES,
         "uploader_filter": uploader_filter,
         "date_from": date_from,
         "date_to": date_to,
@@ -2281,7 +2182,6 @@ def attachment_delete(request, pk):
     from ndas.custom_codes.delete_helpers import (
         has_delete_permission,
         validate_can_delete,
-        get_entity_display_name,
         get_redirect_url
     )
 
@@ -2341,10 +2241,8 @@ def attachment_delete(request, pk):
             }, status=400)
 
         # 5. Store info for logging and response
-        attachment_name = get_entity_display_name(attachment)
         _uname = request.user.username
-        _att_name = attachment_name
-        _patient_name = patient.baby_name
+        _patient_id = patient.id
 
         # 6. Remember the file; it is removed only after the row delete commits
         file_field = attachment.attachment
@@ -2365,8 +2263,8 @@ def attachment_delete(request, pk):
             transaction.on_commit(_remove_attachment_file)
             transaction.on_commit(lambda: logger.info(
                 f"Deletion successful: user={_uname}, "
-                f"entity=Attachment, name={_att_name}, id={pk}, "
-                f"patient={_patient_name}"
+                f"entity=Attachment, id={pk}, "
+                f"patient={_patient_id}"
             ))
 
         # 9. Return success
@@ -2530,23 +2428,9 @@ def cdic_assessment_manager(request):
             )
 
         # Apply date range filters
-        if date_range:
-            now = timezone.now()
-            if date_range == 'today':
-                start_date = now.replace(hour=0, minute=0, second=0, microsecond=0)
-                var_cdic_list = var_cdic_list.filter(assessment_date__gte=start_date)
-            elif date_range == 'week':
-                start_date = now - timedelta(days=7)
-                var_cdic_list = var_cdic_list.filter(assessment_date__gte=start_date)
-            elif date_range == 'month':
-                start_date = now - timedelta(days=30)
-                var_cdic_list = var_cdic_list.filter(assessment_date__gte=start_date)
-            elif date_range == 'quarter':
-                start_date = now - timedelta(days=90)
-                var_cdic_list = var_cdic_list.filter(assessment_date__gte=start_date)
-            elif date_range == 'year':
-                start_date = now - timedelta(days=365)
-                var_cdic_list = var_cdic_list.filter(assessment_date__gte=start_date)
+        start_date = date_range_start(date_range)
+        if start_date:
+            var_cdic_list = var_cdic_list.filter(assessment_date__gte=start_date)
 
         # Apply follow-up status filters
         if follow_up_status:
@@ -2567,26 +2451,6 @@ def cdic_assessment_manager(request):
                     next_appointment_date__lt=today
                 )
 
-        # Calculate statistics using aggregation (single query instead of 4)
-        from django.db.models import Count, Q
-
-        today = date.today()
-        one_week_ago = today - timedelta(days=7)
-
-        stats = var_cdic_list.aggregate(
-            total=Count('id'),
-            completed=Count('id', filter=Q(next_appointment_date__isnull=True)),
-            pending=Count('id', filter=Q(next_appointment_date__isnull=False, next_appointment_date__gte=today)),
-            this_week=Count('id', filter=Q(assessment_date__gte=one_week_ago))
-        )
-
-        cdic_stats = {
-            'total': stats['total'] or 0,
-            'completed': stats['completed'] or 0,
-            'pending': stats['pending'] or 0,
-            'this_week': stats['this_week'] or 0,
-        }
-        
         # Pagination
         paginator = Paginator(var_cdic_list, 15)
         page_number = request.GET.get("page")
@@ -2595,7 +2459,6 @@ def cdic_assessment_manager(request):
         
         context = {
             "cdic_record_list": cdic_record_list,
-            "cdic_stats": cdic_stats,
             "patient": None,
         }
         
@@ -2606,7 +2469,6 @@ def cdic_assessment_manager(request):
         messages.error(request, "Error loading CDIC assessment records. Please try again or contact support.")
         return render(request, "cdic_record/manager.html", {
             "cdic_record_list": None,
-            "cdic_stats": {'total': 0, 'completed': 0, 'pending': 0, 'this_week': 0},
             "patient": None,
         })
 
@@ -2631,23 +2493,9 @@ def cdic_assessment_manager_by_patients(request, pid):
                 added_by__username__icontains=created_by
             )
 
-        if date_range:
-            now = timezone.now()
-            if date_range == 'today':
-                start_date = now.replace(hour=0, minute=0, second=0, microsecond=0)
-                var_cdic_list = var_cdic_list.filter(assessment_date__gte=start_date)
-            elif date_range == 'week':
-                start_date = now - timedelta(days=7)
-                var_cdic_list = var_cdic_list.filter(assessment_date__gte=start_date)
-            elif date_range == 'month':
-                start_date = now - timedelta(days=30)
-                var_cdic_list = var_cdic_list.filter(assessment_date__gte=start_date)
-            elif date_range == 'quarter':
-                start_date = now - timedelta(days=90)
-                var_cdic_list = var_cdic_list.filter(assessment_date__gte=start_date)
-            elif date_range == 'year':
-                start_date = now - timedelta(days=365)
-                var_cdic_list = var_cdic_list.filter(assessment_date__gte=start_date)
+        start_date = date_range_start(date_range)
+        if start_date:
+            var_cdic_list = var_cdic_list.filter(assessment_date__gte=start_date)
 
         if follow_up_status:
             today = date.today()
@@ -2667,26 +2515,6 @@ def cdic_assessment_manager_by_patients(request, pid):
                     next_appointment_date__lt=today
                 )
 
-        # Calculate statistics for this patient using aggregation (single query instead of 4)
-        from django.db.models import Count, Q
-
-        today = date.today()
-        one_week_ago = today - timedelta(days=7)
-
-        stats = var_cdic_list.aggregate(
-            total=Count('id'),
-            completed=Count('id', filter=Q(next_appointment_date__isnull=True)),
-            pending=Count('id', filter=Q(next_appointment_date__isnull=False, next_appointment_date__gte=today)),
-            this_week=Count('id', filter=Q(assessment_date__gte=one_week_ago))
-        )
-
-        cdic_stats = {
-            'total': stats['total'] or 0,
-            'completed': stats['completed'] or 0,
-            'pending': stats['pending'] or 0,
-            'this_week': stats['this_week'] or 0,
-        }
-        
         # Pagination
         paginator = Paginator(var_cdic_list, 15)
         page_number = request.GET.get("page")
@@ -2696,7 +2524,6 @@ def cdic_assessment_manager_by_patients(request, pid):
         context = {
             "patient": sp,
             "cdic_record_list": cdic_record_list,
-            "cdic_stats": cdic_stats,
         }
         
         return render(request, "cdic_record/manager.html", context)
@@ -2722,7 +2549,6 @@ def cdic_assessment_delete(request, aid):
     from ndas.custom_codes.delete_helpers import (
         has_delete_permission,
         validate_can_delete,
-        get_entity_display_name,
         get_redirect_url
     )
 
@@ -2782,18 +2608,16 @@ def cdic_assessment_delete(request, aid):
             }, status=400)
 
         # 5. Store info for logging and response
-        cdic_name = get_entity_display_name(cdic_record)
         _uname = request.user.username
-        _cdic_name = cdic_name
-        _patient_name = patient.baby_name
+        _patient_id = patient.id
 
         # 6. Perform deletion — audit log deferred to post-commit
         with transaction.atomic():
             cdic_record.delete()
             transaction.on_commit(lambda: logger.info(
                 f"Deletion successful: user={_uname}, "
-                f"entity=CDICRecord, name={_cdic_name}, id={aid}, "
-                f"patient={_patient_name}"
+                f"entity=CDICRecord, id={aid}, "
+                f"patient={_patient_id}"
             ))
 
         # 8. Return success
@@ -2966,47 +2790,13 @@ def hine_assessment_manager(request):
                 assessment_done_by__icontains=search_assessor
             )
         
-        if score_range:
-            if score_range == 'normal':
-                var_hine_list = var_hine_list.filter(score__gt=73)
-            elif score_range == 'moderate':
-                var_hine_list = var_hine_list.filter(score__gte=40, score__lt=60)
-            elif score_range == 'significant':
-                var_hine_list = var_hine_list.filter(score__lt=40)
+        var_hine_list = HINEAssessment.filter_by_band(var_hine_list, score_range)
 
         # Apply date range filters
-        if date_range:
-            now = timezone.now()
-            if date_range == 'today':
-                start_date = now.replace(hour=0, minute=0, second=0, microsecond=0)
-                var_hine_list = var_hine_list.filter(date_of_assessment__gte=start_date)
-            elif date_range == 'week':
-                start_date = now - timedelta(days=7)
-                var_hine_list = var_hine_list.filter(date_of_assessment__gte=start_date)
-            elif date_range == 'month':
-                start_date = now - timedelta(days=30)
-                var_hine_list = var_hine_list.filter(date_of_assessment__gte=start_date)
-            elif date_range == 'year':
-                start_date = now - timedelta(days=365)
-                var_hine_list = var_hine_list.filter(date_of_assessment__gte=start_date)
+        start_date = date_range_start(date_range)
+        if start_date:
+            var_hine_list = var_hine_list.filter(date_of_assessment__gte=start_date)
 
-        # Calculate statistics using aggregation (single query instead of 4)
-        from django.db.models import Count, Case, When, IntegerField, Q
-
-        stats = var_hine_list.aggregate(
-            total=Count('id'),
-            normal=Count('id', filter=Q(score__gt=73)),
-            moderate=Count('id', filter=Q(score__gte=40, score__lt=60)),
-            significant=Count('id', filter=Q(score__lt=40))
-        )
-
-        hine_stats = {
-            'total': stats['total'] or 0,
-            'normal': stats['normal'] or 0,
-            'moderate': stats['moderate'] or 0,
-            'significant': stats['significant'] or 0,
-        }
-        
         # Pagination
         paginator = Paginator(var_hine_list, 15)  # Increased page size
         page_number = request.GET.get("page")
@@ -3016,7 +2806,9 @@ def hine_assessment_manager(request):
         context = {
             "patient": None,
             "hine_record_list": hine_record_list,
-            "hine_stats": hine_stats,
+            "score_bands": HINEAssessment.SCORE_BANDS,
+            "score_range": score_range,
+            "filter_query": _filter_query(request),
         }
         
         return render(request, "hine/manager.html", context)
@@ -3027,7 +2819,6 @@ def hine_assessment_manager(request):
         return render(request, "hine/manager.html", {
             "patient": None,
             "hine_record_list": None,
-            "hine_stats": {'total': 0, 'normal': 0, 'moderate': 0, 'significant': 0},
         })
 
 
@@ -3051,46 +2842,12 @@ def hine_assessment_manager_by_patients(request, pid):
                 assessment_done_by__icontains=search_assessor
             )
         
-        if score_range:
-            if score_range == 'normal':
-                var_hine_list = var_hine_list.filter(score__gt=73)
-            elif score_range == 'moderate':
-                var_hine_list = var_hine_list.filter(score__gte=40, score__lt=60)
-            elif score_range == 'significant':
-                var_hine_list = var_hine_list.filter(score__lt=40)
+        var_hine_list = HINEAssessment.filter_by_band(var_hine_list, score_range)
 
-        if date_range:
-            now = timezone.now()
-            if date_range == 'today':
-                start_date = now.replace(hour=0, minute=0, second=0, microsecond=0)
-                var_hine_list = var_hine_list.filter(date_of_assessment__gte=start_date)
-            elif date_range == 'week':
-                start_date = now - timedelta(days=7)
-                var_hine_list = var_hine_list.filter(date_of_assessment__gte=start_date)
-            elif date_range == 'month':
-                start_date = now - timedelta(days=30)
-                var_hine_list = var_hine_list.filter(date_of_assessment__gte=start_date)
-            elif date_range == 'year':
-                start_date = now - timedelta(days=365)
-                var_hine_list = var_hine_list.filter(date_of_assessment__gte=start_date)
+        start_date = date_range_start(date_range)
+        if start_date:
+            var_hine_list = var_hine_list.filter(date_of_assessment__gte=start_date)
 
-        # Calculate statistics for this patient using aggregation (single query instead of 4)
-        from django.db.models import Count, Q
-
-        stats = var_hine_list.aggregate(
-            total=Count('id'),
-            normal=Count('id', filter=Q(score__gt=73)),
-            moderate=Count('id', filter=Q(score__gte=40, score__lt=60)),
-            significant=Count('id', filter=Q(score__lt=40))
-        )
-
-        hine_stats = {
-            'total': stats['total'] or 0,
-            'normal': stats['normal'] or 0,
-            'moderate': stats['moderate'] or 0,
-            'significant': stats['significant'] or 0,
-        }
-        
         # Pagination
         paginator = Paginator(var_hine_list, 15)
         page_number = request.GET.get("page")
@@ -3100,7 +2857,9 @@ def hine_assessment_manager_by_patients(request, pid):
         context = {
             "patient": sp,
             "hine_record_list": hine_record_list,
-            "hine_stats": hine_stats,
+            "score_bands": HINEAssessment.SCORE_BANDS,
+            "score_range": score_range,
+            "filter_query": _filter_query(request),
         }
         
         return render(request, "hine/manager.html", context)
@@ -3126,7 +2885,6 @@ def hine_assessment_delete(request, hine_id):
     from ndas.custom_codes.delete_helpers import (
         has_delete_permission,
         validate_can_delete,
-        get_entity_display_name,
         get_redirect_url
     )
 
@@ -3186,18 +2944,16 @@ def hine_assessment_delete(request, hine_id):
             }, status=400)
 
         # 5. Store info for logging and response
-        hine_name = get_entity_display_name(hine_assessment)
         _uname = request.user.username
-        _hine_name = hine_name
-        _patient_name = patient.baby_name
+        _patient_id = patient.id
 
         # 6. Perform deletion — audit log deferred to post-commit
         with transaction.atomic():
             hine_assessment.delete()
             transaction.on_commit(lambda: logger.info(
                 f"Deletion successful: user={_uname}, "
-                f"entity=HINEAssessment, name={_hine_name}, id={hine_id}, "
-                f"patient={_patient_name}"
+                f"entity=HINEAssessment, id={hine_id}, "
+                f"patient={_patient_id}"
             ))
 
         # 8. Return success
@@ -3366,69 +3122,12 @@ def da_assessment_manager(request):
             elif development_status == 'delayed':
                 var_da_list = var_da_list.filter(is_dx_normal=False)
         
-        # Apply age range filters (assuming getAssessmentAgeInMonths method exists)
-        if age_range:
-            age_ranges = {
-                '0-6': (0, 6),
-                '6-12': (6, 12),
-                '12-24': (12, 24),
-                '24-36': (24, 36),
-                '36-48': (36, 48),
-                '48-72': (48, 72),
-            }
-            if age_range in age_ranges:
-                min_age, max_age = age_ranges[age_range]
-                # This would require a custom filter or database function
-                # For now, we'll filter in Python (not ideal for large datasets)
-                filtered_ids = []
-                for record in var_da_list:
-                    try:
-                        age_months = record.getAssessmentAgeInMonths
-                        if isinstance(age_months, str):
-                            # Extract numeric value if it's a string like "12 months"
-                            age_months = int(''.join(filter(str.isdigit, age_months)))
-                        if min_age <= age_months <= max_age:
-                            filtered_ids.append(record.id)
-                    except (ValueError, AttributeError):
-                        continue
-                var_da_list = var_da_list.filter(id__in=filtered_ids)
+        var_da_list = DevelopmentalAssessment.filter_by_age_range(var_da_list, age_range)
         
         # Apply date range filters
-        if date_range:
-            now = timezone.now()
-            if date_range == 'today':
-                start_date = now.replace(hour=0, minute=0, second=0, microsecond=0)
-                var_da_list = var_da_list.filter(date_of_assessment__gte=start_date)
-            elif date_range == 'week':
-                start_date = now - timedelta(days=7)
-                var_da_list = var_da_list.filter(date_of_assessment__gte=start_date)
-            elif date_range == 'month':
-                start_date = now - timedelta(days=30)
-                var_da_list = var_da_list.filter(date_of_assessment__gte=start_date)
-            elif date_range == 'quarter':
-                start_date = now - timedelta(days=90)
-                var_da_list = var_da_list.filter(date_of_assessment__gte=start_date)
-            elif date_range == 'year':
-                start_date = now - timedelta(days=365)
-                var_da_list = var_da_list.filter(date_of_assessment__gte=start_date)
-        
-        # Calculate statistics using aggregation (single query instead of 4)
-        from django.db.models import Count, Q
-
-        one_month_ago = timezone.now() - timedelta(days=30)
-        stats = var_da_list.aggregate(
-            total=Count('id'),
-            normal=Count('id', filter=Q(is_dx_normal=True)),
-            delayed=Count('id', filter=Q(is_dx_normal=False)),
-            this_month=Count('id', filter=Q(date_of_assessment__gte=one_month_ago))
-        )
-
-        da_stats = {
-            'total': stats['total'] or 0,
-            'normal': stats['normal'] or 0,
-            'delayed': stats['delayed'] or 0,
-            'this_month': stats['this_month'] or 0,
-        }
+        start_date = date_range_start(date_range)
+        if start_date:
+            var_da_list = var_da_list.filter(date_of_assessment__gte=start_date)
         
         # Pagination
         paginator = Paginator(var_da_list, 15)
@@ -3439,7 +3138,6 @@ def da_assessment_manager(request):
         context = {
             "patient": None,
             "da_record_list": da_record_list,
-            "da_stats": da_stats,
         }
         
         return render(request, "develop_assemnt/manager.html", context)
@@ -3450,7 +3148,6 @@ def da_assessment_manager(request):
         return render(request, "develop_assemnt/manager.html", {
             "patient": None,
             "da_record_list": None,
-            "da_stats": {'total': 0, 'normal': 0, 'delayed': 0, 'this_month': 0},
         })
 
 
@@ -3481,66 +3178,12 @@ def da_assessment_manager_by_patients(request, pid):
             elif development_status == 'delayed':
                 var_da_list = var_da_list.filter(is_dx_normal=False)
         
-        # Apply age range filters
-        if age_range:
-            age_ranges = {
-                '0-6': (0, 6),
-                '6-12': (6, 12),
-                '12-24': (12, 24),
-                '24-36': (24, 36),
-                '36-48': (36, 48),
-                '48-72': (48, 72),
-            }
-            if age_range in age_ranges:
-                min_age, max_age = age_ranges[age_range]
-                filtered_ids = []
-                for record in var_da_list:
-                    try:
-                        age_months = record.getAssessmentAgeInMonths
-                        if isinstance(age_months, str):
-                            age_months = int(''.join(filter(str.isdigit, age_months)))
-                        if min_age <= age_months <= max_age:
-                            filtered_ids.append(record.id)
-                    except (ValueError, AttributeError):
-                        continue
-                var_da_list = var_da_list.filter(id__in=filtered_ids)
+        var_da_list = DevelopmentalAssessment.filter_by_age_range(var_da_list, age_range)
         
         # Apply date range filters
-        if date_range:
-            now = timezone.now()
-            if date_range == 'today':
-                start_date = now.replace(hour=0, minute=0, second=0, microsecond=0)
-                var_da_list = var_da_list.filter(date_of_assessment__gte=start_date)
-            elif date_range == 'week':
-                start_date = now - timedelta(days=7)
-                var_da_list = var_da_list.filter(date_of_assessment__gte=start_date)
-            elif date_range == 'month':
-                start_date = now - timedelta(days=30)
-                var_da_list = var_da_list.filter(date_of_assessment__gte=start_date)
-            elif date_range == 'quarter':
-                start_date = now - timedelta(days=90)
-                var_da_list = var_da_list.filter(date_of_assessment__gte=start_date)
-            elif date_range == 'year':
-                start_date = now - timedelta(days=365)
-                var_da_list = var_da_list.filter(date_of_assessment__gte=start_date)
-        
-        # Calculate statistics for this patient using aggregation (single query instead of 4)
-        from django.db.models import Count, Q
-
-        one_month_ago = timezone.now() - timedelta(days=30)
-        stats = var_da_list.aggregate(
-            total=Count('id'),
-            normal=Count('id', filter=Q(is_dx_normal=True)),
-            delayed=Count('id', filter=Q(is_dx_normal=False)),
-            this_month=Count('id', filter=Q(date_of_assessment__gte=one_month_ago))
-        )
-
-        da_stats = {
-            'total': stats['total'] or 0,
-            'normal': stats['normal'] or 0,
-            'delayed': stats['delayed'] or 0,
-            'this_month': stats['this_month'] or 0,
-        }
+        start_date = date_range_start(date_range)
+        if start_date:
+            var_da_list = var_da_list.filter(date_of_assessment__gte=start_date)
         
         # Pagination
         paginator = Paginator(var_da_list, 15)
@@ -3551,7 +3194,6 @@ def da_assessment_manager_by_patients(request, pid):
         context = {
             "patient": sp,
             "da_record_list": da_record_list,
-            "da_stats": da_stats,
         }
         
         return render(request, "develop_assemnt/manager.html", context)
@@ -3577,7 +3219,6 @@ def da_assessment_delete(request, da_id):
     from ndas.custom_codes.delete_helpers import (
         has_delete_permission,
         validate_can_delete,
-        get_entity_display_name,
         get_redirect_url
     )
 
@@ -3637,18 +3278,16 @@ def da_assessment_delete(request, da_id):
             }, status=400)
 
         # 5. Store info for logging and response
-        da_name = get_entity_display_name(da_assessment)
         _uname = request.user.username
-        _da_name = da_name
-        _patient_name = patient.baby_name
+        _patient_id = patient.id
 
         # 6. Perform deletion — audit log deferred to post-commit
         with transaction.atomic():
             da_assessment.delete()
             transaction.on_commit(lambda: logger.info(
                 f"Deletion successful: user={_uname}, "
-                f"entity=DevelopmentalAssessment, name={_da_name}, id={da_id}, "
-                f"patient={_patient_name}"
+                f"entity=DevelopmentalAssessment, id={da_id}, "
+                f"patient={_patient_id}"
             ))
 
         # 8. Return success
@@ -3681,11 +3320,6 @@ def da_assessment_delete(request, da_id):
         }, status=500)
 
 
-@login_required(login_url="user-login")
-def print(request):
-    pass
-
-
 # ================================
 # General Paediatric Assessment (GPA) Views
 # ================================
@@ -3698,7 +3332,7 @@ def gpa_add(request, pid):
     patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
 
     if request.method == "POST":
-        form = GeneralPaediatricAssessmentForm(request.POST)
+        form = GeneralPaediatricAssessmentForm(request.POST, patient=patient)
         if form.is_valid():
             gpa_record = form.save(commit=False)
             gpa_record.patient = patient
@@ -3713,7 +3347,7 @@ def gpa_add(request, pid):
         else:
             messages.error(request, "Please correct the errors below")
     else:
-        form = GeneralPaediatricAssessmentForm()
+        form = GeneralPaediatricAssessmentForm(patient=patient)
 
     context = {
         "form": form,
@@ -3896,7 +3530,6 @@ def gpa_delete(request, gpa_id):
     from ndas.custom_codes.delete_helpers import (
         has_delete_permission,
         validate_can_delete,
-        get_entity_display_name,
         get_redirect_url
     )
 
@@ -3956,18 +3589,16 @@ def gpa_delete(request, gpa_id):
             }, status=400)
 
         # 5. Store info for logging and response
-        gpa_name = get_entity_display_name(gpa_record)
         _uname = request.user.username
-        _gpa_name = gpa_name
-        _patient_name = patient.baby_name
+        _patient_id = patient.id
 
         # 6. Perform deletion — audit log deferred to post-commit
         with transaction.atomic():
             gpa_record.delete()
             transaction.on_commit(lambda: logger.info(
                 f"Deletion successful: user={_uname}, "
-                f"entity=GeneralPaediatricAssessment, name={_gpa_name}, id={gpa_id}, "
-                f"patient={_patient_name}"
+                f"entity=GeneralPaediatricAssessment, id={gpa_id}, "
+                f"patient={_patient_id}"
             ))
 
         # 8. Return success

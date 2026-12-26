@@ -50,22 +50,18 @@
               style="min-width: 220px"
             >
               <h6 class="dropdown-header">Filter Options</h6>
-              <a class="dropdown-item" href="#">
+              <a class="dropdown-item{% if not score_range %} active{% endif %}" href="{{ request.path }}">
                 <i class="fas fa-brain mr-2"></i>All HINE Records
               </a>
               <div class="dropdown-divider"></div>
-              <a class="dropdown-item" href="#">
-                <i class="fas fa-check-circle mr-2 text-success"></i>Normal (>73)
+              {% for key, band in score_bands.items %}
+              <a class="dropdown-item{% if score_range == key %} active{% endif %}" href="?score_range={{ key }}">
+                {{ band.0 }} ({{ band.1 }}-{{ band.2 }})
               </a>
-              <a class="dropdown-item" href="#">
-                <i class="fas fa-exclamation-triangle mr-2 text-warning"></i>Moderate (40-59)
-              </a>
-              <a class="dropdown-item" href="#">
-                <i class="fas fa-exclamation-circle mr-2 text-danger"></i>Significant (<40)
-              </a>
+              {% endfor %}
               <div class="dropdown-divider"></div>
-              <a class="dropdown-item" href="#">
-                <i class="fas fa-clock mr-2"></i>Recent Assessments
+              <a class="dropdown-item" href="?date_range=month">
+                <i class="fas fa-clock mr-2"></i>Last 30 days
               </a>
             </div>
           </div>
@@ -166,17 +162,9 @@
                   <span class="badge badge-warning px-2 py-1">
                     <i class="fas fa-star mr-1"></i>BOOKMARKED
                   </span>
-                  {% elif HINERecord.score > 73 %}
-                  <span class="badge badge-success px-2 py-1">
-                    <i class="fas fa-check-circle mr-1"></i>NORMAL
-                  </span>
-                  {% elif HINERecord.score >= 40 %}
-                  <span class="badge badge-warning px-2 py-1">
-                    <i class="fas fa-exclamation-triangle mr-1"></i>MODERATE
-                  </span>
                   {% else %}
-                  <span class="badge badge-danger px-2 py-1">
-                    <i class="fas fa-exclamation-circle mr-1"></i>SIGNIFICANT
+                  <span class="badge badge-{% if HINERecord.score_band == 'normal' %}success{% elif HINERecord.score_band == 'significant' %}danger{% else %}warning{% endif %} px-2 py-1">
+                    <i class="fas fa-{% if HINERecord.score_band == 'normal' %}check-circle{% else %}exclamation-triangle{% endif %} mr-1"></i>{{ HINERecord.severity_category|upper }}
                   </span>
                   {% endif %}
                 </td>
@@ -192,7 +180,7 @@
 
                 <td class="text-center align-middle py-3 px-3 d-none d-md-table-cell">
                   <div class="score-display">
-                    <span class="h5 mb-0 font-weight-bold {% if HINERecord.score > 73 %}text-success{% elif HINERecord.score >= 40 %}text-warning{% else %}text-danger{% endif %}">
+                    <span class="h5 mb-0 font-weight-bold {% if HINERecord.score_band == 'normal' %}text-success{% elif HINERecord.score_band == 'significant' %}text-danger{% else %}text-warning{% endif %}">
                       {{ HINERecord.score }}
                     </span>
                     <small class="text-muted d-block">/78</small>
@@ -256,7 +244,7 @@
                         <!-- Previous -->
                         <li class="page-item {% if not hine_record_list.has_previous %}disabled{% endif %}">
                           {% if hine_record_list.has_previous %}
-                            <a class="page-link px-2" href="?page={{ hine_record_list.previous_page_number }}" title="Previous">
+                            <a class="page-link px-2" href="?{{ filter_query }}page={{ hine_record_list.previous_page_number }}" title="Previous">
                               <i class="fas fa-chevron-left"></i>
                             </a>
                           {% else %}
@@ -274,11 +262,11 @@
                             </li>
                           {% elif page_num > hine_record_list.number|add:'-3' and page_num < hine_record_list.number|add:'3' %}
                             <li class="page-item">
-                              <a class="page-link px-2" href="?page={{ page_num }}">{{ page_num }}</a>
+                              <a class="page-link px-2" href="?{{ filter_query }}page={{ page_num }}">{{ page_num }}</a>
                             </li>
                           {% elif page_num == 1 or page_num == hine_record_list.paginator.num_pages %}
                             <li class="page-item">
-                              <a class="page-link px-2" href="?page={{ page_num }}">{{ page_num }}</a>
+                              <a class="page-link px-2" href="?{{ filter_query }}page={{ page_num }}">{{ page_num }}</a>
                             </li>
                           {% elif page_num == hine_record_list.number|add:'-4' or page_num == hine_record_list.number|add:'3' %}
                             <li class="page-item disabled">
@@ -290,7 +278,7 @@
                         <!-- Next -->
                         <li class="page-item {% if not hine_record_list.has_next %}disabled{% endif %}">
                           {% if hine_record_list.has_next %}
-                            <a class="page-link px-2" href="?page={{ hine_record_list.next_page_number }}" title="Next">
+                            <a class="page-link px-2" href="?{{ filter_query }}page={{ hine_record_list.next_page_number }}" title="Next">
                               <i class="fas fa-chevron-right"></i>
                             </a>
                           {% else %}

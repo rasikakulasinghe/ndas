@@ -144,22 +144,10 @@ document.addEventListener('DOMContentLoaded', function() {
     if (scoreField) {
         scoreField.addEventListener('input', function() {
             const value = parseInt(this.value);
-            const feedback = this.parentNode.querySelector('.invalid-feedback');
-            
-            if (isNaN(value) || value < 0 || value > 78) {
-                this.classList.add('is-invalid');
-                if (!feedback) {
-                    const div = document.createElement('div');
-                    div.className = 'invalid-feedback d-block';
-                    div.innerHTML = '<small class="text-danger">HINE score must be between 0 and 78</small>';
-                    this.parentNode.appendChild(div);
-                }
-            } else {
-                this.classList.remove('is-invalid');
-                if (feedback && !feedback.innerHTML.includes('{{ hine_form.score.errors|first }}')) {
-                    feedback.remove();
-                }
-            }
+            const invalid = isNaN(value) || value < 0 || value > 78;
+            NDASEventHandlers.setFieldMessage(
+                this, invalid ? 'HINE score must be between 0 and 78' : ''
+            );
         });
     }
 

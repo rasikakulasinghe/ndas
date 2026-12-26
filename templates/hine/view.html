@@ -76,13 +76,7 @@
             <span class="form-control-plaintext">
               <span class="badge badge-primary score-badge">{{HINERecord.score}}/78</span>
               <small class="text-muted ml-2">
-                {% if HINERecord.score >= 60 %}
-                  (Normal range)
-                {% elif HINERecord.score >= 40 %}
-                  (Moderate concern)
-                {% else %}
-                  (Significant concern)
-                {% endif %}
+                ({{ HINERecord.severity_category }})
               </small>
             </span>
           </div>

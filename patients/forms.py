@@ -1,10 +1,11 @@
 from django import forms
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
+from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 from django.utils import timezone
 import re
-from ndas.custom_codes.validators import validate_birth_weight
+from ndas.custom_codes.validators import is_valid_person_name, validate_birth_weight
 from patients.models import (
     Patient,
     GMAssessment,
@@ -14,7 +15,9 @@ from patients.models import (
     HINEAssessment,
     DevelopmentalAssessment,
     GeneralPaediatricAssessment,
+    IndicationsForGMA,
 )
+from users.models import CustomUser
 from ndas.custom_codes.choice import (
     MODE_OF_DELIVERY,
     GENDER,
@@ -101,6 +104,27 @@ class TimezoneDateTimeMixin:
         return value
 
 
+class PhoneNumberField(forms.CharField):
+    """Accepts "071 234-5678" and stores the number without the separators."""
+
+    def to_python(self, value):
+        value = super().to_python(value)
+        return re.sub(r"[\s\-.()]", "", value) if value else value
+
+    def widget_attrs(self, widget):
+        # max_length limits the stored digits, not the separators being typed.
+        return {**super().widget_attrs(widget), "maxlength": "25"}
+
+
+# Digits with optional separators; the server checks the number itself.
+PHONE_INPUT_PATTERN = r"^\+?[\d\s\-.\(\)]{9,24}$"
+
+
+def is_other_indication(indication):
+    """"Other" is identified by its title, not a database id (ids differ per database)."""
+    return (indication.title or "").strip().lower().startswith("other")
+
+
 class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
     gender = forms.ChoiceField(
         choices=GENDER, widget=forms.Select(attrs={"class": "form-control"})
@@ -170,7 +194,15 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
             "intranatal_hx",
             "postnatal_hx",
             "other_relavent_details",
+            "do_admission",
+            "do_discharge",
+            "problems",
         ]
+
+        field_classes = {
+            "tp_mobile": PhoneNumberField,
+            "tp_lan": PhoneNumberField,
+        }
 
         widgets = {
             "bht": forms.TextInput(
@@ -288,7 +320,7 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
                 attrs={
                     "class": "form-control",
                     "placeholder": "Primary mobile number (e.g., +94712345678)",
-                    "pattern": r"^\+?1?\d{9,15}$",
+                    "pattern": PHONE_INPUT_PATTERN,
                     "title": "Phone number must be entered in format: '+999999999'. Up to 15 digits allowed.",
                     "required": True,
                 }
@@ -297,7 +329,7 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
                 attrs={
                     "class": "form-control",
                     "placeholder": "Landline number (optional)",
-                    "pattern": r"^\+?1?\d{9,15}$",
+                    "pattern": PHONE_INPUT_PATTERN,
                     "title": "Phone number must be entered in format: '+999999999'. Up to 15 digits allowed.",
                 }
             ),
@@ -351,12 +383,30 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
                     "placeholder": "Any other relevant medical information",
                 }
             ),
+            "do_admission": forms.DateTimeInput(
+                attrs={"type": "datetime-local", "class": "form-control"}
+            ),
+            "do_discharge": forms.DateTimeInput(
+                attrs={"type": "datetime-local", "class": "form-control"}
+            ),
+            "problems": forms.Textarea(
+                attrs={
+                    "class": "form-control",
+                    "rows": "3",
+                    "placeholder": "Current medical problems or concerns",
+                }
+            ),
         }
 
     def __init__(self, *args, institution=None, **kwargs):
         """`institution` is the institution a NEW patient will be saved under."""
         super().__init__(*args, **kwargs)
         self.scope_institution_id = getattr(institution, 'pk', None)
+
+    @property
+    def other_indication_ids(self):
+        """Ids of the indications that need the details box, for the page script."""
+        return [i.pk for i in IndicationsForGMA.objects.all() if is_other_indication(i)]
 
     def clean_bht(self):
         """Validate BHT number - FIX 2.1: Using validation mixin"""
@@ -442,7 +492,7 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
                 )
 
             # Check for valid characters (letters, spaces, hyphens, apostrophes)
-            if not re.match(r"^[\w\s\-'\.]+$", baby_name):  # Unicode letters and digits (twins, Sinhala, Tamil)
+            if not is_valid_person_name(baby_name, allow_digits=True):  # digits for twins
                 raise ValidationError(
                     _(
                         "Baby name can only contain letters, numbers, spaces, hyphens, apostrophes, and periods."
@@ -466,7 +516,7 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
                 )
 
             # Check for valid characters
-            if not re.match(r"^[A-Za-z\s\-'\.]+$", mother_name):
+            if not is_valid_person_name(mother_name):
                 raise ValidationError(
                     _(
                         "Mother name can only contain letters, spaces, hyphens, apostrophes, and periods."
@@ -487,7 +537,11 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
             if dob_tob > timezone.now():
                 raise ValidationError(_("Date of birth cannot be in the future."))
 
-            # Check if date is not too far in the past (reasonable limit: 10 years)
+            # Reasonable limit for a new entry: 10 years. An older child whose birth
+            # date is unchanged must stay editable.
+            if self.instance.pk and "dob_tob" not in self.changed_data:
+                return dob_tob
+
             ten_years_ago = timezone.now() - timezone.timedelta(days=365 * 10)
             if dob_tob < ten_years_ago:
                 raise ValidationError(
@@ -521,40 +575,6 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
                 raise ValidationError(_("OFC must be between 20cm and 50cm."))
 
         return ofc
-
-    def clean_tp_mobile(self):
-        """Validate mobile phone number"""
-        tp_mobile = self.cleaned_data.get("tp_mobile")
-        if tp_mobile:
-            # Remove spaces and special characters for validation
-            phone_digits = re.sub(r"[^\d+]", "", tp_mobile)
-
-            # Validate format
-            if not re.match(r"^\+?1?\d{9,15}$", phone_digits):
-                raise ValidationError(
-                    _(
-                        "Phone number must be entered in format: '+999999999'. Up to 15 digits allowed."
-                    )
-                )
-
-        return tp_mobile
-
-    def clean_tp_lan(self):
-        """Validate landline phone number"""
-        tp_lan = self.cleaned_data.get("tp_lan")
-        if tp_lan:
-            # Remove spaces and special characters for validation
-            phone_digits = re.sub(r"[^\d+]", "", tp_lan)
-
-            # Validate format
-            if not re.match(r"^\+?1?\d{9,15}$", phone_digits):
-                raise ValidationError(
-                    _(
-                        "Phone number must be entered in format: '+999999999'. Up to 15 digits allowed."
-                    )
-                )
-
-        return tp_lan
 
     def clean_resustn_note(self):
         """Sanitize resuscitation notes (allows safe HTML)"""
@@ -640,12 +660,8 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
         indecation_for_gma_other = cleaned_data.get("indecation_for_gma_other")
 
         if indecation_for_gma:
-            # "Other" is identified by its title, not a database id (ids differ per database)
-            other_indication_ids = [
-                indication.id for indication in indecation_for_gma
-                if (indication.title or "").strip().lower().startswith("other")
-            ]
-            if other_indication_ids and not indecation_for_gma_other:
+            has_other = any(is_other_indication(i) for i in indecation_for_gma)
+            if has_other and not indecation_for_gma_other:
                 raise ValidationError(
                     {
                         "indecation_for_gma_other": _(
@@ -1028,6 +1044,24 @@ class GeneralPaediatricAssessmentForm(TimezoneDateTimeMixin, forms.ModelForm):
     Form for General Paediatric Assessment (GPA) records with comprehensive
     validation and Bootstrap styling.
     """
+
+    def __init__(self, *args, patient=None, **kwargs):
+        """`patient` is required for a new record; an existing record has its own."""
+        super().__init__(*args, **kwargs)
+        if patient is None and self.instance.patient_id:
+            patient = self.instance.patient
+        # Only the hospital's own active staff may be named, plus whoever is
+        # already saved. Without an institution (Phase 1) there is one staff list.
+        staff = Q(pk__in=[])
+        if patient is not None:
+            staff = Q(is_active=True)
+            if patient.institution_id is not None:
+                staff &= Q(institution_id=patient.institution_id)
+        if self.instance.discharged_authorized_by_id:
+            staff |= Q(pk=self.instance.discharged_authorized_by_id)
+        self.fields["discharged_authorized_by"].queryset = CustomUser.objects.filter(
+            staff
+        ).order_by("username")
 
     def clean_next_assessment_date(self):
         """Validate and make timezone-aware the next assessment date - FIX 2.2"""

@@ -599,7 +599,7 @@ class BookmarkIndicatorTest(BookmarkOwnershipTestBase):
         def search(param, text):
             return self.client.post(reverse('search-results'), {
                 'combo_record_type': 'rtype_pt', 'combo_pt_param_type': param, 'search_text': text,
-            })
+            }, follow=True)
 
         add_url = reverse('bookmark-add', args=[self.patient.pk, 'Patient'])
         for param, text in searches:

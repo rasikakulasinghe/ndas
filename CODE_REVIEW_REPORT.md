@@ -87,7 +87,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 - [x] [Review][Decision] **F-011** Uploading the same archive again duplicates patients who have no identifiers — The page tells the admin to retry, but patients without BHT, NNC, PTC, PC or PIN are always imported again. Options: (a) detect likely duplicates by name, mother, birth time and institution; (b) only warn. Recommended: (a), flagged for review and not skipped silently.
   - Location: `backup/templates/backup/restore_status_partial.html:163,168`; `backup/templates/backup/restore_preview.html:162-163`
   - Severity: medium. Story: CR-02. Source: 05.7.
-- [ ] [Review][Decision] **F-012** Admission, discharge and problem fields cannot be filled in — No form or admin page has them, yet referrals always send the empty dates. Options: (a) add them to the form; (b) remove them. Recommended: (a) if the unit needs these dates.
+- [x] [Review][Decision] **F-012** Admission, discharge and problem fields cannot be filled in — No form or admin page has them, yet referrals always send the empty dates. Options: (a) add them to the form; (b) remove them. Recommended: (a) if the unit needs these dates.
   - Location: `patients/models.py:334,376-389`; `referral/utils.py:74-75`
   - Severity: medium. Story: CR-03. Source: 02.22.
 - [x] [Review][Decision] **F-013** The grace period never ends — `grace_period_end` is stored but never read. Options: (a) treat a past date as EXPIRED; (b) remove the field and keep a manual status. Recommended: (a), and show the date in the edit form.
@@ -187,37 +187,37 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: Matching searches all institutions, but identifiers are unique only within one. The missing patient is reported as "Already exists on this system" and is never restored. Two tests lock in this rule.
   - Fix: Match only against the target institution's patients. Rewrite the two tests and the preview sentence.
   - Severity: high. Story: CR-02. Source: 04.6, 05.2.
-- [ ] [Review][Patch] **F-036** Name search with two or more matches always gives a 500 error [templates/patients/results.html:51]
+- [x] [Review][Patch] **F-036** Name search with two or more matches always gives a 500 error [templates/patients/results.html:51]
   - Location: `templates/patients/results.html:51`; `templates/patients/partials/patients_list.html:49`; `patients/views.py:784-857`
   - Problem: Both templates use the URL name `delete-confirm-patient`, which does not exist.
   - Fix: Remove the dead link, delete the unused partial, use `nnc_no` in place of `clinic_no`, and add a two-match test.
   - Severity: high. Story: CR-03. Source: 01.1, 03.1.
-- [ ] [Review][Patch] **F-037** A patient opened from search shows no assessments, videos or timeline [patients/views.py:724-728,746-750,768-772,792-801,833-842]
+- [x] [Review][Patch] **F-037** A patient opened from search shows no assessments, videos or timeline [patients/views.py:724-728,746-750,768-772,792-801,833-842]
   - Location: `patients/views.py:724-728,746-750,768-772,792-801,833-842`
   - Problem: These branches pass only `patient`, `pgn` and `bookmark`, so every section says nothing is recorded, even when records exist.
   - Fix: Use `redirect("view-patient", pk=patient.pk)` in all five branches.
   - Severity: high. Story: CR-03. Source: 01.2, 03.2.
-- [ ] [Review][Patch] **F-038** The patient list shows a green NORMAL badge for unassessed and DA-abnormal children [templates/patients/manager.html:309,348]
+- [x] [Review][Patch] **F-038** The patient list shows a green NORMAL badge for unassessed and DA-abnormal children [templates/patients/manager.html:309,348]
   - Location: `templates/patients/manager.html:309,348`; `ndas/custom_codes/custom_methods.py:703-706`
   - Problem: The badge checks only GMA and HINE.
   - Fix: Add DA-abnormal and has-any-assessment annotations and a "Not assessed" state.
   - Severity: high. Story: CR-03. Source: 01.16, 03.4.
-- [ ] [Review][Patch] **F-039** Blank birth-history fields are shown as normal findings [templates/patients/partials/patient_view.html:179,183,187]
+- [x] [Review][Patch] **F-039** Blank birth-history fields are shown as normal findings [templates/patients/partials/patient_view.html:179,183,187]
   - Location: `templates/patients/partials/patient_view.html:179,183,187`
   - Problem: Blank values print "No antenatal complications noted", "Normal delivery process" and "Normal postnatal period".
   - Fix: Use "Not recorded". Also remove the sample names in `patient_identification_details.html:26,37`.
   - Severity: high. Story: CR-03. Source: 03.3.
-- [ ] [Review][Patch] **F-040** "Latest" assessment means last typed in, not most recent [patients/models.py:89,103,118,498,511,526,559,572,583,610-633,784]
+- [x] [Review][Patch] **F-040** "Latest" assessment means last typed in, not most recent [patients/models.py:89,103,118,498,511,526,559,572,583,610-633,784]
   - Location: `patients/models.py:89,103,118,498,511,526,559,572,583,610-633,784`
   - Problem: Entering an old paper record after a newer one changes the child's status, badges and recommendations.
   - Fix: Order by assessment date, then id, everywhere.
   - Severity: high. Story: CR-03. Source: 02.6.
-- [ ] [Review][Patch] **F-041** A corrected date of birth leaves stored developmental results wrong [patients/views.py:606-629]
+- [x] [Review][Patch] **F-041** A corrected date of birth leaves stored developmental results wrong [patients/views.py:606-629]
   - Location: `patients/views.py:606-629`; `patients/models.py:453-466,2818`
   - Problem: `is_dx_normal` is not recalculated, so one record can be normal on one page and abnormal on another. A birth date later than existing records is also accepted.
   - Fix: Recalculate in the same transaction and refuse a birth date after the earliest record.
   - Severity: high. Story: CR-03. Source: 01.7, 02.5.
-- [ ] [Review][Patch] **F-042** The discharge authorizer list shows staff of every institution [patients/forms.py:1026-1073]
+- [x] [Review][Patch] **F-042** The discharge authorizer list shows staff of every institution [patients/forms.py:1026-1073]
   - Location: `patients/forms.py:1026-1073`; `patients/views.py:3701-3753`; `templates/gpa_record/add.html:181`; `templates/gpa_record/edit.html:184`
   - Problem: The field has no institution filter. Names leak, and a person from another hospital can be saved as authorizer.
   - Fix: Pass the institution to the form and list only its active users, keeping the saved value on edit.
@@ -232,7 +232,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: "Normal" is preselected, nothing rejects the conflict, and the page then hides the diagnoses.
   - Fix: Remove the default, reject the conflict, and always list the diagnoses.
   - Severity: high. Story: CR-04. Source: 02.11, 13.20.
-- [ ] [Review][Patch] **F-045** The HINE page calls scores of 60 to 73 "Normal range" [templates/hine/view.html:79-80]
+- [x] [Review][Patch] **F-045** The HINE page calls scores of 60 to 73 "Normal range" [templates/hine/view.html:79-80]
   - Location: `templates/hine/view.html:79-80`
   - Problem: The model treats 73 and below as abnormal. The list shows the same record as MODERATE.
   - Fix: Show `HINERecord.severity_category`.
@@ -435,87 +435,87 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: `_fix_references` sets `ReferralSent.patient` to null and deletes `PatientMoveLog` rows. Neither is in the snapshot. The preview says referrals are "left untouched".
   - Fix: Save the affected links and log rows with the snapshot and re-apply them; correct the preview text.
   - Severity: medium. Story: CR-02. Source: 14.9.
-- [ ] [Review][Patch] **F-085** "Discharged" differs between the list, the dashboard and the patient page [patients/models.py:83-85,491-499,784]
+- [x] [Review][Patch] **F-085** "Discharged" differs between the list, the dashboard and the patient page [patients/models.py:83-85,491-499,784]
   - Location: `patients/models.py:83-85,491-499,784`; `patients/views.py:115-117`; `ndas/custom_codes/custom_methods.py:714`
   - Problem: Lists test for any past discharge; the patient page uses the latest CDIC record.
   - Fix: Use the latest record by date everywhere.
   - Severity: medium. Story: CR-03. Source: 01.15, 02.7.
-- [ ] [Review][Patch] **F-086** The patient list never shows which filter is active [templates/patients/manager.html:27-54]
+- [x] [Review][Patch] **F-086** The patient list never shows which filter is active [templates/patients/manager.html:27-54]
   - Location: `templates/patients/manager.html:27-54`; `patients/views.py:270-275`
   - Problem: The template reads `type`; the view passes `filter_type` and `filter_label`. A filtered list looks complete.
   - Fix: Use the names the view passes and assert on rendered HTML.
   - Severity: medium. Story: CR-03. Source: 01.17, 03.8.
-- [ ] [Review][Patch] **F-087** Clinic-number search rejects the recommended format [ndas/custom_codes/validators.py:351-361]
+- [x] [Review][Patch] **F-087** Clinic-number search rejects the recommended format [ndas/custom_codes/validators.py:351-361]
   - Location: `ndas/custom_codes/validators.py:351-361`; `patients/views.py:756`
   - Problem: `NNC/123/2023` can be saved but not searched, because the check allows digits only.
   - Fix: Use the BHT pattern for NNC, and align PIN with the form.
   - Severity: medium. Story: CR-03. Source: 01.18.
-- [ ] [Review][Patch] **F-088** "Today" filters start at 05:30 local time [patients/views.py:1403-1406,2534-2537,2635-2638,2979-2982,3063-3066,3398-3401,3510-3513]
+- [x] [Review][Patch] **F-088** "Today" filters start at 05:30 local time [patients/views.py:1403-1406,2534-2537,2635-2638,2979-2982,3063-3066,3398-3401,3510-3513]
   - Location: `patients/views.py:1403-1406,2534-2537,2635-2638,2979-2982,3063-3066,3398-3401,3510-3513`
   - Problem: `timezone.now()` is UTC, so `.replace(hour=0)` is not local midnight.
   - Fix: Use `timezone.localtime()` in one shared helper.
   - Severity: medium. Story: CR-03. Source: 01.19.
-- [ ] [Review][Patch] **F-089** Timeline ages are wrong near month, year and day limits [patients/timeline_utils.py:92-114,285-289]
+- [x] [Review][Patch] **F-089** Timeline ages are wrong near month, year and day limits [patients/timeline_utils.py:92-114,285-289]
   - Location: `patients/timeline_utils.py:92-114,285-289`
   - Problem: It uses 365-day years, 30-day months and time of day.
   - Fix: Compare local dates and reuse `relativedelta`.
   - Severity: medium. Story: CR-03. Source: 01.20.
-- [ ] [Review][Patch] **F-090** Dashboard "More info" gives a 500 error [patients/views.py:3684-3686]
+- [x] [Review][Patch] **F-090** Dashboard "More info" gives a 500 error [patients/views.py:3684-3686]
   - Location: `patients/views.py:3684-3686`; `templates/patients/index.html:50`
   - Problem: The view `print` has an empty body.
   - Fix: Link to `manage-patients` and delete the view and route.
   - Severity: medium. Story: CR-03. Source: 01.21, 03.7.
-- [ ] [Review][Patch] **F-091** The HINE and DA age and score filters return wrong rows [patients/views.py:2969-3001,3054-3085,3384-3394,3497-3506]
+- [x] [Review][Patch] **F-091** The HINE and DA age and score filters return wrong rows [patients/views.py:2969-3001,3054-3085,3384-3394,3497-3506]
   - Location: `patients/views.py:2969-3001,3054-3085,3384-3394,3497-3506`
   - Problem: HINE scores 60-73 are in no band. The DA age filter joins digits, so "3 months and 2 days" becomes 32.
   - Fix: Define the bands once on the model; expose a numeric age in months.
   - Severity: medium. Story: CR-03. Source: 01.5, 01.6, 13.15.
-- [ ] [Review][Patch] **F-092** A patient older than 10 years cannot be edited [patients/forms.py:490-495]
+- [x] [Review][Patch] **F-092** A patient older than 10 years cannot be edited [patients/forms.py:490-495]
   - Location: `patients/forms.py:490-495`
   - Problem: The birth-date limit runs on every edit.
   - Fix: Apply it only to new patients or when the date changes.
   - Severity: medium. Story: CR-03. Source: 02.14.
-- [ ] [Review][Patch] **F-093** Sinhala and Tamil names are rejected [patients/forms.py:445,469]
+- [x] [Review][Patch] **F-093** Sinhala and Tamil names are rejected [patients/forms.py:445,469]
   - Location: `patients/forms.py:445,469`
   - Problem: Mother's name allows ASCII only. The baby-name pattern refuses vowel signs; I confirmed this with two names.
   - Fix: Share one Unicode name rule that includes combining marks.
   - Severity: medium. Story: CR-03. Source: 02.17, 11.incidental.
-- [ ] [Review][Patch] **F-094** "Other" GMA indication depends on database id 27, and its details are never shown [templates/patients/add.html:534]
+- [x] [Review][Patch] **F-094** "Other" GMA indication depends on database id 27, and its details are never shown [templates/patients/add.html:534]
   - Location: `templates/patients/add.html:534`; `templates/patients/edit.html:539`; `templates/patients/partials/patient_view.html:246-258`
   - Problem: If "Other" has another id, the required details box stays hidden and the form cannot be saved. The saved text appears only on the edit form.
   - Fix: Pass the ids by title rule from the form; show the text on the patient page.
   - Severity: medium. Story: CR-03. Source: 03.5, 03.6.
-- [ ] [Review][Patch] **F-095** The Recommendations box appears empty [patients/models.py:791-800]
+- [x] [Review][Patch] **F-095** The Recommendations box appears empty [patients/models.py:791-800]
   - Location: `patients/models.py:791-800`; `templates/patients/partials/patient_view.html:102`
   - Problem: `getRC` returns a non-empty list even when nothing is due.
   - Fix: Return an empty value when nothing is due and evaluate it once.
   - Severity: medium. Story: CR-03. Source: 02.27, 03.12.
-- [ ] [Review][Patch] **F-096** The developmental result is shown as "True" or "False" [patients/models.py:641]
+- [x] [Review][Patch] **F-096** The developmental result is shown as "True" or "False" [patients/models.py:641]
   - Location: `patients/models.py:641`; `templates/patients/partials/patient_view.html:270`
   - Problem: The badge is also always green.
   - Fix: Return "Normal" or "Abnormal" and set the colour from it.
   - Severity: medium. Story: CR-03. Source: 02.28, 03.13.
-- [ ] [Review][Patch] **F-097** Date of birth and BHT are blank on attachment and video lists [templates/attachment/manager.html:151,160]
+- [x] [Review][Patch] **F-097** Date of birth and BHT are blank on attachment and video lists [templates/attachment/manager.html:151,160]
   - Location: `templates/attachment/manager.html:151,160`; `templates/video/manager.html:145,154,218`
   - Problem: The templates use `patient.dob` and `patient.bht_no`, which do not exist.
   - Fix: Use `dob_tob` and `bht`.
   - Severity: medium. Story: CR-03. Source: 03.14, 13.10.
-- [ ] [Review][Patch] **F-098** Filters on a user's own bookmark page do nothing [patients/views.py:1737-1760]
+- [x] [Review][Patch] **F-098** Filters on a user's own bookmark page do nothing [patients/views.py:1737-1760]
   - Location: `patients/views.py:1737-1760`
   - Problem: The view reads only `page`, but the page header says the filter is applied.
   - Fix: Share the filter code with `bookmark_manager`.
   - Severity: medium. Story: CR-03. Source: 03.15.
-- [ ] [Review][Patch] **F-099** Patient names are written to log files [patients/views.py:549-553,1024,1059,1228,2369,2796,3200,3651,3970]
+- [x] [Review][Patch] **F-099** Patient names are written to log files [patients/views.py:549-553,1024,1059,1228,2369,2796,3200,3651,3970]
   - Location: `patients/views.py:549-553,1024,1059,1228,2369,2796,3200,3651,3970`
   - Problem: Names and BHT stay in rotated logs, outside access control.
   - Fix: Log ids only.
   - Severity: medium. Story: CR-03. Source: 01.24.
-- [ ] [Review][Patch] **F-100** Dashboard charts count assessments as patients and plot births as admissions [ndas/custom_codes/custom_methods.py:89,104-106,161-187]
+- [x] [Review][Patch] **F-100** Dashboard charts count assessments as patients and plot births as admissions [ndas/custom_codes/custom_methods.py:89,104-106,161-187]
   - Location: `ndas/custom_codes/custom_methods.py:89,104-106,161-187`
   - Problem: One child with two abnormal GMAs counts twice. The admissions chart groups by `dob_tob`.
   - Fix: Count distinct patients. Use the registration date or rename the chart.
   - Severity: medium. Story: CR-03. Source: 09.14, 09.15.
-- [ ] [Review][Patch] **F-101** Gestation of 43-44 weeks cannot be entered [ndas/custom_codes/choice.py (POG_WKS)]
+- [x] [Review][Patch] **F-101** Gestation of 43-44 weeks cannot be entered [ndas/custom_codes/choice.py (POG_WKS)]
   - Location: `ndas/custom_codes/choice.py (POG_WKS)`
   - Problem: The choices stop at 42; the validator, help text and docs say 44.
   - Fix: Add 43 and 44, or correct the stated range.
@@ -968,22 +968,22 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: It tests only `applied`, not `start` or `end`.
   - Fix: Test all three, or pass the normalised filter from the view.
   - Severity: low. Story: CR-02. Source: 05.9.
-- [ ] [Review][Patch] **F-191** Small patient-page faults [templates/bookmark/view.html:146]
+- [x] [Review][Patch] **F-191** Small patient-page faults [templates/bookmark/view.html:146]
   - Location: `templates/bookmark/view.html:146`; `templates/bookmark/add.html:137,164`; `templates/bookmark/edit.html:134,161`; `templates/hine/add.html:160`; `templates/patients/index.html:237`; `templates/bookmark/manager.html:163,416`; `templates/attachment/manager.html:100-106`
   - Problem: Bookmark creation date is blank; corrected title and score errors stay on screen; "View All" never appears; type lists omit GPA, document and other.
   - Fix: Use `created_at`; mark script messages with a class; compare counts; build lists from the choices.
   - Severity: low. Story: CR-03. Source: 03.16, 03.17, 03.18, 03.20, 13.32. **Type lists: recheck first.**
-- [ ] [Review][Patch] **F-192** Unpublished help articles can be opened by id [patients/views.py:1357-1359]
+- [x] [Review][Patch] **F-192** Unpublished help articles can be opened by id [patients/views.py:1357-1359]
   - Location: `patients/views.py:1357-1359`
   - Problem: The detail view does not check `is_active`.
   - Fix: Filter on `is_active=True`.
   - Severity: low. Story: CR-03. Source: 01.22.
-- [ ] [Review][Patch] **F-193** List pages run queries whose results are not used [patients/views.py:1418-1430,2576-2588,2996-3008,3419-3431]
+- [x] [Review][Patch] **F-193** List pages run queries whose results are not used [patients/views.py:1418-1430,2576-2588,2996-3008,3419-3431]
   - Location: `patients/views.py:1418-1430,2576-2588,2996-3008,3419-3431`; `ndas/custom_codes/custom_methods.py:690-695`
   - Problem: Statistics and prefetches run on every load and no template reads them.
   - Fix: Drop them, and annotate the latest diagnosis.
   - Severity: low. Story: CR-03. Source: 01.23.
-- [ ] [Review][Patch] **F-194** Two form details do not work [patients/models.py:236,1712-1729]
+- [x] [Review][Patch] **F-194** Two form details do not work [patients/models.py:236,1712-1729]
   - Location: `patients/models.py:236,1712-1729`; `patients/forms.py:526-557`
   - Problem: The default delivery mode is not a valid choice, phone cleaning returns the uncleaned value, and `file_size_display` is defined twice.
   - Fix: Use the real choice value, return the digits, delete the first property.

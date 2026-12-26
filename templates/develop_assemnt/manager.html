@@ -182,7 +182,7 @@
                     {{ DARecord.patient.baby_name|default:"Unnamed" }}
                   </div>
                   <small class="d-block d-lg-none text-muted mt-1">
-                    {{ DARecord.date_of_assessment|date:"M d, Y"|default:"-" }} • Age: {{ DARecord.getAssessmentAgeInMonths }}mo
+                    {{ DARecord.date_of_assessment|date:"M d, Y"|default:"-" }} • Age: {{ DARecord.getAssessmentAgeInMonths }}
                   </small>
                 </td>
 
@@ -196,16 +196,7 @@
                 <td
                   class="align-middle py-3 px-3 d-none d-lg-table-cell"
                 >
-                  <span class="badge badge-info px-2 py-1">{{ DARecord.getAssessmentAgeInMonths }}mo</span>
-                  <br><small class="text-muted">
-                    {% with months=DARecord.getAssessmentAgeInMonths %}
-                      {% if months < 12 %}
-                        {{ months }} month{{ months|pluralize }}
-                      {% else %}
-                        {% widthratio months 12 1 %} year{{ months|pluralize }}
-                      {% endif %}
-                    {% endwith %}
-                  </small>
+                  <span class="badge badge-info px-2 py-1">{{ DARecord.getAssessmentAgeInMonths }}</span>
                 </td>
 
                 <td

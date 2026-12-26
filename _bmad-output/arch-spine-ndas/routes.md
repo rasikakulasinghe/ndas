@@ -25,7 +25,6 @@ How to read it:
 |---|---|---|---|---|---|
 | `/test-js-fixes/` | `test-js-fixes` | `TemplateView` | see note | any | - |
 | `/` | `home` | `dashboard` | login | any | - |
-| `/print/` | `print` | `print` | login | any | - |
 | `/manager/patient/` | `manage-patients` | `patient_manager` | login | GET | - |
 | `/manager/patient/normal/` | `manage-patients-diagnosis-normal` | `RedirectView` | see note | any | - |
 | `/manager/patient/<str:filter_type>/` | `manage-patients-filtered` | `patient_manager` | login | GET | - |

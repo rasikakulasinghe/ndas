@@ -9,7 +9,6 @@ urlpatterns = [
 
     # URLs for patients operations
     path("", views.dashboard, name='home'),
-    path("print/", views.print, name='print'),
 
     # Unified patient manager with filter type
     path("manager/patient/", views.patient_manager, {'filter_type': 'all'}, name='manage-patients'),

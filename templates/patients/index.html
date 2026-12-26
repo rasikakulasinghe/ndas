@@ -16,7 +16,6 @@
 <section class="content">
 
     <div class="container-fluid">
-{{getCorrectedAge}}
     <div class="card bg-info mb-3">
       <div class="card-header">
         <h3 class="card-title">
@@ -47,7 +46,7 @@
           <div class="icon">
           <i class="ion ion-bag"></i>
           </div>
-          <a href="{% url 'print' %}" class="small-box-footer">More info <i class="fas fa-arrow-circle-right"></i></a>
+          <a href="{% url 'manage-patients' %}" class="small-box-footer">More info <i class="fas fa-arrow-circle-right"></i></a>
           </div>
         </div>
         
@@ -89,9 +88,9 @@
                 <div class="col"><b>HINE</b></div>
                 <div class="col"><b>DA</b></div>
                 <div class="w-100"></div>
-                <div class="col">{{dx_gm_assessments_count}}</div>
-                <div class="col">{{dx_hine_assessments_count}}</div>
-                <div class="col">{{dx_da_assessments_count}}</div>
+                <div class="col">{{ diagnosis_data_all.GMA }}</div>
+                <div class="col">{{ diagnosis_data_all.HINE }}</div>
+                <div class="col">{{ diagnosis_data_all.DA }}</div>
               </div>
             </div>
           <hr>
@@ -138,7 +137,7 @@
       
       <div class="card">
         <div class="card-header">
-        <h3 class="card-title">Admissions</h3>
+        <h3 class="card-title">New patients registered per month</h3>
         <div class="card-tools">
             
         {% comment %} <ul class="nav nav-pills ml-auto">
@@ -234,7 +233,7 @@
                       </li>
                       {% endfor %}
                   </ul>
-                  {% if Patients_new_list_10 > 10 %}<div class="clearfix"><hr><a href="{% url 'manage-patients-new' %}" target="_blank" class="float-right">View All</a></div>{% endif %}
+                  {% if patients_new_count > 5 %}<div class="clearfix"><hr><a href="{% url 'manage-patients-new' %}" target="_blank" class="float-right">View All</a></div>{% endif %}
                   {% else %}No new patients{% endif %}
           </div>
         </div>
@@ -293,15 +292,15 @@
           data: {
             {% comment %}
               labels/data are server-formatted month strings ("Jan 2026") and
-              integer counts (custom_methods.get_admissions_data_barchart) —
+              integer counts (custom_methods.get_registrations_data_barchart) —
               never user-entered text, so |safe here doesn't expose free-text
               XSS. Kept as-is rather than escapejs'd per-item to preserve the
               JS array/number literal syntax.
             {% endcomment %}
-            labels: {{ bar_chart_monthly_admissions.labels|safe }},
+            labels: {{ bar_chart_monthly_registrations.labels|safe }},
             datasets: [{
-              label: 'Admissions',
-              data: {{ bar_chart_monthly_admissions.data|safe }},
+              label: 'Patients registered',
+              data: {{ bar_chart_monthly_registrations.data|safe }},
               borderWidth: 1
             }]
 

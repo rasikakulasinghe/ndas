@@ -99,9 +99,9 @@
         <div class="col-md-2 mb-2">
           <select name="type" class="form-control">
             <option value="">All Types</option>
-            <option value="video" {% if type == "video" %}selected{% endif %}>Videos</option>
-            <option value="image" {% if type == "image" %}selected{% endif %}>Images</option>
-            <option value="pdf" {% if type == "pdf" %}selected{% endif %}>PDF Documents</option>
+            {% for value, label in attachment_types %}
+            <option value="{{ value }}" {% if type == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
             <option value="bookmarked" {% if type == "bookmarked" %}selected{% endif %}>Bookmarked</option>
           </select>
         </div>
@@ -148,7 +148,7 @@
           </div>
           <div class="col">
             <h5 class="mb-1 font-weight-bold">{{ patient.baby_name }}</h5>
-            <div class="small text-muted">DOB: {{ patient.dob|date:'M d, Y' }} | Gender: {{ patient.get_gender_display }}</div>
+            <div class="small text-muted">DOB: {{ patient.dob_tob|date:'M d, Y' }} | Gender: {{ patient.get_gender_display }}</div>
           </div>
           <div class="col-auto text-right">
             <span class="badge badge-dark px-3 py-2" style="font-size: 1rem;">Disk No: {{ patient.disk_no|default:'N/A' }}</span>
@@ -157,7 +157,7 @@
         <div class="row mt-2">
           <div class="col">
             <div class="d-flex flex-wrap">
-              {% if patient.bht_no %}<span class="badge badge-primary">BHT: {{ patient.bht_no }}</span>{% endif %}
+              {% if patient.bht %}<span class="badge badge-primary">BHT: {{ patient.bht }}</span>{% endif %}
               {% if patient.nnc_no %}<span class="badge badge-success">NNC: {{ patient.nnc_no }}</span>{% endif %}
               {% if patient.pin %}<span class="badge badge-warning">PIN: {{ patient.pin }}</span>{% endif %}
               {% if patient.ptc_no %}<span class="badge badge-info">PTC: {{ patient.ptc_no }}</span>{% endif %}

@@ -77,7 +77,9 @@ erDiagram
 ## Rules the tables do not show
 
 - `bht`, `nnc_no`, `ptc_no`, `pc_no` and `pin` are each unique within an institution. A second constraint covers patients with no institution.
-- Gestation accepts 20 to 44 weeks by validator, but the choice list offers 20 to 42.
+- Gestation is 20 to 44 weeks, in the validator and in the choice list.
+- A birth date cannot move past the patient's earliest dated record. `Patient.save()` recalculates the stored developmental results when it changes.
+- Admission, discharge and problems are optional. Neither date can be in the future or before the day of birth, and discharge cannot be before admission.
 - Birth weight is 200 to 8000 g; APGAR 0 to 10; HINE 0 to 78.
 - `User.save()` sets `user_type` to `SUPERADMIN` for superusers. `QuerySet.update()` skips that.
 - `Subscription` is one global record, used only when multi-institution mode is off.
