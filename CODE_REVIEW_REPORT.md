@@ -90,7 +90,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 - [ ] [Review][Decision] **F-012** Admission, discharge and problem fields cannot be filled in — No form or admin page has them, yet referrals always send the empty dates. Options: (a) add them to the form; (b) remove them. Recommended: (a) if the unit needs these dates.
   - Location: `patients/models.py:334,376-389`; `referral/utils.py:74-75`
   - Severity: medium. Story: CR-03. Source: 02.22.
-- [ ] [Review][Decision] **F-013** The grace period never ends — `grace_period_end` is stored but never read. Options: (a) treat a past date as EXPIRED; (b) remove the field and keep a manual status. Recommended: (a), and show the date in the edit form.
+- [x] [Review][Decision] **F-013** The grace period never ends — `grace_period_end` is stored but never read. Options: (a) treat a past date as EXPIRED; (b) remove the field and keep a manual status. Recommended: (a), and show the date in the edit form.
   - Location: `institution/models.py:23`; `institution/middleware.py:158-193`
   - Severity: medium. Story: CR-06. Source: 10.3.
 - [ ] [Review][Decision] **F-014** A read-only (GRACE) institution can send new referrals — The exemption covers all of `/referral/`, but its comment covers only referrals already open. Options: (a) block new referrals; (b) allow them and correct the text. Recommended: (a).
@@ -272,7 +272,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: The key is the login cookie's value, so a viewer can act as that user.
   - Fix: Remove `session_key` from the pages and the search, or mask it.
   - Severity: high. Story: CR-05. Source: 07.12. **Recheck first.**
-- [ ] [Review][Patch] **F-053** Subscription limits are skipped on all /institution/ pages [institution/middleware.py:75-76,134-138]
+- [x] [Review][Patch] **F-053** Subscription limits are skipped on all /institution/ pages [institution/middleware.py:75-76,134-138]
   - Location: `institution/middleware.py:75-76,134-138`
   - Problem: An admin of a GRACE institution can still add accounts and change settings; an EXPIRED one keeps this area.
   - Fix: Run the subscription check there too for non-superadmins; add GRACE and EXPIRED tests.
@@ -640,42 +640,42 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: This setting can lock out every normal user.
   - Fix: Set `last_edit_by` and log an admin action.
   - Severity: medium. Story: CR-05. Source: 07.22. **Recheck first.**
-- [ ] [Review][Patch] **F-126** A successful patient move ends on a 404 page [institution/views.py:677]
+- [x] [Review][Patch] **F-126** A successful patient move ends on a 404 page [institution/views.py:677]
   - Location: `institution/views.py:677`
   - Problem: The super admin still views the old institution, so the redirect target is hidden.
   - Fix: Redirect to `manage-patients`, or switch institution first. Follow the redirect in the test.
   - Severity: medium. Story: CR-06. Source: 10.1.
-- [ ] [Review][Patch] **F-127** A missing logo file blocks every edit of the institution [institution/forms.py:219-233,258-272]
+- [x] [Review][Patch] **F-127** A missing logo file blocks every edit of the institution [institution/forms.py:219-233,258-272]
   - Location: `institution/forms.py:219-233,258-272`
   - Problem: `hasattr(logo, 'size')` reads the disk and raises `FileNotFoundError`.
   - Fix: Check only new uploads, in one shared mixin.
   - Severity: medium. Story: CR-06. Source: 10.4.
-- [ ] [Review][Patch] **F-128** The active institution is unknown on /institution/ pages [institution/middleware.py:75-76]
+- [x] [Review][Patch] **F-128** The active institution is unknown on /institution/ pages [institution/middleware.py:75-76]
   - Location: `institution/middleware.py:75-76`; `institution/context_processors.py`; `templates/src/navbar.html:107`; `templates/institution/admin_dashboard.html:21`
   - Problem: Branding, the bell and the "viewing as" banner disappear.
   - Fix: Resolve the institution there without enforcing it.
   - Severity: medium. Story: CR-06. Source: 10.8, 14.5.
-- [ ] [Review][Patch] **F-129** Admin dashboard buttons never appear [templates/institution/admin_dashboard.html:12-13,32,37]
+- [x] [Review][Patch] **F-129** Admin dashboard buttons never appear [templates/institution/admin_dashboard.html:12-13,32,37]
   - Location: `templates/institution/admin_dashboard.html:12-13,32,37`
   - Problem: Tags outside a block are ignored in a child template.
   - Fix: Use the `url` tag inside each link.
   - Severity: medium. Story: CR-06. Source: 10.6.
-- [ ] [Review][Patch] **F-130** The "Active" checkbox does not show its state [templates/institution/edit.html:84-89]
+- [x] [Review][Patch] **F-130** The "Active" checkbox does not show its state [templates/institution/edit.html:84-89]
   - Location: `templates/institution/edit.html:84-89`; `institution/forms.py`
   - Problem: The widget class does not match the Bootstrap markup, so an active institution can look inactive.
   - Fix: Use the class `custom-control-input`.
   - Severity: medium. Story: CR-06. Source: 10.7. **Confirm in a browser.**
-- [ ] [Review][Patch] **F-131** Onboarding accepts invalid admin data and unsafe slugs [institution/forms.py:32-41,62-81,105-111]
+- [x] [Review][Patch] **F-131** Onboarding accepts invalid admin data and unsafe slugs [institution/forms.py:32-41,62-81,105-111]
   - Location: `institution/forms.py:32-41,62-81,105-111`; `institution/media_move.py:75-77`
   - Problem: Phone numbers and usernames are not checked. A long slug breaks uploads, and `pending` is reserved.
   - Fix: Add the model validators, limit slugs to about 50 characters and refuse `pending`.
   - Severity: medium. Story: CR-06. Source: 10.9, 10.10.
-- [ ] [Review][Patch] **F-132** repair_moved_patient_media reports success when files remain [institution/management/commands/repair_moved_patient_media.py:51-63]
+- [x] [Review][Patch] **F-132** repair_moved_patient_media reports success when files remain [institution/management/commands/repair_moved_patient_media.py:51-63]
   - Location: `institution/management/commands/repair_moved_patient_media.py:51-63`
   - Problem: `not_removed` is never read, so the old institution may still open the file.
   - Fix: Print those paths, exit with an error, and count only full repairs.
   - Severity: medium. Story: CR-06. Source: 10.11.
-- [ ] [Review][Patch] **F-133** Move and switch logs break the audit rules [institution/models.py:59-106]
+- [x] [Review][Patch] **F-133** Move and switch logs break the audit rules [institution/models.py:59-106]
   - Location: `institution/models.py:59-106`; `institution/views.py:103-108,239-240,633-647,922-923`
   - Problem: Deleting an institution erases it from the log, and the author fields are not set.
   - Fix: Store institution ids and names; set the author fields; correct the docstring.
@@ -1008,12 +1008,12 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: Both run in single-institution mode, and their messages already differ.
   - Fix: Keep one and call it from the other.
   - Severity: low. Story: CR-05. Source: 07.24.
-- [ ] [Review][Patch] **F-199** Wrong text and duplicate messages on institution pages [templates/institution/superadmin_patient_move.html:96]
+- [x] [Review][Patch] **F-199** Wrong text and duplicate messages on institution pages [templates/institution/superadmin_patient_move.html:96]
   - Location: `templates/institution/superadmin_patient_move.html:96`; `templates/institution/edit.html:72`; `templates/institution/settings.html:60`; `templates/institution/add.html:23`; `templates/institution/selector.html:35`; `templates/institution/superadmin_reports.html:23`
   - Problem: The move page says referrals finish first, but the move is immediate. GIF is offered but refused. Messages appear twice.
   - Fix: Correct the text and remove the four local message blocks.
   - Severity: low. Story: CR-06. Source: 10.15, 10.16, 14.13.
-- [ ] [Review][Patch] **F-200** Migration 0007 loses switch times and 0002 can lose files [institution/migrations/0007_institutionswitchlog_add_timestamped_mixin.py:22-76]
+- [x] [Review][Patch] **F-200** Migration 0007 loses switch times and 0002 can lose files [institution/migrations/0007_institutionswitchlog_add_timestamped_mixin.py:22-76]
   - Location: `institution/migrations/0007_institutionswitchlog_add_timestamped_mixin.py:22-76`; `institution/migrations/0002_default_institution_data.py:88-200`
   - Problem: This matters only for databases that are not migrated yet. Migrated ones can recover times only from a backup.
   - Fix: Copy `switched_at` first; move files by old and new name pairs. Skip this if every database is migrated.

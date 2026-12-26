@@ -16,6 +16,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill
 from openpyxl.utils import get_column_letter
 
+from ndas.custom_codes.choice import SubscriptionStatus
 from ndas.custom_codes.custom_methods import escape_excel_formula, escape_excel_row
 from patients.models import (
     Patient, GMAssessment, HINEAssessment,
@@ -1056,7 +1057,7 @@ class ExcelReportGenerator:
             ws.append(self.sanitize_row([
                 inst.name,
                 inst.slug,
-                inst.subscription_status,
+                inst.current_subscription_status,
                 inst.is_active,
                 inst.patient_count,
                 inst.user_count,
@@ -1086,7 +1087,7 @@ class ExcelReportGenerator:
             ws_inst.cell(
                 row=1, column=1, value=escape_excel_formula(f'{inst.name} — Summary')
             ).font = Font(bold=True, size=12)
-            ws_inst.cell(row=2, column=1, value=f'Subscription: {inst.get_subscription_status_display()}')
+            ws_inst.cell(row=2, column=1, value=f'Subscription: {SubscriptionStatus(inst.current_subscription_status).label}')
             ws_inst.cell(row=3, column=1, value=f'Slug: {inst.slug}')
 
             # Assessment summary table

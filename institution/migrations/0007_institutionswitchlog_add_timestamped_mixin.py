@@ -1,12 +1,11 @@
 # Manually written migration for F2 adversarial fix.
 # Upgrades InstitutionSwitchLog to inherit TimeStampedModel + UserTrackingMixin:
-#   - Removes switched_at (replaced by created_at from TimeStampedModel)
-#   - Adds created_at, updated_at (TimeStampedModel)
+#   - Renames switched_at to created_at (TimeStampedModel), which keeps the times
+#   - Adds updated_at (TimeStampedModel)
 #   - Adds added_by, last_edit_by (UserTrackingMixin)
 #   - Updates Meta.ordering and Meta.indexes to use created_at
 
 import django.db.models.deletion
-import django.utils.timezone
 from django.conf import settings
 from django.db import migrations, models
 
@@ -18,16 +17,20 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        # Add created_at with a one-off default of timezone.now for existing rows
-        migrations.AddField(
+        # Remove old index on (user, switched_at) before renaming switched_at
+        migrations.RemoveIndex(
+            model_name="institutionswitchlog",
+            name="institution_user_id_88b3ef_idx",
+        ),
+        migrations.RenameField(
+            model_name="institutionswitchlog",
+            old_name="switched_at",
+            new_name="created_at",
+        ),
+        migrations.AlterField(
             model_name="institutionswitchlog",
             name="created_at",
-            field=models.DateTimeField(
-                auto_now_add=True,
-                default=django.utils.timezone.now,
-                verbose_name="Created At",
-            ),
-            preserve_default=False,
+            field=models.DateTimeField(auto_now_add=True, verbose_name="Created At"),
         ),
         # Add updated_at
         migrations.AddField(
@@ -63,16 +66,6 @@ class Migration(migrations.Migration):
                 to=settings.AUTH_USER_MODEL,
                 verbose_name="Last Edited By",
             ),
-        ),
-        # Remove old index on (user, switched_at) BEFORE dropping switched_at column
-        migrations.RemoveIndex(
-            model_name="institutionswitchlog",
-            name="institution_user_id_88b3ef_idx",
-        ),
-        # Remove switched_at (replaced by created_at)
-        migrations.RemoveField(
-            model_name="institutionswitchlog",
-            name="switched_at",
         ),
         # Update Meta ordering to use created_at
         migrations.AlterModelOptions(

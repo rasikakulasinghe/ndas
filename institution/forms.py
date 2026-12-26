@@ -10,12 +10,18 @@ from django.conf import settings as django_settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import UploadedFile
 
 from institution.models import Institution
 from ndas.custom_codes.choice import Position, UserType
-from ndas.custom_codes.validators import sanitize_text_input, image_extension_validation
+from ndas.custom_codes.validators import (
+    image_extension_validation, sanitize_text_input, validate_phone_number,
+)
 
 User = get_user_model()
+
+# The slug is part of every upload path, which holds 100 characters in all.
+SLUG_MAX_LENGTH = 50
 
 
 class InstitutionOnboardingForm(forms.Form):
@@ -30,14 +36,14 @@ class InstitutionOnboardingForm(forms.Form):
         }),
     )
     institution_slug = forms.SlugField(
-        max_length=100,
+        max_length=SLUG_MAX_LENGTH,
         label="Slug (URL identifier)",
         widget=forms.TextInput(attrs={
             'class': 'form-control',
             'placeholder': 'e.g. city-general',
             'id': 'id_institution_slug',
         }),
-        help_text="Lowercase, hyphens only. Auto-populated from name. Immutable after creation.",
+        help_text="Lowercase, hyphens only, at most 50 characters. Auto-populated from name. Immutable after creation.",
     )
     institution_short_name = forms.CharField(
         max_length=10,
@@ -65,6 +71,7 @@ class InstitutionOnboardingForm(forms.Form):
     admin_username = forms.CharField(
         max_length=150,
         label="Admin Username",
+        validators=[User.username_validator],
         widget=forms.TextInput(attrs={'class': 'form-control'}),
     )
     admin_email = forms.EmailField(
@@ -72,9 +79,10 @@ class InstitutionOnboardingForm(forms.Form):
         widget=forms.EmailInput(attrs={'class': 'form-control'}),
     )
     admin_mobile = forms.CharField(
-        max_length=20,
+        max_length=15,
         label="Admin Mobile",
-        widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': '+94 77 xxx xxxx'}),
+        validators=[validate_phone_number],
+        widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'e.g. +94771234567'}),
     )
     admin_position = forms.ChoiceField(
         choices=Position.choices,
@@ -104,6 +112,9 @@ class InstitutionOnboardingForm(forms.Form):
 
     def clean_institution_slug(self):
         slug = self.cleaned_data['institution_slug'].lower()
+        if slug == 'pending':
+            # The media folder of patients without an institution
+            raise forms.ValidationError("This slug is reserved. Choose another identifier.")
         if Institution.objects.filter(slug=slug).exists():
             raise forms.ValidationError(
                 "This slug is already taken. Choose a unique identifier."
@@ -196,7 +207,24 @@ class InstitutionClinicianForm(forms.ModelForm):
         return user
 
 
-class InstitutionSettingsForm(forms.ModelForm):
+class LogoUploadMixin:
+    """Check a newly uploaded logo. The stored one is not read: its file may be missing."""
+
+    def clean_logo(self):
+        logo = self.cleaned_data.get('logo')
+        if isinstance(logo, UploadedFile):
+            max_size = getattr(django_settings, 'FILE_UPLOAD_LIMITS', {}).get(
+                'IMAGE_MAX_SIZE', 10 * 1024 * 1024
+            )
+            if logo.size > max_size:
+                raise forms.ValidationError(
+                    f"Logo file size must not exceed {max_size // (1024 * 1024)}MB."
+                )
+            image_extension_validation(logo)
+        return logo
+
+
+class InstitutionSettingsForm(LogoUploadMixin, forms.ModelForm):
     """
     Form for institution admin to update logo and display name (Story 3.3 — FR58).
     Slug is NOT editable (immutable after creation).
@@ -216,37 +244,26 @@ class InstitutionSettingsForm(forms.ModelForm):
     def clean_name(self):
         return sanitize_text_input(self.cleaned_data['name'])
 
-    def clean_logo(self):
-        logo = self.cleaned_data.get('logo')
-        if logo and hasattr(logo, 'size'):
-            max_size = getattr(django_settings, 'FILE_UPLOAD_LIMITS', {}).get(
-                'IMAGE_MAX_SIZE', 10 * 1024 * 1024
-            )
-            if logo.size > max_size:
-                raise forms.ValidationError(
-                    f"Logo file size must not exceed {max_size // (1024 * 1024)}MB."
-                )
-            try:
-                image_extension_validation(logo)
-            except Exception as e:
-                raise forms.ValidationError(str(e))
-        return logo
 
 
-class SuperadminInstitutionEditForm(forms.ModelForm):
+class SuperadminInstitutionEditForm(LogoUploadMixin, forms.ModelForm):
     """SUPERADMIN: edit any institution's profile by pk."""
 
     class Meta:
         model = Institution
-        fields = ['name', 'short_name', 'logo', 'is_active', 'subscription_status']
+        fields = ['name', 'short_name', 'logo', 'is_active', 'subscription_status', 'grace_period_end']
         widgets = {
             'name': forms.TextInput(attrs={'class': 'form-control'}),
             'short_name': forms.TextInput(attrs={
                 'class': 'form-control', 'placeholder': 'e.g. LRH',
             }),
             'logo': forms.ClearableFileInput(attrs={'class': 'form-control-file'}),
-            'is_active': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'is_active': forms.CheckboxInput(attrs={'class': 'custom-control-input'}),
             'subscription_status': forms.Select(attrs={'class': 'form-control'}),
+            # A date input accepts only ISO dates as its value
+            'grace_period_end': forms.DateInput(
+                format='%Y-%m-%d', attrs={'class': 'form-control', 'type': 'date'},
+            ),
         }
 
     def clean_name(self):
@@ -254,19 +271,3 @@ class SuperadminInstitutionEditForm(forms.ModelForm):
 
     def clean_short_name(self):
         return sanitize_text_input(self.cleaned_data['short_name']).upper()
-
-    def clean_logo(self):
-        logo = self.cleaned_data.get('logo')
-        if logo and hasattr(logo, 'size'):
-            max_size = getattr(django_settings, 'FILE_UPLOAD_LIMITS', {}).get(
-                'IMAGE_MAX_SIZE', 10 * 1024 * 1024
-            )
-            if logo.size > max_size:
-                raise forms.ValidationError(
-                    f"Logo file size must not exceed {max_size // (1024 * 1024)}MB."
-                )
-            try:
-                image_extension_validation(logo)
-            except Exception as e:
-                raise forms.ValidationError(str(e))
-        return logo

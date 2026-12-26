@@ -17,19 +17,6 @@
     </div>
   </div>
 
-  {% if messages %}
-  <div class="row">
-    <div class="col-12">
-      {% for message in messages %}
-      <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %} alert-dismissible fade show">
-        {{ message }}
-        <button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>
-      </div>
-      {% endfor %}
-    </div>
-  </div>
-  {% endif %}
-
   <!-- ── STEP 1: PREVIEW ──────────────────────────────────────────────────── -->
   {% if step == 'preview' %}
   <div class="row justify-content-center">
@@ -93,7 +80,7 @@
           <div class="alert alert-warning mt-3 mb-0 small">
             <i class="fas fa-exclamation-triangle mr-1"></i>
             This patient has <strong>{{ impact.open_referral_count }} open referral(s)</strong>.
-            Active referrals will continue to their conclusion before the move takes full effect.
+            The move takes effect at once. Open referrals stay with the sending institution.
           </div>
           {% endif %}
         </div>

@@ -9,9 +9,6 @@
 {% endpage_header %}
 {% endblock content_header %}
 
-{% url 'institution:institution-clinician-list' as clinician_url %}
-{% url 'institution:institution-settings' as settings_url %}
-
 {% block main_content %}
 <div class="container-fluid">
 
@@ -29,16 +26,12 @@
   {# Action bar #}
   <div class="row mb-3">
     <div class="col-12">
-      {% if clinician_url %}
-      <a href="{{ clinician_url }}" class="btn btn-primary btn-sm mr-2">
+      <a href="{% url 'institution:institution-clinician-list' %}" class="btn btn-primary btn-sm mr-2">
         <i class="fas fa-users mr-1"></i>Manage Clinicians
       </a>
-      {% endif %}
-      {% if settings_url %}
-      <a href="{{ settings_url }}" class="btn btn-secondary btn-sm">
+      <a href="{% url 'institution:institution-settings' %}" class="btn btn-secondary btn-sm">
         <i class="fas fa-cog mr-1"></i>Institution Settings
       </a>
-      {% endif %}
     </div>
   </div>
 

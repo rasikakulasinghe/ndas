@@ -55,6 +55,7 @@ def institution_selector(request):
 
     # Clear active institution context — being on the selector means no institution is selected
     request.session.pop('active_institution_id', None)
+    request.institution = None
 
     # Aggregate all institutions with user count, patient count, last activity
     # CustomUser.institution related_name='users' → Count('users')
@@ -100,10 +101,14 @@ def institution_switch(request, institution_id):
 
     # Persistent audit trail — failure must never block the switch
     try:
+        previous = Institution.objects.filter(pk=previous_id).first()
         InstitutionSwitchLog.objects.create(
             user=request.user,
+            added_by=request.user,
+            last_edit_by=request.user,
             institution=institution,
             previous_institution_id=previous_id,
+            previous_institution_name=previous.name if previous else '',
             ip_address=get_ip_address(request),
         )
     except Exception as e:
@@ -237,6 +242,7 @@ def superadmin_institution_edit(request, institution_id):
         instance=institution,
     )
     if request.method == 'POST' and form.is_valid():
+        form.instance.last_edit_by = request.user
         form.save()
         logger.info(
             "SUPERADMIN '%s' edited institution '%s' (id=%d)",
@@ -635,6 +641,8 @@ def superadmin_patient_move(request, patient_id):
                     from_institution=source_institution,
                     to_institution=destination,
                     moved_by=request.user,
+                    added_by=request.user,
+                    last_edit_by=request.user,
                     notes=f"Patient moved by SUPERADMIN '{request.user.username}'"
                 )
                 # Create audit log record scoped to DESTINATION institution
@@ -643,6 +651,8 @@ def superadmin_patient_move(request, patient_id):
                     from_institution=source_institution,
                     to_institution=destination,
                     moved_by=request.user,
+                    added_by=request.user,
+                    last_edit_by=request.user,
                     notes=f"Patient received from '{source_institution.name if source_institution else '?'}' by SUPERADMIN '{request.user.username}'"
                 )
 
@@ -674,7 +684,9 @@ def superadmin_patient_move(request, patient_id):
                 "These original files could not be removed and may still be reachable "
                 f"by the previous institution: {', '.join(media_move.not_removed)}"
             )
-        return redirect('view-patient', pk=patient.id)
+        # Not the patient's page: the active institution is still the source,
+        # which can no longer open this patient.
+        return redirect('manage-patients')
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -703,7 +715,6 @@ def institution_admin_dashboard(request):
     if user_type != UserType.ADMIN:
         return redirect('home')
 
-    # /institution/ URLs are middleware-exempt, so fall back to user's institution
     institution = _get_admin_institution(request)
     if institution is None:
         return redirect('home')
@@ -772,7 +783,9 @@ def institution_admin_dashboard(request):
 def _get_admin_institution(request):
     """
     Resolve institution for ADMIN views.
-    /institution/ URLs are middleware-exempt, so fall back to user.institution.
+
+    The fallback is for MULTI_INSTITUTION_ENABLED=False, when the middleware
+    sets no request.institution, and for a super admin who has selected none.
     """
     return getattr(request, 'institution', None) or getattr(request.user, 'institution', None)
 
@@ -920,6 +933,7 @@ def institution_settings(request):
     if request.method == 'POST':
         form = InstitutionSettingsForm(request.POST, request.FILES, instance=institution)
         if form.is_valid():
+            form.instance.last_edit_by = request.user
             form.save()
             logger.info(
                 "User '%s' updated settings for institution '%s'",

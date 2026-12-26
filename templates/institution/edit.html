@@ -69,7 +69,7 @@
               {% if form.logo.errors %}
               <div class="text-danger small">{{ form.logo.errors.0 }}</div>
               {% endif %}
-              <small class="form-text text-muted">JPG, PNG, or GIF. Maximum 10 MB.</small>
+              <small class="form-text text-muted">JPG or PNG. Maximum 10 MB.</small>
             </div>
 
             <div class="form-group">
@@ -78,6 +78,18 @@
               {% if form.subscription_status.errors %}
               <div class="text-danger small">{{ form.subscription_status.errors.0 }}</div>
               {% endif %}
+            </div>
+
+            <div class="form-group">
+              <label class="font-weight-bold" for="{{ form.grace_period_end.id_for_label }}">Grace Period End</label>
+              {{ form.grace_period_end }}
+              {% if form.grace_period_end.errors %}
+              <div class="text-danger small">{{ form.grace_period_end.errors.0 }}</div>
+              {% endif %}
+              <small class="form-text text-muted">
+                Last day of read-only access, used only with the Grace status. From the next day the
+                institution counts as expired and its users are locked out. Leave empty for no end date.
+              </small>
             </div>
 
             <div class="form-group">

@@ -29,19 +29,6 @@
     </div>
   </div>
 
-  {% if messages %}
-  <div class="row">
-    <div class="col-12">
-      {% for message in messages %}
-      <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %} alert-dismissible fade show">
-        {{ message }}
-        <button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>
-      </div>
-      {% endfor %}
-    </div>
-  </div>
-  {% endif %}
-
   <!-- Institution Cards Grid -->
   <div class="row">
     {% for inst in institutions %}
@@ -60,14 +47,14 @@
           <strong class="text-truncate" title="{{ inst.name }}">{{ inst.name }}</strong>
           {% if not inst.is_active %}
             <span class="badge badge-secondary">Deactivated</span>
-          {% elif inst.subscription_status == 'ACTIVE' %}
+          {% elif inst.current_subscription_status == 'ACTIVE' %}
             <span class="badge badge-success">ACTIVE</span>
-          {% elif inst.subscription_status == 'GRACE' %}
+          {% elif inst.current_subscription_status == 'GRACE' %}
             <span class="badge badge-warning text-dark">GRACE</span>
-          {% elif inst.subscription_status == 'EXPIRED' %}
+          {% elif inst.current_subscription_status == 'EXPIRED' %}
             <span class="badge badge-danger">EXPIRED</span>
           {% else %}
-            <span class="badge badge-secondary">{{ inst.subscription_status }}</span>
+            <span class="badge badge-secondary">{{ inst.current_subscription_status }}</span>
           {% endif %}
         </div>
         <div class="card-body py-2">

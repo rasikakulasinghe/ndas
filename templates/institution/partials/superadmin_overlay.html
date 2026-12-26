@@ -8,11 +8,11 @@
     <i class="fas fa-user-shield mr-2" style="color:#ffc107;"></i>
     <span class="mr-2">SUPERADMIN &mdash; viewing as:</span>
     <strong style="color:#ffc107;">{{ active_institution.name }}</strong>
-    {% if active_institution.subscription_status == 'ACTIVE' %}
+    {% if active_institution.current_subscription_status == 'ACTIVE' %}
       <span class="badge badge-success ml-2" style="font-size:0.7rem;">ACTIVE</span>
-    {% elif active_institution.subscription_status == 'GRACE' %}
+    {% elif active_institution.current_subscription_status == 'GRACE' %}
       <span class="badge badge-warning ml-2" style="font-size:0.7rem;">GRACE</span>
-    {% elif active_institution.subscription_status == 'EXPIRED' %}
+    {% elif active_institution.current_subscription_status == 'EXPIRED' %}
       <span class="badge badge-danger ml-2" style="font-size:0.7rem;">EXPIRED</span>
     {% endif %}
   </div>

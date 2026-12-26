@@ -17,19 +17,6 @@
     </div>
   </div>
 
-  {% if messages %}
-  <div class="row">
-    <div class="col-12">
-      {% for message in messages %}
-      <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %} alert-dismissible fade show">
-        {{ message }}
-        <button type="button" class="close" data-dismiss="alert"><span>&times;</span></button>
-      </div>
-      {% endfor %}
-    </div>
-  </div>
-  {% endif %}
-
   {% if form.non_field_errors %}
   <div class="alert alert-danger">
     {% for error in form.non_field_errors %}
@@ -113,6 +100,7 @@
                 <div class="form-group">
                   <label for="{{ form.admin_last_name.id_for_label }}">Last Name</label>
                   {{ form.admin_last_name }}
+                  {% if form.admin_last_name.errors %}<div class="text-danger small mt-1">{{ form.admin_last_name.errors.0 }}</div>{% endif %}
                 </div>
               </div>
             </div>
@@ -204,7 +192,9 @@
       .replace(/[^a-z0-9\s-]/g, '')
       .trim()
       .replace(/\s+/g, '-')
-      .replace(/-+/g, '-');
+      .replace(/-+/g, '-')
+      .slice(0, slugInput.maxLength)
+      .replace(/-$/, '');
     slugInput.value = slug;
   });
   slugInput.addEventListener('input', function(){

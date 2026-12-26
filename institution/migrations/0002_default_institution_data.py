@@ -83,159 +83,75 @@ def migrate_to_default_institution(apps, schema_editor):
         ).update(institution=default_institution)
         logger.info(f"[Migration 0002] Assigned {user_count} users to {default_slug}")
 
-        # ── Step F: Update Video file path references in DB ───────────────────
-        _migrate_video_paths(Video, default_slug)
-
-        # ── Step G: Update Attachment file path references in DB ──────────────
-        _migrate_attachment_paths(Attachment, default_slug)
-
-    # ── Step H: Move physical files on disk (OUTSIDE transaction) ────────────
-    # File system operations cannot be rolled back — run after DB commit
-    media_root = str(settings.MEDIA_ROOT)
-    _move_physical_video_files(Video, default_slug, media_root)
-    _move_physical_attachment_files(Attachment, default_slug, media_root)
-
-
-def _migrate_video_paths(Video, default_slug):
-    """
-    Update Video.video_file DB field to use institution-partitioned path.
-
-    Old path pattern: 'videos/{year}/{month}/{filename}'
-    New path pattern: '{default_slug}/videos/{year}/{month}/{filename}'
-
-    If old path does NOT start with 'videos/', prefix with '{slug}/videos/' as fallback.
-    Already-migrated paths (starting with '{slug}/') are left unchanged (idempotent).
-    """
-    updated = 0
-    for video in Video.objects.all().only('pk', 'video_file'):
-        old_name = video.video_file.name if video.video_file else ''
-        if not old_name or old_name.startswith(f'{default_slug}/'):
-            continue  # Already migrated or empty
-
-        if old_name.startswith('videos/'):
-            # Replace 'videos/' prefix with '{slug}/videos/'
-            new_name = f"{default_slug}/videos/{old_name[len('videos/'):]}"
-        else:
-            # Unknown prefix: just put under {slug}/videos/
-            new_name = f"{default_slug}/videos/{os.path.basename(old_name)}"
-
-        Video.objects.filter(pk=video.pk).update(video_file=new_name)
-        updated += 1
-    logger.info(f"[Migration 0002] Updated {updated} video file paths to {default_slug}/videos/")
-
-
-def _migrate_attachment_paths(Attachment, default_slug):
-    """
-    Update Attachment.attachment DB field to use institution-partitioned path.
-
-    Old path pattern: 'attachments/{filename}'
-    New path pattern: '{default_slug}/attachments/{filename}'
-
-    Already-migrated paths are left unchanged (idempotent).
-    """
-    updated = 0
-    for att in Attachment.objects.all().only('pk', 'attachment'):
-        old_name = att.attachment.name if att.attachment else ''
-        if not old_name or old_name.startswith(f'{default_slug}/'):
-            continue  # Already migrated or empty
-
-        if old_name.startswith('attachments/'):
-            new_name = f"{default_slug}/attachments/{old_name[len('attachments/'):]}"
-        else:
-            new_name = f"{default_slug}/attachments/{os.path.basename(old_name)}"
-
-        Attachment.objects.filter(pk=att.pk).update(attachment=new_name)
-        updated += 1
-    logger.info(f"[Migration 0002] Updated {updated} attachment file paths to {default_slug}/attachments/")
-
-
-def _move_physical_video_files(Video, default_slug, media_root):
-    """
-    Move physical video files from old paths to institution-partitioned paths on disk.
-
-    Resilient: failures are logged as warnings, not raised — migration has already committed.
-    """
-    moved, skipped, failed = 0, 0, 0
-    for video in Video.objects.all().only('pk', 'video_file'):
-        new_name = video.video_file.name if video.video_file else ''
-        if not new_name:
-            continue
-
-        # Derive old name: reverse the path migration
-        # New: '{slug}/videos/...' → Old: 'videos/...'
-        if new_name.startswith(f'{default_slug}/videos/'):
-            old_relative = 'videos/' + new_name[len(f'{default_slug}/videos/'):]
-        else:
-            skipped += 1
-            continue
-
-        old_path = os.path.join(media_root, old_relative)
-        new_path = os.path.join(media_root, new_name)
-
-        if not os.path.exists(old_path):
-            skipped += 1
-            continue  # File not on this server (may be prod with separate storage)
-
-        if os.path.exists(new_path):
-            skipped += 1
-            continue  # Already moved
-
-        try:
-            os.makedirs(os.path.dirname(new_path), exist_ok=True)
-            shutil.move(old_path, new_path)
-            moved += 1
-        except OSError as e:
-            logger.warning(f"[Migration 0002] Could not move video file {old_path} -> {new_path}: {e}")
-            failed += 1
-
-    logger.info(f"[Migration 0002] Video files: moved={moved}, skipped={skipped}, failed={failed}")
-    if failed > 0:
-        logger.warning(
-            f"[Migration 0002] {failed} video file(s) could not be moved. "
-            f"DB references are correct; run 'python manage.py fix_media_paths' manually to relocate files."
+        # ── Step F: Update the file names in the database ─────────────────────
+        pairs = (
+            _rename_records(Video, 'video_file', 'videos', default_slug)
+            + _rename_records(Attachment, 'attachment', 'attachments', default_slug)
         )
 
+    # ── Step G: Move the files on disk ───────────────────────────────────────
+    # A file move cannot be rolled back, and a migration is one transaction, so
+    # the files wait for its commit.
+    transaction.on_commit(
+        lambda: _move_files(pairs, str(settings.MEDIA_ROOT)),
+        using=schema_editor.connection.alias,
+    )
 
-def _move_physical_attachment_files(Attachment, default_slug, media_root):
-    """
-    Move physical attachment files from old paths to institution-partitioned paths on disk.
-    """
-    moved, skipped, failed = 0, 0, 0
-    for att in Attachment.objects.all().only('pk', 'attachment'):
-        new_name = att.attachment.name if att.attachment else ''
-        if not new_name:
-            continue
 
-        if new_name.startswith(f'{default_slug}/attachments/'):
-            old_relative = 'attachments/' + new_name[len(f'{default_slug}/attachments/'):]
+def _rename_records(model, field, folder, slug):
+    """
+    Put every file name of `model` under '{slug}/{folder}/' in the database.
+
+    '{folder}/2024/x' becomes '{slug}/{folder}/2024/x'. From any other folder only
+    the file name is kept, with a number added if that name is taken. Names
+    already under '{slug}/' are left unchanged. Returns (old name, new name) pairs.
+    """
+    names = {name for name in model.objects.values_list(field, flat=True) if name}
+    taken = {name for name in names if name.startswith(f'{slug}/')}
+    pairs = []
+    # Names that keep their subfolders first, so that a number goes to the others
+    for old_name in sorted(names - taken, key=lambda n: (not n.startswith(f'{folder}/'), n)):
+        if old_name.startswith(f'{folder}/'):
+            tail = old_name[len(folder) + 1:]
         else:
-            skipped += 1
-            continue
+            tail = os.path.basename(old_name)
+        root, ext = os.path.splitext(tail)
+        new_name, number = f'{slug}/{folder}/{tail}', 1
+        while new_name in taken:
+            new_name, number = f'{slug}/{folder}/{root}_{number}{ext}', number + 1
+        taken.add(new_name)
+        model.objects.filter(**{field: old_name}).update(**{field: new_name})
+        pairs.append((old_name, new_name))
+    logger.info(f"[Migration 0002] Renamed {len(pairs)} file name(s) to {slug}/{folder}/")
+    return pairs
 
-        old_path = os.path.join(media_root, old_relative)
+
+def _move_files(pairs, media_root):
+    """
+    Move the files on disk to follow their records. Never overwrites a file, and
+    never raises OSError: the database has already committed. Every file that is
+    not where its record says is named in a warning.
+    """
+    moved = failed = 0
+    for old_name, new_name in pairs:
+        old_path = os.path.join(media_root, old_name)
         new_path = os.path.join(media_root, new_name)
-
-        if not os.path.exists(old_path):
-            skipped += 1
-            continue
-
-        if os.path.exists(new_path):
-            skipped += 1
-            continue
-
         try:
+            if os.path.exists(new_path):
+                if not os.path.exists(old_path):
+                    continue  # already moved
+                raise FileExistsError(f"'{new_name}' already exists")
             os.makedirs(os.path.dirname(new_path), exist_ok=True)
             shutil.move(old_path, new_path)
             moved += 1
         except OSError as e:
-            logger.warning(f"[Migration 0002] Could not move attachment {old_path} -> {new_path}: {e}")
+            logger.warning(f"[Migration 0002] Could not move '{old_name}' to '{new_name}': {e}")
             failed += 1
-
-    logger.info(f"[Migration 0002] Attachment files: moved={moved}, skipped={skipped}, failed={failed}")
-    if failed > 0:
+    logger.info(f"[Migration 0002] Files: moved={moved}, failed={failed}")
+    if failed:
         logger.warning(
-            f"[Migration 0002] {failed} attachment file(s) could not be moved. "
-            f"DB references are correct; files can be relocated manually."
+            f"[Migration 0002] {failed} file(s) were not moved. The database holds the new "
+            f"names; move each file listed above by hand."
         )
 
 

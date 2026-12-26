@@ -97,10 +97,13 @@ class MigrationPathHelperTest(TestCase):
         """Load helper functions from the 0002 migration (digit-prefixed module)."""
         import importlib
         mod = importlib.import_module('institution.migrations.0002_default_institution_data')
-        return mod._migrate_video_paths, mod._migrate_attachment_paths
+        return (
+            lambda model, slug: mod._rename_records(model, 'video_file', 'videos', slug),
+            lambda model, slug: mod._rename_records(model, 'attachment', 'attachments', slug),
+        )
 
     def test_migration_helper_video_path_old_prefix(self):
-        """_migrate_video_paths converts 'videos/...' to '{slug}/videos/...'"""
+        """_rename_records converts 'videos/...' to '{slug}/videos/...'"""
         _migrate_video_paths, _ = self._load_migration_helpers()
 
         from django.apps import apps
@@ -121,7 +124,7 @@ class MigrationPathHelperTest(TestCase):
         )
 
     def test_migration_helper_attachment_path_old_prefix(self):
-        """_migrate_attachment_paths converts 'attachments/...' to '{slug}/attachments/...'"""
+        """_rename_records converts 'attachments/...' to '{slug}/attachments/...'"""
         _, _migrate_attachment_paths = self._load_migration_helpers()
 
         # Use bulk_create to bypass Attachment.save() / full_clean() which validates the file exists

@@ -165,7 +165,7 @@ All entries are `[ADOPTED]`: the code already follows them, except where [Open q
 ### AD-103 — Middleware settles the tenant before any view
 - **Binds:** all
 - **Prevents:** views that each invent their own tenant or subscription check.
-- **Rule:** `InstitutionContextMiddleware` sets `request.institution`: the user's own institution, or `session['active_institution_id']` for a super admin. It logs out users whose institution is missing, inactive or `EXPIRED`, and blocks non-GET requests during `GRACE` (except `/referral/`). `RestoreWriteGuardMiddleware` runs after it (AD-111). The middleware order in `ndas/settings.py` is fixed.
+- **Rule:** `InstitutionContextMiddleware` sets `request.institution`: the user's own institution, or `session['active_institution_id']` for a super admin. It logs out users whose institution is missing, inactive or `EXPIRED`, and blocks non-GET requests during `GRACE` (except `/referral/`). `GRACE` counts as `EXPIRED` after `grace_period_end` (`Institution.current_subscription_status`). `/institution/` pages follow the same rules, except that a super admin may open them with no active institution. `RestoreWriteGuardMiddleware` runs after it (AD-111). The middleware order in `ndas/settings.py` is fixed.
 
 ### AD-104 — All media passes through an authorizing view
 - **Binds:** all file features and deployments
@@ -424,3 +424,4 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 | 2026-12-24 | `b9962f8` | Media delivery through `MEDIA_SERVE_MODE`, false `clean` scan results reset, infected files refused, inline PDF preview. Settled: OQ-1 (Django sends the bytes on cPanel, so `X-Accel-Redirect` is not needed), OQ-2 (the Normal filter works), OQ-8 (Close Referral posts from a form with a CSRF token). Added OQ-10 |
 | 2026-12-25 | `9f30147` | Without Redis, sessions are read from the database only, so a session ended by one worker ends in all of them. Settled: OQ-9 (`CLAUDE.md` lists `RatelimitMiddleware`, `AGENTS.md` no longer says `db.sqlite3` is tracked, and `DEPLOYMENT.md` describes the current Redis cache and session settings) |
 | 2026-12-26 | `a191d00` | Backup and restore after the code review (CR-02): write guard during a full restore, change check before the delete, shared archives for super admins only, matching per institution, committed marker for full restores |
+| 2026-12-26 | `8ce36bd` | Institutions and subscriptions after the code review (CR-06): subscription rules and tenant on `/institution/` pages, grace period end enforced, move and switch logs keep institution ids and names |

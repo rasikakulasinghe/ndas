@@ -29,6 +29,7 @@
 - source_plan: none
   summary: Fix story CR-06 (Institutions and subscriptions) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-013. Fix: F-053, F-126, F-127, F-128, F-129, F-130, F-131, F-132, F-133, F-199, F-200.
+  status: done 2026-12-26, see `_bmad-output/cr-06-institutions-subscriptions-result.md`
 - source_plan: none
   summary: Fix story CR-07 (Referrals and notifications) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-014. Fix: F-054, F-055, F-056, F-057, F-058, F-059, F-134, F-135, F-136, F-137, F-138, F-139, F-140, F-141, F-201.

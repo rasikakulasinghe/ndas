@@ -189,8 +189,8 @@ class PatientMoveFlowTest(TestCase):
         self.assertTrue(all(log.from_institution == self.source for log in logs))
         self.assertTrue(all(log.to_institution == self.dest for log in logs))
 
-    def test_move_redirects_to_patient_view(self):
-        """After move, user is redirected to the patient view."""
+    def test_move_redirects_to_patient_list(self):
+        """The active institution is still the source, which cannot open the patient."""
         response = self.client.post(self.url, {
             'step': 'execute',
             'destination_institution_id': self.dest.pk,
@@ -198,7 +198,7 @@ class PatientMoveFlowTest(TestCase):
         })
         self.assertRedirects(
             response,
-            reverse('view-patient', args=[self.patient.pk]),
+            reverse('manage-patients'),
             fetch_redirect_response=False,
         )
 
@@ -346,7 +346,7 @@ class PatientMoveMediaTest(MediaMoveMixin, TestCase):
         response = self.move()
 
         self.assertRedirects(
-            response, reverse('view-patient', args=[self.patient.pk]),
+            response, reverse('manage-patients'),
             fetch_redirect_response=False,
         )
         self.assertEqual(self.files(), {

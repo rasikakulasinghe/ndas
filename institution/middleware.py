@@ -25,7 +25,6 @@ EXEMPT_URLS = [
     '/static/',
     '/media/',
     '/admin/',
-    '/institution/',  # No context needed, but institution access is still checked (see process_request)
 ]
 
 NO_INSTITUTION_MESSAGE = (
@@ -72,9 +71,6 @@ class InstitutionContextMiddleware(MiddlewareMixin):
         if not hasattr(request, 'user') or not request.user.is_authenticated:
             return None
 
-        if request.path.startswith('/institution/'):
-            return self._check_institution_access(request)
-
         if any(request.path.startswith(url) for url in EXEMPT_URLS):
             return None
 
@@ -89,7 +85,10 @@ class InstitutionContextMiddleware(MiddlewareMixin):
         user_type = getattr(request.user, 'user_type', UserType.USER)
 
         if user_type == UserType.SUPERADMIN:
-            return self._resolve_superadmin_context(request, Institution)
+            response = self._resolve_superadmin_context(request, Institution)
+            # These pages include the selector itself, so they open without an
+            # active institution.
+            return None if request.path.startswith('/institution/') else response
         else:
             return self._resolve_user_context(request)
 
@@ -157,7 +156,7 @@ class InstitutionContextMiddleware(MiddlewareMixin):
 
         from ndas.custom_codes.choice import SubscriptionStatus
 
-        sub_status = request.institution.subscription_status
+        sub_status = request.institution.current_subscription_status
 
         if sub_status == SubscriptionStatus.EXPIRED:
             from django.contrib.auth import logout as auth_logout

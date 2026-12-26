@@ -16,7 +16,7 @@ from backup import restore_liveness
 from backup.job_lock import ACTIVE_STATUSES, resolved_institution_ids
 from backup.models import BackupJob
 from backup.restore_apply import is_date_scoped
-from ndas.custom_codes.choice import BackupJobScopeType, BackupJobType
+from ndas.custom_codes.choice import BackupJobScopeType, BackupJobType, UserType
 
 SAFE_METHODS = ('GET', 'HEAD', 'OPTIONS', 'TRACE')
 
@@ -75,8 +75,13 @@ class RestoreWriteGuardMiddleware:
     @staticmethod
     def _institution(request):
         """The institution this request can change; None for a super admin who has
-        selected none. `/institution/` pages have no `request.institution`: there an
-        institution admin still changes only their own, a super admin any."""
+        selected none, and for a super admin on an `/institution/` page: those
+        change any institution, whichever one is active."""
+        user = request.user
+        if request.path.startswith('/institution/') and (
+            user.is_superuser or user.user_type == UserType.SUPERADMIN
+        ):
+            return None
         institution = getattr(request, 'institution', None)
         if institution is None and not request.user.is_superuser:
             institution = request.user.institution

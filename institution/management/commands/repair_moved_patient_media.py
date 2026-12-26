@@ -9,7 +9,7 @@ such file under the patient's current institution.
     manage.py repair_moved_patient_media            # dry run: lists patients
     manage.py repair_moved_patient_media --apply    # moves the files
 """
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from institution.media_move import PATIENT_FILE_FIELDS, PatientMediaMove
@@ -39,7 +39,7 @@ class Command(BaseCommand):
             Patient.objects.filter(institution__isnull=False)
             .filter(move_logs__isnull=False).distinct().select_related('institution')
         )
-        found = fixed = 0
+        found = fixed = left_behind = 0
         for patient in patients:
             count = _misplaced(patient)
             if not count:
@@ -56,8 +56,18 @@ class Command(BaseCommand):
             except BaseException:
                 media_move.undo()
                 raise
-            fixed += 1
             for name in media_move.missing:
                 self.stderr.write(f"  missing on disk, name left unchanged: {name}")
+            for name in media_move.not_removed:
+                self.stderr.write(f"  moved, but the old copy could not be removed: {name}")
+            left_behind += len(media_move.not_removed)
+            if not media_move.missing and not media_move.not_removed:
+                fixed += 1
         verb = "repaired" if apply_changes else "need repair (dry run; use --apply)"
         self.stdout.write(self.style.SUCCESS(f"{fixed if apply_changes else found} patient(s) {verb}."))
+        if left_behind:
+            # A rerun cannot find them: the records already name the new files
+            raise CommandError(
+                f"{left_behind} old file(s) listed above may still be reachable by the "
+                "previous institution. Delete them from the media folder by hand."
+            )

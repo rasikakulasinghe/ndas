@@ -6,7 +6,7 @@
 
 {% block content_header %}
 {% page_header accent="secondary" title="Superadmin Dashboard" %}
-  <span class="badge badge-pill badge-light border">{% if active_institution %}{{ active_institution.name }}{% else %}NDAS Network{% endif %}</span>
+  <span class="badge badge-pill badge-light border">NDAS Network</span>
   <ol class="breadcrumb">
     <li class="breadcrumb-item active">Superadmin Dashboard</li>
   </ol>
@@ -19,7 +19,7 @@
   <div class="card bg-info mb-3">
     <div class="card-header">
       <h3 class="card-title">
-        {% if active_institution %}{{ active_institution.name }}{% else %}NDAS Network{% endif %}
+        NDAS Network
       </h3>
       <div class="card-tools">
         <small class="text-white">Neurodevelopmental Assessment System</small>
@@ -129,14 +129,14 @@
                     <br><small class="text-muted">{{ row.institution.slug }}</small>
                   </td>
                   <td>
-                    {% if row.institution.subscription_status == 'ACTIVE' %}
+                    {% if row.institution.current_subscription_status == 'ACTIVE' %}
                       <span class="badge badge-success">ACTIVE</span>
-                    {% elif row.institution.subscription_status == 'GRACE' %}
+                    {% elif row.institution.current_subscription_status == 'GRACE' %}
                       <span class="badge badge-warning">GRACE</span>
-                    {% elif row.institution.subscription_status == 'EXPIRED' %}
+                    {% elif row.institution.current_subscription_status == 'EXPIRED' %}
                       <span class="badge badge-danger">EXPIRED</span>
                     {% else %}
-                      <span class="badge badge-secondary">{{ row.institution.subscription_status }}</span>
+                      <span class="badge badge-secondary">{{ row.institution.current_subscription_status }}</span>
                     {% endif %}
                   </td>
                   <td class="text-center">{{ row.patient_count }}</td>

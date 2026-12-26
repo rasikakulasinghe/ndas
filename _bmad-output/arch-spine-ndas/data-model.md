@@ -68,7 +68,7 @@ erDiagram
 | Entity | States |
 |---|---|
 | Referral | `PENDING` → `REPLIED` → `CLOSED`; may close from either earlier state |
-| Institution subscription | `ACTIVE`, `GRACE` (read-only), `EXPIRED` (locked out) |
+| Institution subscription | `ACTIVE`, `GRACE` (read-only), `EXPIRED` (locked out). `GRACE` counts as `EXPIRED` after `grace_period_end` |
 | BackupJob | `pending` → `running` → `completed` or `failed` |
 | RestoreUpload | `validating` → `validated` → `confirmed` → `applying` → `applied`; or `rejected` or `failed`. A restore that failed without changing data returns to `confirmed` |
 | Problem | `active`, `chronic`, `inactive`, `resolved`, in any order |
@@ -475,12 +475,12 @@ Constraints: `restore_one_validating_per_user`, `restore_confirmed_has_snapshot`
 | Field | Type | Null | Rules |
 |---|---|---|---|
 | `name` | Char(255) |  | unique; indexed |
-| `slug` | Slug(100) |  | unique; indexed |
+| `slug` | Slug(100) |  | unique; indexed; new ones at most 50 characters, not `pending` |
 | `short_name` | Char(10) |  |  |
 | `logo` | Image(100) | yes |  |
 | `subscription_status` | Char(20) |  | one of ACTIVE, GRACE, EXPIRED |
 | `subscription_start` | Date | yes |  |
-| `grace_period_end` | Date | yes |  |
+| `grace_period_end` | Date | yes | last day of `GRACE`; empty means no end |
 | `is_active` | Boolean |  | indexed |
 | `created_by` | FK → CustomUser | yes | SET_NULL |
 
@@ -491,6 +491,8 @@ Constraints: `restore_one_validating_per_user`, `restore_confirmed_has_snapshot`
 | `patient` | FK → Patient |  | CASCADE |
 | `from_institution` | FK → Institution | yes | SET_NULL |
 | `to_institution` | FK → Institution | yes | SET_NULL |
+| `from_institution_ref`, `to_institution_ref` | Integer | yes | ids that outlive the institution; set by `save()` |
+| `from_institution_name`, `to_institution_name` | Char(255) |  | names at the time; set by `save()` |
 | `moved_by` | FK → CustomUser | yes | SET_NULL |
 | `notes` | Text |  |  |
 
@@ -500,7 +502,9 @@ Constraints: `restore_one_validating_per_user`, `restore_confirmed_has_snapshot`
 |---|---|---|---|
 | `user` | FK → CustomUser | yes | SET_NULL |
 | `institution` | FK → Institution | yes | SET_NULL |
+| `institution_ref`, `institution_name` | Integer, Char(255) | ref only | outlive the institution; set by `save()` |
 | `previous_institution_id` | Integer | yes |  |
+| `previous_institution_name` | Char(255) |  |  |
 | `ip_address` | GenericIPAddress | yes |  |
 
 Composite and named indexes: `(user, created_at)`.

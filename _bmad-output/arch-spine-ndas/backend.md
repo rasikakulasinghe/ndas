@@ -31,13 +31,12 @@ Middleware runs in this order (`ndas/settings.py`). Do not reorder it.
 
 ```mermaid
 flowchart TD
-    A[Authenticated request] --> I{"Path under /institution/?"}
-    I -- yes --> N["Check institution exists and is active,<br/>set no context"]
-    I -- no --> E{"Exempt path?<br/>login, static, media, admin"}
+    A[Authenticated request] --> E{"Exempt path?<br/>login, static, media, admin"}
     E -- yes --> V[View]
     E -- no --> S{"user_type is SUPERADMIN?"}
     S -- yes --> T{"Active institution in session?"}
-    T -- no --> SEL[Redirect to institution selector]
+    T -- "no, path under /institution/" --> V
+    T -- "no, any other path" --> SEL[Redirect to institution selector]
     T -- yes --> V
     S -- no --> U{"Institution set and active?"}
     U -- no --> OUT[Log out, back to login]
@@ -49,7 +48,7 @@ flowchart TD
 
 *How the tenant is settled with `MULTI_INSTITUTION_ENABLED=True`. Superusers pass the institution check.*
 
-Views under `/institution/` get no `request.institution`, so they read the user's institution themselves. `/media/` is also exempt; `protected_media_view` repeats the access check and answers 403 instead of logging the user out.
+`GRACE` counts as `EXPIRED` from the day after `grace_period_end`; without a date it does not end. A super admin can change any institution under `/institution/`, so the restore write guard ignores the active institution there. `/media/` is exempt; `protected_media_view` repeats the access check and answers 403 instead of logging the user out.
 
 The order of `@ratelimit` and `@handle_view_errors` changes the result of a refusal. With `@ratelimit` outside, the user gets the 429 page. With `@handle_view_errors` outside, as in adding, editing and deleting patients and videos, the refusal becomes a redirect with an error message.
 
@@ -238,7 +237,7 @@ A system-wide restore also empties institutions that the archive does not name. 
 
 ### Patient move
 
-In one transaction the patient's institution changes, files are linked or copied under the new slug, their records are updated and two `PatientMoveLog` rows are written. Original files are removed only after commit. A failure removes the new copies. A move is refused when the destination already has one of the patient's identifiers.
+In one transaction the patient's institution changes, files are linked or copied under the new slug, their records are updated and two `PatientMoveLog` rows are written. The super admin then lands on the patient list, because the active institution is still the source. Original files are removed only after commit. A failure removes the new copies. A move is refused when the destination already has one of the patient's identifiers.
 
 ## Management commands
 
@@ -250,7 +249,7 @@ In one transaction the patient's institution changes, files are linked or copied
 | `sweep_stale_jobs` | cron, every 15 min | Fails jobs with no progress for 30 minutes, frees their lock and removes their partial archive or import spool |
 | `purge_report_files` | cron, hourly | Deletes expired reports |
 | `fix_video_durations` | by hand | Backfills video metadata |
-| `repair_moved_patient_media` | by hand | Repairs files of patients moved by older versions |
+| `repair_moved_patient_media` | by hand | Repairs files of patients moved by older versions. Exits with an error and lists the paths if old copies could not be removed |
 
 ## Testing
 
