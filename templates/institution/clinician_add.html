@@ -48,7 +48,7 @@
               {% if form.username.errors %}<div class="text-danger small">{{ form.username.errors.0 }}</div>{% endif %}
             </div>
             <div class="form-group">
-              <label>Email</label>
+              <label>Email *</label>
               {{ form.email }}
               {% if form.email.errors %}<div class="text-danger small">{{ form.email.errors.0 }}</div>{% endif %}
             </div>
@@ -66,6 +66,7 @@
               <div class="form-group col-md-6">
                 <label>Password *</label>
                 {{ form.password1 }}
+                <small class="form-text text-muted">{{ form.password1.help_text }}</small>
                 {% if form.password1.errors %}<div class="text-danger small">{{ form.password1.errors.0 }}</div>{% endif %}
               </div>
               <div class="form-group col-md-6">

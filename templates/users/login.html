@@ -61,6 +61,16 @@ body.ndas-login-body {
                                 <!-- Messages Display -->
                                 {% include 'src/messages.html' %}
 
+                                {% if show_resend_verification %}
+                                <form method="POST" action="{% url 'resend-verification' %}" class="mb-4" id="resendVerificationForm">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="email" value="{{ unverified_user_email }}">
+                                    <button type="submit" class="btn btn-outline-primary btn-block">
+                                        <i class="fas fa-envelope mr-2"></i>Resend verification email
+                                    </button>
+                                </form>
+                                {% endif %}
+
                                 <!-- Form Header -->
                                 <div class="ndas-form-header mb-4">
                                     <h2 class="ndas-form-title mb-2">Sign in</h2>
@@ -70,6 +80,7 @@ body.ndas-login-body {
                                 <!-- Login Form -->
                                 <form method="POST" action="{% url 'user-login' %}" id="loginForm">
                                     {% csrf_token %}
+                                    <input type="hidden" name="next" value="{{ next }}">
 
                                     <!-- Username Field -->
                                     <div class="form-group mb-3">

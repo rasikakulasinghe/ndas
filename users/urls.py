@@ -9,9 +9,9 @@ urlpatterns = [
     path("", views.loginPage, name='user-login'),
     path("login/", views.loginPage, name='user-login'),
     path("logout/", views.logoutPage, name='user-logout'),
-    path("view/<str:pk>/", views.userView, name="user-view"),
+    path("view/<int:pk>/", views.userView, name="user-view"),
     path("view-by-username/<str:username>/", views.userViewByUsername, name="user-view-by-username"),
-    path("edit/<str:pk>/", views.userEdit, name="user-edit"),
+    path("edit/<int:pk>/", views.userEdit, name="user-edit"),
     path("change-password/", views.userChangePassword, name="user-change-password"),
 
     # URLs for password reset (rate-limited to prevent abuse)

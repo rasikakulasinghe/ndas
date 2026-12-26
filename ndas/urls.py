@@ -3,12 +3,14 @@ from django.urls import path, include
 from . import settings, views
 from django.conf import settings
 from institution.views import protected_media_view
+from users.views import admin_login
 
 admin.site.site_header = settings.ADMIN_SITE_HEADER
 admin.site.site_title = settings.ADMIN_SITE_TITLE
 admin.site.index_title = settings.ADMIN_INDEX_TITLE
 
 urlpatterns = [
+    path("admin/login/", admin_login),  # must precede admin.site.urls: its own login has no limits
     path("admin/", admin.site.urls),
     path("institution/", include("institution.urls")),  # must precede the root patients catch-all
     path("backup/", include("backup.urls")),  # must precede the root patients catch-all

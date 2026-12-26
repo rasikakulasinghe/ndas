@@ -478,7 +478,8 @@ class InstitutionAccessDenialTest(TestCase):
             with self.subTest(page=name):
                 self.client.force_login(user)
                 with self.assertNoLogs(self.LOGGER, 'WARNING'):
-                    response = self.client.get(reverse(name))
+                    send = self.client.post if name == 'user-logout' else self.client.get
+                    response = send(reverse(name))
                 self.assertEqual(response.status_code, status)
                 if location is not None:
                     self.assertEqual(response['Location'], location)

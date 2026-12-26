@@ -3,7 +3,7 @@ title: "NDAS Frontend Architecture"
 status: final
 created: "2026-12-24"
 updated: "2026-12-26"
-code_baseline: "main @ f18c9ae"
+code_baseline: "main @ 0219ea7"
 ---
 
 # NDAS Frontend Architecture
@@ -97,7 +97,7 @@ Hiding a menu item is not access control; the view must check too.
 | 3 | `zoomrotate.js`, `rotate.js` (deferred) | Zoom and rotate controls for video review |
 | 4 | `delete-confirmation.js` | `window.DeleteConfirmation`: sends the `DELETE` request |
 | 5 | `event-handlers.js` | `window.NDASEventHandlers`: behaviour from `data-*` attributes |
-| 6 | `logout-modal.js` | Logout confirmation |
+| 6 | `logout-modal.js` | Logout confirmation; the dialog holds the form that posts to `user-logout` |
 | 7 | `app-utils.js` (deferred) | `window.NDASUtils`: charts, notifications, form validation, URL helpers |
 | 8 | `video-manager.js` (deferred) | `window.NDASVideoManager`: player setup and disposal |
 | 9 | `main.js` (deferred) | `window.NDASApp`: starts tooltips, Select2, the sidebar and HTMX re-initialization |

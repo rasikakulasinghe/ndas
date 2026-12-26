@@ -3,7 +3,7 @@ title: "NDAS Backend Architecture"
 status: final
 created: "2026-12-24"
 updated: "2026-12-26"
-code_baseline: "main @ f18c9ae"
+code_baseline: "main @ 0219ea7"
 ---
 
 # NDAS Backend Architecture
@@ -106,7 +106,9 @@ Selector and context switch for super admins, onboarding of an institution with 
 
 ### users
 
-Login, email verification, password reset, profile, session list and termination, activity log, user administration and subscription. `admin_required` admits superusers and `ADMIN` or `SUPERADMIN` user types; `is_staff` alone is not enough. Account management is limited by institution and by privilege, so an admin cannot act on a protected account. Terminating a session also removes the Django session.
+Login, email verification, password reset, profile, session list and termination, activity log, user administration and subscription. `admin_required` admits superusers and `ADMIN` or `SUPERADMIN` user types; `is_staff` alone is not enough. Account management is limited by institution and by privilege, so an admin cannot act on a protected account. Terminating a session, also from Django admin, removes the Django session.
+
+Rights depend on role, institution and `added_by`; `is_staff` only opens Django admin and skips email verification. `/admin/login/` redirects to the app's login page, so the login limits and the email check apply there too. The receivers in `users/middleware.py` write the audit row, device and `UserSession` for every login and failed login. A new account, or a changed address, gets a verification link by email; until it is opened the account cannot log in. A changed address also voids older links. Logout accepts only POST.
 
 ### backup
 
@@ -137,7 +139,7 @@ Login, email verification, password reset, profile, session list and termination
 | Request floods | `django-ratelimit`, counted in the default cache |
 | Spoofed client IP | `get_ip_address` trusts only `CLIENT_IP_META_KEY`, then `REMOTE_ADDR` |
 
-Audit trails: `UserActivityLog` (logins and logouts), `InstitutionSwitchLog`, `PatientMoveLog`, `BackupJob.restore_audit`, and log lines for every deletion. A deletion log line includes the patient's names and BHT, so `logs/` holds patient data and needs the same protection as the database.
+Audit trails: `UserActivityLog` (logins, failed logins, logouts and admin actions; deleted after 90 days), `InstitutionSwitchLog`, `PatientMoveLog`, `BackupJob.restore_audit`, and log lines for every deletion. A deletion log line includes the patient's names and BHT, so `logs/` holds patient data and needs the same protection as the database.
 
 ### Upload limits
 
@@ -248,6 +250,7 @@ In one transaction the patient's institution changes, files are linked or copied
 | `extract_video_metadata` | `video` views | Duration and resolution |
 | `sweep_stale_jobs` | cron, every 15 min | Fails jobs with no progress for 30 minutes, frees their lock and removes their partial archive or import spool |
 | `purge_report_files` | cron, hourly | Deletes expired reports |
+| `purge_user_activity` | cron, daily | Deletes activity logs older than 90 days and session rows unused for 30 days; marks timed-out sessions inactive |
 | `fix_video_durations` | by hand | Backfills video metadata |
 | `repair_moved_patient_media` | by hand | Repairs files of patients moved by older versions. Exits with an error and lists the paths if old copies could not be removed |
 

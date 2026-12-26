@@ -3,7 +3,7 @@ title: "NDAS Data Model"
 status: final
 created: "2026-12-24"
 updated: "2026-12-26"
-code_baseline: "main @ f18c9ae"
+code_baseline: "main @ 0219ea7"
 ---
 
 # NDAS Data Model
@@ -81,7 +81,7 @@ erDiagram
 - A birth date cannot move past the patient's earliest dated record. `Patient.save()` recalculates the stored developmental results when it changes.
 - Admission, discharge and problems are optional. Neither date can be in the future or before the day of birth, and discharge cannot be before admission.
 - Birth weight is 200 to 8000 g; APGAR 0 to 10; HINE 0 to 78.
-- `User.save()` sets `user_type` to `SUPERADMIN` for superusers. `QuerySet.update()` skips that.
+- `User.save()` sets `user_type` to `SUPERADMIN` for superusers. Removing superuser status sets `SUPERADMIN` back to `USER`. `QuerySet.update()` skips both.
 - `Subscription` is one global record, used only when multi-institution mode is off.
 
 ## Field reference

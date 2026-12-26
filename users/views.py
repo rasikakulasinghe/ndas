@@ -2,8 +2,8 @@ from django.shortcuts import render
 from users.models import CustomUser, UserActivityLog, UserSession
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth import views as auth_views
-from ndas.custom_codes.custom_methods import getCurrentDateTime, getFullDeviceDetails
-from django.contrib import messages
+from ndas.custom_codes.custom_methods import getFullDeviceDetails, get_scoped_institution
+from django.contrib import admin, messages
 from django.shortcuts import redirect, render, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse, JsonResponse, Http404
@@ -13,20 +13,22 @@ from django.utils.decorators import method_decorator
 from django.core.paginator import Paginator
 from django.db.models import Q
 from django.conf import settings
-from datetime import date
-from importlib import import_module
+from django.utils.http import url_has_allowed_host_and_scheme
+from datetime import date, timedelta
+from .decorators import admin_required, is_user_admin
 from django_ratelimit.decorators import ratelimit
 from django_ratelimit.core import is_ratelimited
 from django_ratelimit.exceptions import Ratelimited
-from .forms import CustomUserRegistrationForm, UserPasswordChange, CustomUserEditForm, SubscriptionForm
+from .forms import UserPasswordChange, CustomUserEditForm, SubscriptionForm
 from .models import DeveloperContacts, Subscription
 from .utils import (
     log_user_activity,
-    create_or_update_user_session,
     send_email_verification,
     check_email_verification_required,
+    end_django_session,
     get_user_activity_summary,
-    get_enhanced_device_details
+    log_subscription_change,
+    request_email_verification,
 )
 import json
 import logging
@@ -37,21 +39,26 @@ from ndas.custom_codes.choice import UserType
 logger = logging.getLogger(__name__)
 
 
+def get_account_institution(request):
+    """
+    The institution whose accounts a non-superuser works with. In
+    single-institution mode no middleware sets request.institution, so fall
+    back to the requester's own.
+    """
+    return get_scoped_institution(request) or request.user.institution
+
+
 def get_institution_scoped_user_or_404(request, **lookup):
     """
     Fetch a CustomUser by `lookup` (e.g. pk=pk or username=username), scoped
     to the requester's institution.
 
     Superusers may access any user. Non-superusers may only access a user at
-    their own institution — `institution=request.institution`, matching the
-    pre-existing userView/userViewByUsername behavior exactly, including
+    their own institution (get_account_institution), which includes
     matching another institution=None user when the requester also has no
     institution assigned yet (the accepted single-tenant/not-yet-onboarded
     state; see deferred-work.md for the narrower "two different unassigned
     institutions" edge case this doesn't attempt to distinguish).
-    `request.institution` missing entirely (e.g. Phase 1 /
-    MULTI_INSTITUTION_ENABLED=False, where InstitutionContextMiddleware never
-    sets the attribute) is treated the same as None, not an AttributeError.
 
     Single source of truth for the scoping pattern shared by
     userView/userViewByUsername/admin_user_edit/admin_user_delete/
@@ -60,8 +67,7 @@ def get_institution_scoped_user_or_404(request, **lookup):
     """
     if request.user.is_superuser:
         return get_object_or_404(CustomUser, **lookup)
-    _inst = getattr(request, 'institution', None)
-    return get_object_or_404(CustomUser, institution=_inst, **lookup)
+    return get_object_or_404(CustomUser, institution=get_account_institution(request), **lookup)
 
 
 def is_protected_account(user):
@@ -78,20 +84,62 @@ def can_manage_account(request, target):
     a protected (superuser / SUPERADMIN) account."""
     return request.user.is_superuser or not is_protected_account(target)
 
+
+def _login_username_key(group, request):
+    """The username as loginPage() reads it: spaces must not open a fresh counter."""
+    return request.POST.get('username', '').strip()
+
+
+def _email_key(group, request):
+    """The posted address, whatever its letter case and surrounding spaces."""
+    return request.POST.get('email', '').strip().lower()
+
+
+def _page_after_login(request):
+    """
+    The page the visitor asked for before login, if it is one of ours; else ''.
+    A script request (htmx, fetch) gets none: it asked for a fragment.
+    """
+    if request.headers.get('HX-Request') or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return ''
+    url = request.POST.get('next') or request.GET.get('next') or ''
+    if url_has_allowed_host_and_scheme(
+        url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return url
+    return ''
+
+
+def admin_login(request):
+    """
+    /admin/login/ goes through the app's own login, which has the login limits
+    and the email check.
+    """
+    if not request.user.is_authenticated:
+        query = request.GET.urlencode()
+        return redirect(reverse('user-login') + (f'?{query}' if query else ''))
+    if admin.site.has_permission(request):
+        return redirect('admin:index')
+    # Not back to /admin/, which would send the user here again.
+    messages.error(request, 'Your account does not have access to the admin site.')
+    return redirect('home')
+
+
 # Create your views here.
 # F6 FIX: Use block=False on both decorators so both counters are always incremented
 # before any blocking decision. With block=True the outer decorator raises immediately,
 # leaving the inner counter un-incremented — an attacker exploiting the outer limit can
 # bypass the inner counter indefinitely.
-@ratelimit(key='post:username', rate='5/m', method='POST', block=False)
+@ratelimit(key=_login_username_key, rate='5/m', method='POST', block=False)
 @ratelimit(key='ip', rate='3/m', method='POST', block=False)
 def loginPage(request):
     if getattr(request, 'limited', False):
         raise Ratelimited()
-    logged_user = request.user
 
     # Fetch developer contact information for modal
     developer, _ = DeveloperContacts.objects.get_or_create(pk=1)
+    next_url = _page_after_login(request)
+    context = {'logged_user': request.user, 'developer': developer, 'next': next_url}
 
     if request.method == 'POST':
         username = request.POST.get('username', '').strip()
@@ -101,11 +149,11 @@ def loginPage(request):
         # Basic validation
         if not username:
             messages.error(request, 'Username is required.')
-            return render(request, 'users/login.html', {'logged_user': logged_user, 'developer': developer})
+            return render(request, 'users/login.html', context)
 
         if not password:
             messages.error(request, 'Password is required.')
-            return render(request, 'users/login.html', {'logged_user': logged_user, 'developer': developer})
+            return render(request, 'users/login.html', context)
 
         # SECURITY FIX: Always call authenticate() to prevent timing attacks
         # Do NOT check if username exists first - this allows username enumeration
@@ -116,15 +164,16 @@ def loginPage(request):
             if check_email_verification_required(user):
                 messages.warning(request, 'Please verify your email address before logging in.')
                 return render(request, 'users/login.html', {
-                    'logged_user': logged_user,
-                    'developer': developer,
+                    **context,
                     'show_resend_verification': True,
                     'unverified_user_email': user.email
                 })
 
             # CRITICAL: Check subscription status BEFORE allowing login
-            # Skip for superusers only (staff are subject to subscription)
-            if not user.is_superuser:
+            # Skip for superusers only (staff are subject to subscription).
+            # With several institutions the global row does not count:
+            # InstitutionContextMiddleware enforces each one's own subscription.
+            if not settings.MULTI_INSTITUTION_ENABLED and not user.is_superuser:
                 try:
                     # Get the global subscription
                     subscription = Subscription.get_global_subscription()
@@ -143,14 +192,14 @@ def loginPage(request):
                         try:
                             log_user_activity(
                                 request,
-                                None,
+                                user,
                                 UserActivityLog.LOGIN_FAILED,
                                 attempted_username=username,
                                 failed_reason="Global subscription fully expired (past grace period)"
                             )
                         except Exception:
                             pass
-                        return render(request, 'users/login.html', {'logged_user': logged_user, 'developer': developer})
+                        return render(request, 'users/login.html', context)
 
                     # SECURITY: Show warning during grace period (after expiration but before full expiry)
                     if subscription.is_grace_period:
@@ -169,9 +218,10 @@ def loginPage(request):
                         request,
                         'Unable to verify subscription status. Please contact support.'
                     )
-                    return render(request, 'users/login.html', {'logged_user': logged_user, 'developer': developer})
+                    return render(request, 'users/login.html', context)
 
-            # Successful login
+            # Successful login. users.middleware.track_user_login writes the
+            # audit row, the device and the session row.
             login(request, user)
 
             # Handle remember me functionality
@@ -183,75 +233,49 @@ def loginPage(request):
                 # Set session to expire when browser closes (default behavior)
                 request.session.set_expiry(0)
 
-            # Ensure session is created/saved before logging
-            if not request.session.session_key:
-                request.session.save()
-
-            # Update device information (keep existing functionality)
-            try:
-                device_details = getFullDeviceDetails(request)
-                user.last_login_device = device_details
-                user.save(update_fields=["last_login_device"])
-            except Exception as e:
-                # Log error but don't break login process
-                logger.error(f"Error updating last_login_device for {user.username}: {e}")
-
-            # Log activity with enhanced tracking
-            try:
-                log_user_activity(request, user, UserActivityLog.LOGIN_SUCCESS)
-            except Exception as e:
-                # Log error but don't break login process
-                logger.error(f"Error logging user activity for {user.username}: {e}")
-
-            # Create/update session tracking
-            try:
-                create_or_update_user_session(request, user)
-            except Exception as e:
-                # Log error but don't break login process
-                logger.error(f"Error creating user session for {user.username}: {e}")
-
             messages.success(request, 'You have successfully logged in!')
-            return redirect('home')
+            return redirect(next_url or 'home')
         else:
-            # SECURITY FIX: Authentication failed - use generic message to prevent username enumeration
-            # Same message whether username doesn't exist or password is wrong
-            try:
-                log_user_activity(
-                    request,
-                    None,
-                    UserActivityLog.LOGIN_FAILED,
-                    attempted_username=username,
-                    failed_reason="Invalid credentials"  # Generic reason - no details
-                )
-            except Exception as e:
-                # Log error but don't break the flow
-                logger.error(f"Error logging failed login attempt: {e}")
-
-            # Generic error message - same for all authentication failures
+            # Generic error message - same for all authentication failures, so it
+            # does not show which usernames exist. users.middleware.track_failed_login
+            # writes the audit row.
             messages.error(request, 'Invalid username or password. Please try again.')
-            return render(request, 'users/login.html', {'logged_user': logged_user, 'developer': developer})
+            return render(request, 'users/login.html', context)
     else:
         if request.user.is_authenticated:
-            return redirect('home')
+            return redirect(next_url or 'home')
         else:
-            return render(request, 'users/login.html', {'logged_user': logged_user, 'developer': developer})
+            return render(request, 'users/login.html', context)
 
 def logoutPage(request):
+    if request.method != 'POST':
+        # A link on another site must not be able to log anyone out.
+        return redirect('home')
     # logout() fires user_logged_out, whose receiver (users.middleware.log_user_logout) writes the audit row; logging here too duplicated it.
     logout(request)
     messages.success(request, 'You have been logged out successfully!')
     return redirect('user-login')
 
+def _render_user_view(request, custom_user):
+    return render(request, 'users/user_view.html', {
+        'custom_user': custom_user,
+        'can_admin_edit': (
+            custom_user != request.user
+            and is_user_admin(request.user)
+            and can_manage_account(request, custom_user)
+        ),
+    })
+
+
 @login_required(login_url='user-login')
 def userView(request, pk):
     custom_user = get_institution_scoped_user_or_404(request, id=pk)
-    loged_user = request.user
-    return render(request, 'users/user_view.html', {'custom_user': custom_user, 'user' : loged_user})
+    return _render_user_view(request, custom_user)
 
 @login_required(login_url='user-login')
 def userViewByUsername(request, username):
     custom_user = get_institution_scoped_user_or_404(request, username=username)
-    return render(request, 'users/user_view.html', {'custom_user': custom_user,})
+    return _render_user_view(request, custom_user)
 
 @login_required(login_url='user-login')
 @require_http_methods(["GET", "POST"])
@@ -261,17 +285,16 @@ def userEdit(request, pk):
     Edit user profile with enhanced security and validation.
     """
     # Get the user to be edited, scoped to the requester's institution.
-    # Self-edit skips the scoped lookup: in Phase 1 request.institution is
-    # unset, so the scoped filter would 404 a user editing their own profile.
-    if str(pk) == str(request.user.pk):
+    if pk == request.user.pk:
         selected_user = request.user
     else:
         selected_user = get_institution_scoped_user_or_404(request, id=pk)
-    
-    # Security check: Users can only edit their own profile unless they're staff,
-    # and only a superuser may edit a superuser / SUPERADMIN account.
+
+    # Security check: another person's profile needs the same role as user
+    # administration (is_staff is not enough: whoever sets the email address can
+    # reset the password), and only a superuser may edit a superuser / SUPERADMIN.
     if request.user.pk != selected_user.pk and (
-        not request.user.is_staff or not can_manage_account(request, selected_user)
+        not is_user_admin(request.user) or not can_manage_account(request, selected_user)
     ):
         messages.error(request, 'You do not have permission to edit this user.')
         return redirect('user-view', pk=request.user.pk)
@@ -289,7 +312,9 @@ def userEdit(request, pk):
                 updated_user = user_form.save()
                 
                 messages.success(request, 'User profile updated successfully!')
-                
+                if 'email' in user_form.changed_data:
+                    request_email_verification(request, updated_user)
+
                 # Redirect to user view page instead of rendering template
                 return redirect('user-view', pk=updated_user.pk)
                 
@@ -338,12 +363,9 @@ def userChangePassword(request):
                 user=request.user, session_key=old_session_key
             ).update(session_key=request.session.session_key)
             messages.success(request, "Your password has been changed")
-            return render(request, 'users/user_view.html', {'custom_user': custom_user})
+            return redirect('user-view', pk=custom_user.pk)
         else:
-            messages.error(request, form.error_messages)
-            # for error in form.error_messages:
-            #     if form.error_messages:
-            #         messages.error(request, form.error_messages[error])
+            messages.error(request, 'Your password was not changed. Please correct the errors below.')
             return render(request, 'users/user_change_password.html', {'custom_user': custom_user, 'form' : form})
     else:
         return render(request, 'users/user_change_password.html', {'custom_user': custom_user, 'form' : form})
@@ -378,14 +400,17 @@ def verify_email(request, token):
         
         if not user.is_email_verification_token_valid():
             messages.error(request, 'Email verification link has expired. Please request a new one.')
-            return render(request, 'users/verification_expired.html', {'user_email': user.email})
+            return render(request, 'users/verification_expired.html', {
+                'user_email': user.email,
+                'expiry_hours': settings.EMAIL_VERIFICATION_TOKEN_EXPIRY_HOURS,
+            })
         
         # Verify the email
         user.verify_email()
         messages.success(request, 'Your email has been successfully verified! You can now log in.')
         
-        # Log the verification activity
-        log_user_activity(request, user, UserActivityLog.LOGIN_SUCCESS, failed_reason="Email verified")
+        # Log the verification activity (not as a login)
+        log_user_activity(request, user, UserActivityLog.ADMIN_ACTION, failed_reason="Email verified")
         
         return redirect('user-login')
         
@@ -396,7 +421,7 @@ def verify_email(request, token):
 
 @require_POST
 @ratelimit(key='ip', rate='3/h', method='POST', block=True)
-@ratelimit(key='post:email', rate='3/h', method='POST', block=True)
+@ratelimit(key=_email_key, rate='3/h', method='POST', block=True)
 def resend_verification_email(request):
     """
     Resend email verification to user.
@@ -404,39 +429,28 @@ def resend_verification_email(request):
     Rate limited to:
     - 3 requests per hour per IP address
     - 3 requests per hour per email address
+
+    The answer is the same whatever happens, so it does not show which
+    addresses have an account.
     """
-    email = request.POST.get('email')
-    
+    email = request.POST.get('email', '').strip()
+
     if not email:
         messages.error(request, 'Email address is required.')
         return redirect('user-login')
-    
-    try:
-        user = CustomUser.objects.get(email=email)
-        
-        if user.is_email_verified:
-            # Use neutral message — do not reveal whether account exists or is already verified
-            messages.success(request, 'If an account with this email exists and is unverified, a link has been sent.')
-            return redirect('user-login')
 
-        # Check if we can send another verification email (rate limiting)
-        if user.email_verification_sent_at:
-            time_since_last_sent = timezone.now() - user.email_verification_sent_at
-            if time_since_last_sent.total_seconds() < 300:  # 5 minutes
-                messages.warning(request, 'Please wait a few minutes before requesting another verification email.')
-                return redirect('user-login')
+    # Older accounts may share an address; each gets its own link.
+    recently = timezone.now() - timedelta(minutes=5)
+    unverified = CustomUser.objects.filter(email__iexact=email, is_email_verified=False, is_active=True)
+    for user in unverified.exclude(email_verification_sent_at__gt=recently):
+        send_email_verification(user, request)
 
-        # Send verification email (log failures for ops visibility; user always sees neutral message)
-        if not send_email_verification(user, request):
-            logger.error(f"Failed to send verification email to user id={user.id}")
-        messages.success(request, 'If an account with this email exists and is unverified, a link has been sent.')
-
-        return redirect('user-login')
-
-    except (CustomUser.DoesNotExist, CustomUser.MultipleObjectsReturned):
-        # Use neutral message — do not reveal whether account exists or if duplicates exist
-        messages.success(request, 'If an account with this email exists and is unverified, a link has been sent.')
-        return redirect('user-login')
+    messages.success(
+        request,
+        'If an account with this email exists and is unverified, a link has been sent. '
+        'If you asked for one in the last few minutes, use that one.'
+    )
+    return redirect('user-login')
 
 
 @method_decorator(ratelimit(key='ip', rate='3/h', method='POST', block=True), name='post')
@@ -455,16 +469,15 @@ class RateLimitedPasswordResetView(auth_views.PasswordResetView):
     """
 
     def post(self, request, *args, **kwargs):
-        email = request.POST.get('email', '').lower().strip()
-        if email:
-            # F7 FIX: Prefix key with view-specific namespace to prevent cache key collisions
-            # with other rate limiters that might use 'email:...' keys.
+        if _email_key(None, request):
+            # The key must be a callable: django-ratelimit reads a string with
+            # ':' as "accessor:name". The group keeps this counter apart from others.
             # F8 FIX: Empty email falls through here (not rate-limited per-email, which is
             # correct — the class-level IP decorator still protects against empty-email flooding).
             limited = is_ratelimited(
                 request,
-                fn=self.post,
-                key=f'pwreset_email:{email}',
+                group='pwreset_email',
+                key=_email_key,
                 rate='5/h',
                 method='POST',
                 increment=True,
@@ -494,8 +507,10 @@ def user_activity(request):
     activities = UserActivityLog.objects.select_related('user').filter(user=user).order_by('-login_timestamp')[:50]
     
     # Get active sessions
-    active_sessions = user.active_sessions.filter(is_active=True).order_by('-last_activity')
-    
+    active_sessions = user.active_sessions.filter(
+        is_active=True, last_activity__gte=UserSession.expiry_cutoff()
+    ).order_by('-last_activity')
+
     context = {
         'user': user,
         'activity_summary': activity_summary,
@@ -504,18 +519,6 @@ def user_activity(request):
     }
     
     return render(request, 'users/user_activity.html', context)
-
-
-def _end_django_session(session_key):
-    """
-    Delete the real Django session behind a UserSession row, so its cookie is
-    no longer authenticated. Goes through the configured SESSION_ENGINE's
-    SessionStore, so it works for the db, cached_db and cache backends.
-    """
-    if not session_key:
-        return
-    engine = import_module(settings.SESSION_ENGINE)
-    engine.SessionStore(session_key=session_key).delete()
 
 
 @login_required(login_url='user-login')
@@ -531,7 +534,7 @@ def terminate_session(request, session_id):
         messages.warning(request, 'You cannot terminate your current session here. Use Log out instead.')
         return redirect('user-activity')
 
-    _end_django_session(user_session.session_key)
+    end_django_session(user_session.session_key)
     user_session.deactivate()
     messages.success(request, 'Session terminated successfully.')
 
@@ -554,7 +557,7 @@ def terminate_all_sessions(request):
     
     session_keys = list(other_sessions.values_list('session_key', flat=True))
     for session_key in session_keys:
-        _end_django_session(session_key)
+        end_django_session(session_key)
 
     count = len(session_keys)
     # Only the rows handled above: a login arriving meanwhile must stay listed
@@ -611,27 +614,22 @@ def get_user_activity_api(request):
 
 
 # Admin User Management Views
-from .decorators import admin_required, superuser_required
 from .forms import AdminUserCreationForm, AdminUserEditForm, UserSearchForm
 from institution.models import Institution
-from datetime import datetime, timedelta
 
 
 @admin_required
 def admin_dashboard(request):
     """Admin dashboard with user statistics and quick actions.
 
-    Stats are institution-scoped for non-superusers, mirroring the
-    `request.institution` pattern already used by `admin_user_list` and
-    `admin_activity_logs` in this module.
+    Stats are institution-scoped for non-superusers, like `admin_user_list`
+    and `admin_activity_logs` in this module.
     """
-    from django.utils import timezone
-
     if request.user.is_superuser:
         user_qs = CustomUser.objects.all()
         activity_qs = UserActivityLog.objects.select_related('user')
     else:
-        _inst = getattr(request, 'institution', None)
+        _inst = get_account_institution(request)
         if _inst is not None:
             user_qs = CustomUser.objects.filter(institution=_inst)
             activity_qs = UserActivityLog.objects.select_related('user').filter(
@@ -684,7 +682,7 @@ def admin_user_list(request):
     form = UserSearchForm(request.GET)
     if not request.user.is_superuser:
         del form.fields['institution']
-    _inst = getattr(request, 'institution', None)
+    _inst = get_account_institution(request)
     if request.user.is_superuser:
         users = CustomUser.objects.all().order_by('-date_joined')
     elif _inst is not None:
@@ -768,11 +766,10 @@ def admin_user_add(request):
                 else:
                     # Phase 2 (MULTI_INSTITUTION_ENABLED=True): a staff admin
                     # with no institution assigned yet cannot create users —
-                    # bail with no state change. Phase 1
-                    # (MULTI_INSTITUTION_ENABLED=False): request.institution
-                    # is never resolved for anyone, so proceed and create the
-                    # user with institution=None, matching pre-spec behavior.
-                    if settings.MULTI_INSTITUTION_ENABLED and getattr(request, 'institution', None) is None:
+                    # bail with no state change. Phase 1: the new user gets
+                    # the admin's own institution, or None like the admin.
+                    institution = get_account_institution(request)
+                    if settings.MULTI_INSTITUTION_ENABLED and institution is None:
                         messages.error(
                             request,
                             'Your account has no institution assigned. '
@@ -781,18 +778,19 @@ def admin_user_add(request):
                         return render(request, 'users/admin/user_add.html', {'form': form})
 
                     user = form.save(commit=False)
-                    user.institution = getattr(request, 'institution', None)
+                    user.institution = institution
                     user.save()
 
                 # Log admin action
                 log_user_activity(
                     request,
                     request.user,
-                    UserActivityLog.LOGIN_SUCCESS,
+                    UserActivityLog.ADMIN_ACTION,
                     failed_reason=f"Admin action: Created user: {user.username}"
                 )
 
                 messages.success(request, f'User "{user.username}" created successfully!')
+                request_email_verification(request, user)
                 return redirect('admin-user-list')
             except Exception:
                 logger.exception(
@@ -824,17 +822,20 @@ def admin_user_edit(request, pk):
         messages.error(request, 'You do not have permission to edit this user.')
         return redirect('admin-user-list')
 
+    # Read before the form is built: validation writes the posted values to `user`.
+    original_data = {
+        'is_active': user.is_active,
+        'is_staff': user.is_staff,
+    }
+
     if request.method == 'POST':
         form = AdminUserEditForm(request.POST, request.FILES, instance=user)
         if not request.user.is_superuser:
             del form.fields['institution']
+        # Nobody can lock themselves out, as in delete and toggle.
+        form.fields['is_active'].disabled = user == request.user
         if form.is_valid():
             try:
-                original_data = {
-                    'is_active': user.is_active,
-                    'is_staff': user.is_staff,
-                }
-
                 updated_user = form.save()
 
                 # Check for important changes and log them
@@ -855,11 +856,13 @@ def admin_user_edit(request, pk):
                 log_user_activity(
                     request,
                     request.user,
-                    UserActivityLog.LOGIN_SUCCESS,
+                    UserActivityLog.ADMIN_ACTION,
                     failed_reason=change_description
                 )
-                
+
                 messages.success(request, f'User "{updated_user.username}" updated successfully!')
+                if 'email' in form.changed_data:
+                    request_email_verification(request, updated_user)
                 return redirect('admin-user-list')
             except Exception as e:
                 logger.exception("Error updating user")
@@ -870,6 +873,7 @@ def admin_user_edit(request, pk):
         form = AdminUserEditForm(instance=user)
         if not request.user.is_superuser:
             del form.fields['institution']
+        form.fields['is_active'].disabled = user == request.user
 
     return render(request, 'users/admin/user_edit.html', {
         'form': form,
@@ -1049,9 +1053,9 @@ def admin_activity_logs(request):
     if request.user.is_superuser:
         activities = UserActivityLog.objects.select_related('user').all().order_by('-login_timestamp')
     else:
-        # request.institution is absent in Phase 1; filtering on None would
-        # list every superuser (institution=None), so show nothing instead.
-        _inst = getattr(request, 'institution', None) or request.user.institution
+        # Filtering on None would list every superuser (institution=None), so
+        # show nothing instead.
+        _inst = get_account_institution(request)
         if _inst is None:
             activities = UserActivityLog.objects.none()
         else:
@@ -1176,8 +1180,11 @@ def subscription_update(request):
         if form.is_valid():
             try:
                 # Update the global subscription
-                subscription = form.save()
+                subscription = form.save(commit=False)
+                subscription.last_edit_by = request.user
+                subscription.save()
                 subscription.update_status()
+                log_subscription_change(request, subscription)
 
                 messages.success(request, 'Global subscription updated successfully. Changes apply to all non-superuser users.')
                 return redirect('admin-user-list')

@@ -189,15 +189,13 @@ class VideoDetailViewTest(VideoTestBase):
         self.assertIn('login', response.url)
 
     def test_other_staff_can_view_video(self):
-        """video_view allows any staff user, owner or not (permission: `not is_staff and added_by != user` blocks only non-staff non-owners)."""
         self.client.force_login(self.other_staff)
         url = reverse('video:view', kwargs={'video_id': self.video.pk})
         response = self.client.get(url)
-        # Permission check: `not is_staff and added_by != user` does not block this user (is_staff=True).
         self.assertEqual(response.status_code, 200)
 
-    def test_non_owner_non_staff_cannot_view_video(self):
-        """Non-staff user who did not upload the video is blocked."""
+    def test_colleague_without_staff_flag_can_view_video(self):
+        """F-004: the institution decides, not is_staff or who uploaded it."""
         non_owner = User.objects.create_user(
             username='non_owner',
             password=self.PASSWORD,
@@ -207,8 +205,14 @@ class VideoDetailViewTest(VideoTestBase):
         self.client.force_login(non_owner)
         url = reverse('video:view', kwargs={'video_id': self.video.pk})
         response = self.client.get(url)
-        self.assertEqual(response.status_code, 302)
-        self.assertIn('patient', response.url)
+        self.assertEqual(response.status_code, 200)
+
+        other = User.objects.create_user(
+            username='elsewhere', password=self.PASSWORD, email='elsewhere@test.com',
+            institution=type(self.institution).objects.create(name='Elsewhere', slug='elsewhere'),
+        )
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(url).status_code, 404)
 
 
 # ---------------------------------------------------------------------------

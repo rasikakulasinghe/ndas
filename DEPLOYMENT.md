@@ -544,6 +544,9 @@ their own cron entries -- they do not share cPanel Cron Jobs automatically):
 # Clear expired sessions - Daily
 0 4 * * * cd /home/username/ndas-demo && /home/username/virtualenv/www.demo.ndas.lk/3.11/bin/python manage.py clearsessions
 
+# Delete login/activity logs older than 90 days and mark timed-out sessions inactive - Daily
+30 4 * * * cd /home/username/ndas-demo && /home/username/virtualenv/www.demo.ndas.lk/3.11/bin/python manage.py purge_user_activity
+
 # Recover stalled in-app backup/restore jobs - Every 15 minutes (see section 1.8.1 below)
 */15 * * * * cd /home/username/ndas-demo && /home/username/virtualenv/www.demo.ndas.lk/3.11/bin/python manage.py sweep_stale_jobs
 
@@ -940,6 +943,9 @@ Add to crontab (`sudo crontab -e`):
 
 # Clear expired sessions - Daily at 5 AM
 0 5 * * * /opt/ndas/venv/bin/python /opt/ndas/manage.py clearsessions
+
+# Delete login/activity logs older than 90 days and mark timed-out sessions inactive - Daily
+30 5 * * * /opt/ndas/venv/bin/python /opt/ndas/manage.py purge_user_activity
 ```
 
 ---

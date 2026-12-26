@@ -6,7 +6,7 @@ version: 1.0.0
 status: final
 created: "2026-12-24"
 updated: "2026-12-26"
-code_baseline: "main @ f18c9ae"
+code_baseline: "main @ 0219ea7"
 companions:
   - backend.md
   - data-model.md
@@ -193,7 +193,7 @@ All entries are `[ADOPTED]`: the code already follows them, except where [Open q
 ### AD-108 — Deletion is permission-checked and password-confirmed
 - **Binds:** clinical records, videos, attachments, users, backups
 - **Prevents:** accidental or unauthorized loss of clinical data.
-- **Rule:** The browser sends `DELETE` with the user's password as JSON. The view calls `has_delete_permission()` and `validate_can_delete()`, checks the password, deletes and logs. Superusers may delete anything; staff only what they added; a bookmark's owner may delete it. A video used by an assessment cannot be deleted.
+- **Rule:** The browser sends `DELETE` with the user's password as JSON. The view calls `has_delete_permission()` and `validate_can_delete()`, checks the password, deletes and logs. Superusers may delete anything; everyone else only what they added (`is_staff` does not count); a bookmark's owner may delete it. A video used by an assessment cannot be deleted.
 
 ### AD-109 — Referrals copy data; they do not share it
 - **Binds:** `referral`, any cross-institution feature
@@ -333,7 +333,7 @@ Full steps are in [DEPLOYMENT.md](../../DEPLOYMENT.md). The settings that change
 
 | Concern | Current state |
 |---|---|
-| Scheduled jobs | `sweep_stale_jobs` every 15 min, `purge_report_files` hourly, `clearsessions` daily, database copy daily |
+| Scheduled jobs | `sweep_stale_jobs` every 15 min, `purge_report_files` hourly, `clearsessions` and `purge_user_activity` daily, database copy daily |
 | Backups | Cron database copies for disaster recovery; the in-app backup for admin export and restore. The in-app archive leaves out users, institutions and bookmarks |
 | Retention | Reports 24 h. In-app backup archives stay until someone deletes them. Logs rotate at 15 MB with 10 kept |
 | Tests | About 1,600 test methods, more than 750 of them in `backup`. Run by hand, one run at a time |
@@ -427,3 +427,4 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 | 2026-12-26 | `8ce36bd` | Institutions and subscriptions after the code review (CR-06): subscription rules and tenant on `/institution/` pages, grace period end enforced, move and switch logs keep institution ids and names |
 | 2026-12-26 | `792497b` | Patient pages after the code review (CR-03): latest results by assessment date, one definition of the HINE bands and age ranges, admission, discharge and problems on the patient form, `/print/` removed. Then: the Normal filter lists exactly the patients with the NORMAL badge |
 | 2026-12-26 | `f18c9ae` | Assessment pages after the code review (CR-04): incomplete state for developmental results, no preselected GMA conclusion, no assessment before birth, shared list search and page links |
+| 2026-12-26 | `0219ea7` | Accounts, login and audit after the code review (CR-05): rights follow role, institution and authorship instead of `is_staff`, one login page also for `/admin/`, login audit from signals, email verification mail on creation and on address change, daily activity purge, logout by POST |

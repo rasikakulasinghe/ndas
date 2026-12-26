@@ -3,7 +3,7 @@ title: "NDAS Routes"
 status: final
 created: "2026-12-24"
 updated: "2026-12-26"
-code_baseline: "main @ 792497b"
+code_baseline: "main @ 0219ea7"
 ---
 
 # NDAS Routes
@@ -17,7 +17,7 @@ How to read it:
 - **Methods** `any` means the view has no method guard.
 - `see note` marks class-based or redirect views without NDAS decorators.
 - Routes match in order. `/manager/patient/normal/` must stay above `/manager/patient/<filter_type>/`: `normal` is not a filter name, so the generic route would list every patient. `new/` and `discharged/` must stay below it, where they never run; above it they would redirect to themselves forever.
-- The Django admin is at `/admin/` and is not listed.
+- The Django admin is at `/admin/` and is not listed. `/admin/login/` (`admin_login` in `users/views.py`) redirects to `user-login`.
 
 ## Patients, assessments, attachments, bookmarks, help
 
@@ -198,10 +198,10 @@ How to read it:
 |---|---|---|---|---|---|
 | `/users/` | `user-login` | `loginPage` | none | any | post:username 5/m; ip 3/m |
 | `/users/login/` | `user-login` | `loginPage` | none | any | post:username 5/m; ip 3/m |
-| `/users/logout/` | `user-logout` | `logoutPage` | none | any | - |
-| `/users/view/<str:pk>/` | `user-view` | `userView` | login | any | - |
+| `/users/logout/` | `user-logout` | `logoutPage` | none | POST (GET redirects home) | - |
+| `/users/view/<int:pk>/` | `user-view` | `userView` | login | any | - |
 | `/users/view-by-username/<str:username>/` | `user-view-by-username` | `userViewByUsername` | login | any | - |
-| `/users/edit/<str:pk>/` | `user-edit` | `userEdit` | login | GET/POST | user/ip 10/m |
+| `/users/edit/<int:pk>/` | `user-edit` | `userEdit` | login | GET/POST | user/ip 10/m |
 | `/users/change-password/` | `user-change-password` | `userChangePassword` | login | GET/POST | user/ip 10/m |
 | `/users/reset_password/` | `reset-password` | `RateLimitedPasswordResetView` | see note | any | - |
 | `/users/reset_password_sent/` | `password_reset_done` | `PasswordResetDoneView` | see note | any | - |

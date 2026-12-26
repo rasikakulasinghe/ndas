@@ -69,13 +69,6 @@ document.addEventListener('DOMContentLoaded', function() {
                 passwordField.focus();
             }
         });
-
-        passwordField.addEventListener('keypress', function(e) {
-            if (e.key === 'Enter' && loginForm) {
-                e.preventDefault();
-                loginForm.submit();
-            }
-        });
     }
 
     // Input focus effects

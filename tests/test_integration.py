@@ -134,7 +134,7 @@ class AuthenticationIntegrationTest(IntegrationBase):
 
         self.assertEqual(self.client.get(reverse('home')).status_code, 200)
 
-        self.client.get(reverse('user-logout'), follow=True)
+        self.client.post(reverse('user-logout'), follow=True)
 
         response = self.client.get(reverse('home'))
         self.assertEqual(response.status_code, 302)

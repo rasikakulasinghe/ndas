@@ -41,24 +41,6 @@
         
         
         /**
-         * Format phone number
-         * @param {HTMLInputElement} input - Phone input element
-         */
-        formatPhoneNumber: function(input) {
-            let value = input.value.replace(/\D/g, '');
-            if (value.length > 0) {
-                if (value.length <= 3) {
-                    value = value;
-                } else if (value.length <= 6) {
-                    value = value.slice(0, 3) + '-' + value.slice(3);
-                } else {
-                    value = value.slice(0, 3) + '-' + value.slice(3, 6) + '-' + value.slice(6, 10);
-                }
-            }
-            input.value = value;
-        },
-        
-        /**
          * Show notification message
          * @param {string} message - Message text
          * @param {string} type - Message type (success, error, warning, info)

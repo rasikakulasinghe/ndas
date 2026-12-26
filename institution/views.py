@@ -26,6 +26,7 @@ from institution.models import Institution, InstitutionSwitchLog
 from ndas.custom_codes.choice import UserType, SubscriptionStatus
 from ndas.custom_codes.custom_methods import get_ip_address
 from ndas.custom_codes.error_handlers import handle_view_errors
+from users.utils import request_email_verification
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -197,6 +198,7 @@ def institution_add(request):
                 f"Institution '{institution.name}' successfully onboarded. "
                 f"Admin account '{admin_user.username}' created."
             )
+            request_email_verification(request, admin_user)
             return redirect('institution:institution-selector')
 
         except IntegrityError as e:
@@ -852,6 +854,7 @@ def institution_clinician_add(request):
                 request,
                 f"Clinician account for '{new_user.get_full_name()}' created successfully."
             )
+            request_email_verification(request, new_user)
             return redirect('institution:institution-clinician-list')
     else:
         form = InstitutionClinicianForm()

@@ -28,6 +28,7 @@
 - source_plan: none
   summary: Fix story CR-05 (Accounts, login and audit) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-004. Fix: F-047, F-048, F-049, F-050, F-051, F-052, F-111, F-112, F-113, F-114, F-115, F-116, F-117, F-118, F-119, F-120, F-121, F-122, F-123, F-124, F-125, F-197, F-198.
+  status: done 2026-12-26, see `_bmad-output/cr-05-accounts-login-audit-result.md`
 - source_plan: none
   summary: Fix story CR-06 (Institutions and subscriptions) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-013. Fix: F-053, F-126, F-127, F-128, F-129, F-130, F-131, F-132, F-133, F-199, F-200.

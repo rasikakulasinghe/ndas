@@ -20,23 +20,16 @@
          */
         window.showLogoutConfirmation = function() {
             var modal = $('#logoutModal');
-            if (modal.length) {
-                modal.modal({
-                    backdrop: 'static',
-                    keyboard: true,
-                    focus: true
-                });
+            modal.modal({
+                backdrop: 'static',
+                keyboard: true,
+                focus: true
+            });
 
-                // Add entrance animation
-                setTimeout(function() {
-                    modal.find('.professional-logout-modal').addClass('modal-entered');
-                }, 50);
-            } else {
-                // Fallback to native confirm dialog
-                if (confirm('Are you sure you want to logout?\nYour session will be terminated and any unsaved work will be lost.')) {
-                    window.location.href = modal.data('logout-url') || '/users/logout/';
-                }
-            }
+            // Add entrance animation
+            setTimeout(function() {
+                modal.find('.professional-logout-modal').addClass('modal-entered');
+            }, 50);
         };
 
         // Handle logout confirmation clicks (event delegation)
@@ -47,25 +40,14 @@
             return false;
         });
 
-        // Handle logout button with loading state
-        $(document).off('click.logoutBtn').on('click.logoutBtn', '.logout-confirm-btn', function(e) {
-            e.preventDefault();
-            var btn = $(this);
-            var logoutUrl = btn.attr('href');
-
-            // Add loading state
-            btn.html('<i class="fas fa-spinner fa-spin mr-2"></i>Terminating Session...')
+        // Loading state while the form posts (logout only accepts POST)
+        $(document).off('submit.logoutForm').on('submit.logoutForm', '.logout-form', function() {
+            $(this).find('.logout-confirm-btn')
+               .html('<i class="fas fa-spinner fa-spin mr-2"></i>Terminating Session...')
                .addClass('loading disabled')
                .attr('disabled', true);
 
             $('#logoutModal .professional-logout-modal').addClass('modal-processing');
-
-            // Redirect after animation
-            setTimeout(function() {
-                window.location.href = logoutUrl;
-            }, 1200);
-
-            return false;
         });
 
         // Focus management for accessibility
@@ -121,13 +103,6 @@
     } else {
         initLogoutModal();
     }
-
-    // Fallback function (if modal not available)
-    window.showLogoutConfirmation = window.showLogoutConfirmation || function() {
-        if (confirm('Are you sure you want to logout?')) {
-            window.location.href = '/users/logout/';
-        }
-    };
 
 })();
 

@@ -106,7 +106,7 @@
                                     {% if form.password1.errors %}
                                         <div class="invalid-feedback d-block">{{ form.password1.errors.0 }}</div>
                                     {% endif %}
-                                    <small class="form-text text-muted">Password must be at least 8 characters long.</small>
+                                    <small class="form-text text-muted">{{ form.password1.help_text }}</small>
                                 </div>
                             </div>
                             <div class="col-md-6">
@@ -215,7 +215,7 @@
                                     <label class="form-check-label" for="{{ form.is_staff.id_for_label }}">
                                         Staff Status
                                     </label>
-                                    <small class="form-text text-muted">User can access admin features</small>
+                                    <small class="form-text text-muted">User can sign in to Django admin</small>
                                 </div>
                             </div>
                         </div>

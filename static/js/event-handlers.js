@@ -245,17 +245,8 @@
             $(document).on('click', '[data-action="logout"]', function(e) {
                 e.preventDefault();
 
-                // Use existing logout confirmation modal if available
-                if (typeof window.showLogoutConfirmation === 'function') {
-                    console.log('NDASEventHandlers: Showing logout confirmation modal');
-                    window.showLogoutConfirmation();
-                } else {
-                    // Fallback to confirm dialog
-                    console.warn('NDASEventHandlers: Logout modal not available, using fallback');
-                    if (confirm('Are you sure you want to logout?')) {
-                        window.location.href = '/users/logout/';
-                    }
-                }
+                // logout-modal.js: the modal holds the form that logs out
+                window.showLogoutConfirmation();
 
                 return false;
             });

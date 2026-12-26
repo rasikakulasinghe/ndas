@@ -185,7 +185,7 @@
                                     <label class="form-check-label" for="{{ form.is_active.id_for_label }}">
                                         Account Active
                                     </label>
-                                    <small class="form-text text-muted">User can login to the system</small>
+                                    <small class="form-text text-muted">{% if form.is_active.field.disabled %}You cannot deactivate your own account{% else %}User can login to the system{% endif %}</small>
                                 </div>
                             </div>
                             <div class="col-md-4">
@@ -194,7 +194,7 @@
                                     <label class="form-check-label" for="{{ form.is_staff.id_for_label }}">
                                         Staff Status
                                     </label>
-                                    <small class="form-text text-muted">User can access admin features</small>
+                                    <small class="form-text text-muted">User can sign in to Django admin</small>
                                 </div>
                             </div>
                             <div class="col-md-4">

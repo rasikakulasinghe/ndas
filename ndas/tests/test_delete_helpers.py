@@ -90,8 +90,19 @@ class HasDeletePermissionBookmarkTest(TestCase):
         self.other_staff.is_staff = False
         self.assertTrue(has_delete_permission(self.owner_staff, self.bookmark))
         self.assertFalse(has_delete_permission(self.other_staff, self.bookmark))
-        # Other record types still need staff status.
+
+    def test_who_added_a_record_decides_not_the_staff_flag(self):
+        """F-004: accounts made under /institution/ never get is_staff."""
+        for is_staff in (True, False):
+            with self.subTest(is_staff=is_staff):
+                self.owner_staff.is_staff = self.other_staff.is_staff = is_staff
+                self.assertTrue(has_delete_permission(self.owner_staff, self.patient))
+                self.assertFalse(has_delete_permission(self.other_staff, self.patient))
+
+    def test_record_without_added_by_is_for_superusers_only(self):
+        self.patient.added_by = None
         self.assertFalse(has_delete_permission(self.owner_staff, self.patient))
+        self.assertTrue(has_delete_permission(self.superuser, self.patient))
 
     def test_staff_deletes_others_bookmark_fails(self):
         """Given a staff user who does NOT own the bookmark, expect permission denied (the fix)."""

@@ -2,10 +2,13 @@
 Utility functions for user management, email verification, and activity tracking.
 """
 
+from importlib import import_module
+
 from django.core.mail import send_mail
 from django.template.loader import render_to_string
 from django.utils.html import strip_tags
 from django.conf import settings
+from django.contrib import messages
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 from .models import UserActivityLog, UserSession
@@ -61,6 +64,23 @@ def _get_device_type(ua):
         return 'Unknown'
 
 
+def describe_device(device_info):
+    """One line for a device, e.g. "Chrome on Windows (Desktop)"."""
+    return f"{device_info['browser_name']} on {device_info['operating_system']} ({device_info['device_type']})"
+
+
+def end_django_session(session_key):
+    """
+    Delete the real Django session behind a UserSession row, so its cookie is
+    no longer authenticated. Goes through the configured SESSION_ENGINE's
+    SessionStore, so it works for the db, cached_db and cache backends.
+    """
+    if not session_key:
+        return
+    engine = import_module(settings.SESSION_ENGINE)
+    engine.SessionStore(session_key=session_key).delete()
+
+
 def log_user_activity(request, user=None, login_status=UserActivityLog.LOGIN_SUCCESS, 
                      attempted_username='', failed_reason=''):
     """
@@ -87,7 +107,7 @@ def log_user_activity(request, user=None, login_status=UserActivityLog.LOGIN_SUC
         is_pc=device_info['is_pc'],
         is_bot=device_info['is_bot'],
         session_key=request.session.session_key or '',
-        failed_login_reason=failed_reason,
+        failed_login_reason=failed_reason[:200],
         data_retention_date=timezone.now() + timezone.timedelta(days=90),  # GDPR compliance
     )
     
@@ -99,12 +119,23 @@ def log_user_activity(request, user=None, login_status=UserActivityLog.LOGIN_SUC
     return activity_log
 
 
+def log_subscription_change(request, subscription):
+    """Audit row for a change of the setting that can lock out every normal user."""
+    log_user_activity(
+        request, request.user, UserActivityLog.ADMIN_ACTION,
+        failed_reason=(
+            f"Admin action: Changed global subscription: {subscription.get_subscription_type_display()}, "
+            f"{subscription.get_status_display()}, until {subscription.expiration_date}"
+        ),
+    )
+
+
 def create_or_update_user_session(request, user):
     """
     Create or update user session tracking.
     """
     device_info = get_enhanced_device_details(request)
-    device_summary = f"{device_info['browser_name']} on {device_info['operating_system']} ({device_info['device_type']})"
+    device_summary = describe_device(device_info)[:200]
     
     session, created = UserSession.objects.update_or_create(
         session_key=request.session.session_key or '',
@@ -169,7 +200,7 @@ def send_email_verification(user, request):
         'user': user,
         'verification_url': verification_url,
         'site_name': 'NDAS System',
-        'expiry_hours': 24,
+        'expiry_hours': settings.EMAIL_VERIFICATION_TOKEN_EXPIRY_HOURS,
     }
     
     # Render email template
@@ -188,8 +219,33 @@ def send_email_verification(user, request):
         )
         return True
     except Exception as e:
-        logger.error(f"Failed to send verification email to {user.email}: {e}")
+        logger.error(f"Failed to send verification email to user id={user.pk}: {e}")
+        # Nothing was sent, so do not make the user wait to ask again.
+        user.email_verification_sent_at = None
+        user.save(update_fields=['email_verification_sent_at'])
         return False
+
+
+def request_email_verification(request, user):
+    """
+    Mail a verification link to an account that cannot log in without one, and
+    tell the person who made or changed the account what happens next.
+    """
+    if not check_email_verification_required(user):
+        return
+    if send_email_verification(user, request):
+        messages.info(
+            request,
+            f'A verification link was sent to {user.email}. '
+            f'"{user.username}" can log in after opening it.'
+        )
+    else:
+        messages.warning(
+            request,
+            f'The verification email to {user.email} could not be sent. "{user.username}" cannot '
+            'log in until the address is verified: use "Resend verification email" on the login '
+            'page, or ask an administrator to tick "Email Verified" on the edit page of the user.'
+        )
 
 
 def send_login_alert_email(user, device_info):
@@ -225,6 +281,9 @@ def check_email_verification_required(user):
     """
     Check if email verification is required for user.
     """
+    if not settings.EMAIL_VERIFICATION_REQUIRED:
+        return False
+
     # Skip verification for superusers and staff (optional)
     if user.is_superuser or user.is_staff:
         return False
@@ -264,12 +323,17 @@ def cleanup_user_data():
     # Cleanup old activity logs (older than 90 days)
     deleted_logs = UserActivityLog.cleanup_old_records(days=90)
     
-    # Cleanup expired sessions
+    # Sessions that timed out stop being listed; old rows go entirely
+    ended_sessions = UserSession.deactivate_expired()
     deleted_sessions = UserSession.cleanup_expired_sessions()
-    
-    logger.info(f"Cleaned up {deleted_logs[0]} activity logs and {deleted_sessions[0]} sessions")
-    
+
+    logger.info(
+        f"Cleaned up {deleted_logs[0]} activity logs and {deleted_sessions[0]} sessions; "
+        f"marked {ended_sessions} sessions inactive"
+    )
+
     return {
         'deleted_logs': deleted_logs[0],
+        'ended_sessions': ended_sessions,
         'deleted_sessions': deleted_sessions[0],
     }

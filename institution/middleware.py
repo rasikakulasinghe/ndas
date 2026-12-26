@@ -1,6 +1,6 @@
 """
-Institution context middleware — Phase 2 replacement for SubscriptionCheckMiddleware.
-Position 13 in MIDDLEWARE stack (replaces users.middleware.SubscriptionCheckMiddleware).
+Institution context middleware: the per-institution counterpart of
+users.middleware.SubscriptionCheckMiddleware, which runs just before it.
 """
 import logging
 from django.utils.deprecation import MiddlewareMixin
@@ -57,16 +57,16 @@ def get_access_denial_message(user):
 
 class InstitutionContextMiddleware(MiddlewareMixin):
     """
-    Phase 2 institution context middleware (position 13).
-    Replaces users.middleware.SubscriptionCheckMiddleware.
+    Phase 2 institution context middleware.
 
-    MULTI_INSTITUTION_ENABLED=False: behaves identically to old SubscriptionCheckMiddleware.
+    MULTI_INSTITUTION_ENABLED=False: does nothing; SubscriptionCheckMiddleware,
+    just before this one, checks the global subscription.
     MULTI_INSTITUTION_ENABLED=True: resolves request.institution from user or session.
     """
 
     def process_request(self, request):
         if not getattr(settings, 'MULTI_INSTITUTION_ENABLED', False):
-            return self._phase1_subscription_check(request)
+            return None
 
         if not hasattr(request, 'user') or not request.user.is_authenticated:
             return None
@@ -190,78 +190,5 @@ class InstitutionContextMiddleware(MiddlewareMixin):
                 ):
                     referer = '/'
                 return HttpResponseRedirect(referer)
-
-        return None
-
-    # ─── Phase 1: Legacy Subscription Check (MULTI_INSTITUTION_ENABLED=False) ──
-
-    def _phase1_subscription_check(self, request):
-        """
-        Mirrors the old SubscriptionCheckMiddleware exactly.
-        Active when MULTI_INSTITUTION_ENABLED=False (default during Phase 2 development).
-        Preserves all Phase 1 behaviour unchanged.
-        """
-        if not hasattr(request, 'user') or not request.user.is_authenticated:
-            return None
-
-        exempt_urls = [
-            '/users/login/', '/users/logout/', '/users/subscription/info/',
-            '/users/reset_password/', '/users/reset_password_sent/',
-            '/users/reset/', '/users/reset_password_complete/',
-            '/static/', '/media/', '/admin/',
-        ]
-        if any(request.path.startswith(url) for url in exempt_urls):
-            return None
-
-        if request.user.is_superuser:
-            return None
-
-        try:
-            from users.models import Subscription
-            from django.core.cache import cache
-            subscription = Subscription.get_global_subscription()
-
-            update_cache_key = f'subscription_last_update_{subscription.pk}'
-            if cache.add(update_cache_key, True, 60):
-                subscription.update_status()
-
-            if subscription.is_expired:
-                logger.warning(
-                    f"Blocked access for user {request.user.username} - global subscription expired."
-                )
-                username = request.user.username
-                from django.contrib.auth import logout as auth_logout
-                auth_logout(request)
-                request.session['expired_username'] = username  # after logout(): it flushes the session
-                messages.error(
-                    request,
-                    f'Your subscription expired on {subscription.expiration_date} and grace period '
-                    f'ended on {subscription.grace_period_end_date}. Please contact support.'
-                )
-                return redirect(reverse('subscription-info'))
-
-            if subscription.is_grace_period:
-                from datetime import date
-                days_until_lockout = (subscription.grace_period_end_date - date.today()).days
-                session_key = f'grace_warning_shown_{subscription.pk}'
-                if not request.session.get(session_key, False):
-                    messages.warning(
-                        request,
-                        f'URGENT: Your subscription expired. You have {days_until_lockout} days '
-                        'before account lockout. Please contact support immediately.'
-                    )
-                    request.session[session_key] = True
-
-        except Exception as e:
-            logger.error(
-                f"Subscription check error for {request.user.username}: {type(e).__name__}: {e}",
-                exc_info=True
-            )
-            username = request.user.username
-            from django.contrib.auth import logout as auth_logout
-            auth_logout(request)
-            request.session['expired_username'] = username  # after logout(): it flushes the session
-            messages.error(request, 'Unable to verify subscription status. Please contact support.')
-            return redirect(reverse('subscription-info'))
 
         return None

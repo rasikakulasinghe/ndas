@@ -127,7 +127,7 @@ patient.apgar_5          # NOT apgar_5_min
 10. MessageMiddleware
 11. XFrameOptionsMiddleware
 12. UserAgentMiddleware
-13. SubscriptionCheckMiddleware (custom)
+13. SubscriptionCheckMiddleware (custom - global subscription, single-institution mode only)
 14. InstitutionContextMiddleware (custom - sets `request.institution`)
 15. RestoreWriteGuardMiddleware (custom - refuses clinical writes during a full restore)
 16. RatelimitMiddleware (turns `Ratelimited` into the 429 page)
@@ -193,7 +193,7 @@ from ndas.custom_codes.delete_helpers import (
 )
 ```
 
-**Rules:** Superusers delete any; Staff delete own records; Videos blocked if in assessments.
+**Rules:** Superusers delete any; everyone else deletes the records they added (`is_staff` does not count); Videos blocked if in assessments.
 
 **Template:** `{% load delete_modal_tags %}` + `{% include 'src/partials/delete_confirmation_modal.html' %}`
 

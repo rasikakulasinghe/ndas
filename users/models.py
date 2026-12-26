@@ -141,21 +141,31 @@ class CustomUser(AbstractUser, TimeStampedModel):
 
     def save(self, *args, **kwargs):
         """
-        Keep user_type in sync with is_superuser.
+        Keep user_type in sync with is_superuser, in both directions.
 
         A Django superuser (e.g. created via `createsuperuser`, which has no
         notion of `user_type`) must always be treated as SUPERADMIN by every
         `user_type`-based permission check in the app (backup, institution,
         sidebar). Rather than patching each call site, enforce the invariant
         once here at the model layer.
+
+        Removing superuser status therefore also ends SUPERADMIN. A SUPERADMIN
+        that was not a superuser before is a supported state and stays.
         """
-        if self.is_superuser and self.user_type != UserType.SUPERADMIN:
-            self.user_type = UserType.SUPERADMIN
-            update_fields = kwargs.get('update_fields')
+        update_fields = kwargs.get('update_fields')
+        user_type = self.user_type
+        if self.is_superuser:
+            user_type = UserType.SUPERADMIN
+        elif (
+            self.pk and self.user_type == UserType.SUPERADMIN
+            and (update_fields is None or 'is_superuser' in update_fields)
+            and CustomUser.objects.filter(pk=self.pk, is_superuser=True).exists()
+        ):
+            user_type = UserType.USER
+        if user_type != self.user_type:
+            self.user_type = user_type
             if update_fields is not None:
-                update_fields = set(update_fields)
-                update_fields.add('user_type')
-                kwargs['update_fields'] = update_fields
+                kwargs['update_fields'] = {*update_fields, 'user_type'}
         super().save(*args, **kwargs)
 
     @property
@@ -193,6 +203,14 @@ class CustomUser(AbstractUser, TimeStampedModel):
             hours=settings.EMAIL_VERIFICATION_TOKEN_EXPIRY_HOURS
         )
         return timezone.now() < expiry_time
+
+    def reset_email_verification(self):
+        """The address changed: it is unproven, and a link sent to the old one
+        must not verify it. Does not save."""
+        self.is_email_verified = False
+        self.email_verified_at = None
+        self.email_verification_token = ''
+        self.email_verification_sent_at = None
 
     def verify_email(self):
         """Mark email as verified and clear verification token."""
@@ -504,6 +522,19 @@ class UserSession(TimeStampedModel, UserTrackingMixin):
         self.is_active = False
         self.save(update_fields=['is_active'])
     
+    @staticmethod
+    def expiry_cutoff():
+        """A session last used before this has timed out. `last_activity` is
+        written at most once a minute, hence the margin."""
+        return timezone.now() - timedelta(seconds=settings.SESSION_COOKIE_AGE + 120)
+
+    @classmethod
+    def deactivate_expired(cls):
+        """Mark timed-out sessions inactive; returns how many."""
+        return cls.objects.filter(
+            is_active=True, last_activity__lt=cls.expiry_cutoff()
+        ).update(is_active=False)
+
     @classmethod
     def cleanup_expired_sessions(cls):
         """Remove expired sessions."""

@@ -18,6 +18,8 @@ from ndas.custom_codes.validators import (
     image_extension_validation, sanitize_text_input, validate_phone_number,
 )
 
+from users.forms import PASSWORD_HELP_TEXT, UserDetailsMixin, validate_unique_email
+
 User = get_user_model()
 
 # The slug is part of every upload path, which holds 100 characters in all.
@@ -92,7 +94,7 @@ class InstitutionOnboardingForm(forms.Form):
     admin_password = forms.CharField(
         label="Admin Password",
         widget=forms.PasswordInput(attrs={'class': 'form-control'}),
-        min_length=8,
+        help_text=PASSWORD_HELP_TEXT,
     )
     admin_password_confirm = forms.CharField(
         label="Confirm Password",
@@ -132,8 +134,7 @@ class InstitutionOnboardingForm(forms.Form):
 
     def clean_admin_email(self):
         email = self.cleaned_data['admin_email']
-        if User.objects.filter(email=email).exists():
-            raise forms.ValidationError("This email address is already registered.")
+        validate_unique_email(email)
         return email
 
     def clean(self):
@@ -144,14 +145,18 @@ class InstitutionOnboardingForm(forms.Form):
             self.add_error('admin_password_confirm', "Passwords do not match.")
             return cleaned_data
         if password:
+            admin = User(**{
+                name: cleaned_data.get(f'admin_{name}') or ''
+                for name in ('username', 'first_name', 'last_name', 'email')
+            })
             try:
-                validate_password(password)
+                validate_password(password, admin)
             except ValidationError as e:
                 self.add_error('admin_password', e)
         return cleaned_data
 
 
-class InstitutionClinicianForm(forms.ModelForm):
+class InstitutionClinicianForm(UserDetailsMixin, forms.ModelForm):
     """
     Form for institution admins to create new USER-type clinician accounts (Story 3.2 — FR57).
 
@@ -160,7 +165,7 @@ class InstitutionClinicianForm(forms.ModelForm):
     password1 = forms.CharField(
         label='Password',
         widget=forms.PasswordInput(attrs={'class': 'form-control', 'autocomplete': 'new-password'}),
-        min_length=8,
+        help_text=PASSWORD_HELP_TEXT,
     )
     password2 = forms.CharField(
         label='Confirm Password',
@@ -184,13 +189,18 @@ class InstitutionClinicianForm(forms.ModelForm):
         p2 = self.cleaned_data.get('password2', '')
         if p1 and p2 and p1 != p2:
             raise forms.ValidationError("Passwords do not match.")
-        if p1:
-            from django.contrib.auth.password_validation import validate_password
-            try:
-                validate_password(p1)
-            except ValidationError as e:
-                raise forms.ValidationError(e.messages)
         return p2
+
+    def _post_clean(self):
+        # After super(), self.instance holds the posted names and email, which
+        # the similarity check compares the password with.
+        super()._post_clean()
+        password = self.cleaned_data.get('password1')
+        if password:
+            try:
+                validate_password(password, self.instance)
+            except ValidationError as e:
+                self.add_error('password2', e)
 
     def save(self, institution, commit=True):
         """

@@ -17,7 +17,10 @@
       </div>
       <div class="modal-footer border-top-0 pt-0">
         <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Cancel</button>
-        <a href="{% url 'user-logout' %}" class="btn btn-warning btn-sm">Logout</a>
+        <form method="post" action="{% url 'user-logout' %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-warning btn-sm">Logout</button>
+        </form>
       </div>
     </div>
   </div>

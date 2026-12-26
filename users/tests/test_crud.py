@@ -455,7 +455,8 @@ class AdminUserAddEditInstitutionScopingTest(UserTestBase):
         # be blocked and must match pre-spec behavior (institution=None).
         User.objects.filter(pk=self.staff_user.pk).update(institution=None)
         self.client.force_login(self.staff_user)
-        data = self._valid_add_post_data(username='phase1_user', email='phase1_user@test.com')
+        data = self._valid_add_post_data(username='phase1_user', email='phase1_user@test.com',
+                                         password1='Blue-Kite-4417', password2='Blue-Kite-4417')
         response = self.client.post(reverse('admin-user-add'), data)
         self.assertEqual(response.status_code, 302, msg=getattr(response, 'context', None))
         user = User.objects.get(username='phase1_user')

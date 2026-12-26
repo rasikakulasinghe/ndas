@@ -1,6 +1,7 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 from .models import CustomUser, DeveloperContacts, UserActivityLog, UserSession, Subscription
 from .forms import SubscriptionForm
+from .utils import end_django_session, log_subscription_change
 from django.contrib.auth.admin import UserAdmin
 from django.utils.html import format_html, mark_safe
 from django.urls import reverse
@@ -42,7 +43,14 @@ class CustomUserAdmin(UserAdmin):
             )
         }),
         ('Permissions', {
-            'fields': ('is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions')
+            'fields': (
+                'is_active', 'is_staff', 'is_superuser', 'user_type', 'institution',
+                'groups', 'user_permissions'
+            ),
+            'description': (
+                'Removing superuser status also changes the user type from SUPERADMIN to USER. '
+                'Choose another type and an institution as needed.'
+            ),
         }),
         ('Important dates', {
             'fields': ('last_login', 'date_joined', 'created_at', 'updated_at')
@@ -53,7 +61,23 @@ class CustomUserAdmin(UserAdmin):
         }),
     )
     readonly_fields = ('last_login', 'date_joined', 'created_at', 'updated_at', 'email_verified_at', 'email_verification_sent_at')
-    
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        if not request.user.is_superuser:
+            # Each of these can make an account an administrator.
+            fields = (*fields, 'is_superuser', 'user_type', 'institution')
+        return fields
+
+    def save_model(self, request, obj, form, change):
+        if change and 'email' in form.changed_data:
+            verified_by_admin = 'is_email_verified' in form.changed_data and obj.is_email_verified
+            obj.reset_email_verification()
+            if verified_by_admin:
+                obj.is_email_verified = True
+                obj.email_verified_at = timezone.now()
+        super().save_model(request, obj, form, change)
+
     def email_verified_status(self, obj):
         if obj.is_email_verified:
             return mark_safe('<span style="color: green;">✓ Verified</span>')
@@ -140,7 +164,6 @@ class UserActivityLogAdmin(admin.ModelAdmin):
         'city',
         'latitude',
         'longitude',
-        'session_key',
         'login_timestamp',
         'logout_timestamp',
         'session_duration',
@@ -169,7 +192,8 @@ class UserActivityLogAdmin(admin.ModelAdmin):
             'classes': ('collapse',)
         }),
         ('Session Information', {
-            'fields': ('session_key', 'login_timestamp', 'logout_timestamp', 'session_duration')
+            # No session_key here or below: it is the login cookie's value.
+            'fields': ('login_timestamp', 'logout_timestamp', 'session_duration')
         }),
         ('Privacy & Compliance', {
             'fields': ('data_retention_date',),
@@ -227,11 +251,9 @@ class UserSessionAdmin(admin.ModelAdmin):
         'user__email',
         'ip_address',
         'device_summary',
-        'session_key',
     )
     readonly_fields = (
         'user',
-        'session_key',
         'ip_address',
         'user_agent',
         'device_summary',
@@ -243,7 +265,7 @@ class UserSessionAdmin(admin.ModelAdmin):
     
     fieldsets = (
         ('Session Information', {
-            'fields': ('user', 'session_key', 'is_active')
+            'fields': ('user', 'is_active')
         }),
         ('Device Information', {
             'fields': ('ip_address', 'user_agent', 'device_summary')
@@ -270,9 +292,30 @@ class UserSessionAdmin(admin.ModelAdmin):
     
     actions = ['deactivate_sessions', 'cleanup_expired_sessions']
     
+    def save_model(self, request, obj, form, change):
+        if 'is_active' in form.changed_data:
+            if obj.session_key == request.session.session_key:
+                obj.is_active = True
+                self.message_user(request, self.OWN_SESSION_MESSAGE, messages.WARNING)
+            elif obj.is_active:
+                obj.is_active = False
+                self.message_user(request, "An ended session cannot be opened again.", messages.WARNING)
+            else:
+                end_django_session(obj.session_key)
+        super().save_model(request, obj, form, change)
+
+    # Ending the session that handles this request would break the response.
+    OWN_SESSION_MESSAGE = "Your current session stays active. Use Log out to end it."
+
     def deactivate_sessions(self, request, queryset):
-        count = queryset.update(is_active=False)
-        self.message_user(request, f"Deactivated {count} sessions.")
+        others = queryset.exclude(session_key=request.session.session_key)
+        if others.count() < queryset.count():
+            self.message_user(request, self.OWN_SESSION_MESSAGE, messages.WARNING)
+        session_keys = list(others.values_list('session_key', flat=True))
+        for session_key in session_keys:
+            end_django_session(session_key)
+        count = UserSession.objects.filter(session_key__in=session_keys).update(is_active=False)
+        self.message_user(request, f"Ended {count} sessions.")
     deactivate_sessions.short_description = "Deactivate selected sessions"
     
     def cleanup_expired_sessions(self, request, queryset):
@@ -348,6 +391,13 @@ class SubscriptionAdmin(admin.ModelAdmin):
             'classes': ('collapse',)
         }),
     )
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.added_by = request.user
+        obj.last_edit_by = request.user
+        super().save_model(request, obj, form, change)
+        log_subscription_change(request, obj)
 
     def has_add_permission(self, request):
         """Only allow one subscription (singleton pattern)."""

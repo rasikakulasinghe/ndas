@@ -125,13 +125,8 @@ def video_add(request, patient_id):
 
 @login_required(login_url="user-login")
 def video_view(request, video_id):
-    """View video details and player"""
+    """View video details and player: open to everyone in the patient's institution"""
     video = get_object_or_404(Video.objects.with_assessment_status(), id=video_id, **institution_scope(request))
-
-    # Check access permissions
-    if not request.user.is_staff and video.added_by != request.user:
-        messages.error(request, "You do not have permission to view this video.")
-        return redirect("manage-patients")
 
     # Check for existing bookmark
     bookmark = Bookmark.get_for_object(video, "Video", request.user)

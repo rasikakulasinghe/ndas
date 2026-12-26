@@ -4,18 +4,19 @@ Middleware for tracking user activity and managing sessions.
 
 from django.conf import settings
 from django.utils.deprecation import MiddlewareMixin
-from django.contrib.auth.signals import user_logged_in, user_logged_out
+from django.contrib.auth.signals import user_logged_in, user_logged_out, user_login_failed
 from django.dispatch import receiver
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.contrib import messages
-from django.core.exceptions import ObjectDoesNotExist
 from users.utils import (
-    log_user_activity, 
     create_or_update_user_session,
-    log_logout_activity
+    describe_device,
+    get_enhanced_device_details,
+    log_logout_activity,
+    log_user_activity,
 )
-from users.models import UserActivityLog, UserSession
+from users.models import CustomUser, UserActivityLog, UserSession
 from django.utils import timezone
 import logging
 
@@ -182,6 +183,52 @@ class SubscriptionCheckMiddleware(MiddlewareMixin):
             return redirect(reverse('subscription-info'))
 
         return None
+
+
+def _is_web_request(request):
+    """False for None and for the bare HttpRequest of Client.force_login()."""
+    return hasattr(request, 'user_agent')
+
+
+@receiver(user_logged_in)
+def track_user_login(sender, request, user, **kwargs):
+    """
+    Audit row, device and session row for every login, whichever view did it.
+    A failure here must not break the login.
+    """
+    if not _is_web_request(request):
+        return
+    try:
+        # The rows need the key, and the session may not be stored yet.
+        if not request.session.session_key:
+            request.session.save()
+        user.last_login_device = describe_device(get_enhanced_device_details(request))[:255]
+        user.save(update_fields=['last_login_device'])
+        log_user_activity(request, user, UserActivityLog.LOGIN_SUCCESS)
+        create_or_update_user_session(request, user)
+    except Exception as e:
+        logger.error(f"Error tracking login of {user.username}: {e}")
+
+
+@receiver(user_login_failed)
+def track_failed_login(sender, credentials, request=None, **kwargs):
+    """
+    Audit row for a refused login. It names the account when one exists, so its
+    owner and admins see the attempt; the visitor still gets a generic answer.
+    """
+    if not _is_web_request(request):
+        return
+    username = str(credentials.get('username') or '')[:150]
+    try:
+        log_user_activity(
+            request,
+            CustomUser.objects.filter(username=username).first(),
+            UserActivityLog.LOGIN_FAILED,
+            attempted_username=username,
+            failed_reason="Invalid credentials",
+        )
+    except Exception as e:
+        logger.error(f"Error logging failed login attempt: {e}")
 
 
 @receiver(user_logged_out)

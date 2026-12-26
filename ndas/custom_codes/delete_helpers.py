@@ -29,13 +29,13 @@ def has_delete_permission(user: User, entity: Any) -> bool:
 
     Business Rules:
         - Superusers can delete any entity
-        - Staff users can delete their own records (based on added_by field)
+        - Everyone else can delete the records they added (added_by field).
+          `is_staff` does not count: it only opens Django admin. The caller
+          looks the record up within the requester's institution.
         - Bookmarks are the exception: ownership is the 'owner' field, not
-          'added_by' — checked before the generic added_by branch so a staff
-          user who merely added_by a bookmark they don't own is not granted
+          'added_by' — checked before the generic added_by branch so a user
+          who merely added_by a bookmark they don't own is not granted
           delete rights by falling through to the generic check.
-          The owner may delete their own bookmark whether or not they are staff.
-        - Non-staff users cannot delete anything else
     """
     if not user or not user.is_authenticated:
         return False
@@ -51,13 +51,7 @@ def has_delete_permission(user: User, entity: Any) -> bool:
     if entity.__class__.__name__ == 'Bookmark':
         return getattr(entity, 'owner', None) == user
 
-    # Check if entity has an 'added_by' field
-    if hasattr(entity, 'added_by'):
-        # Staff users can delete their own records
-        if user.is_staff and entity.added_by == user:
-            return True
-
-    return False
+    return getattr(entity, 'added_by', None) == user
 
 
 def validate_can_delete(entity: Any) -> Dict[str, Any]:

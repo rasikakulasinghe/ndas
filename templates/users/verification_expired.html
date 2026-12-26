@@ -13,7 +13,7 @@
                 </div>
                 <div class="card-body text-center">
                     <p class="mb-4">
-                        The email verification link has expired. Verification links are valid for 24 hours for security reasons.
+                        The email verification link has expired. Verification links are valid for {{ expiry_hours }} hour{{ expiry_hours|pluralize }} for security reasons.
                     </p>
                     
                     <div class="alert alert-info">

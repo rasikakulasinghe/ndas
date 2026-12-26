@@ -60,7 +60,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 - [x] [Review][Decision] **F-003** A system restore also deletes institutions created after the backup, and the preview does not count them — The preview counts only institutions named in the archive. The apply step removes every patient on the system. Fix the count in any case. Options for the extra institutions: (a) block the restore; (b) require a separate named acknowledgement. Recommended: (b).
   - Location: `backup/restore_preview.py:108-117,216`; `backup/restore_apply.py:188-225,868-883`
   - Severity: high. Story: CR-02. Source: 04.5, 06.3.
-- [ ] [Review][Decision] **F-004** Accounts made under /institution/ cannot view colleagues' videos or delete their own records — These accounts never get `is_staff`, but both rules depend on it. This includes the institution's own admin. Options: (a) base the rules on role and institution; (b) set `is_staff` at creation. Recommended: (a) - `is_staff` also opens Django admin.
+- [x] [Review][Decision] **F-004** Accounts made under /institution/ cannot view colleagues' videos or delete their own records — These accounts never get `is_staff`, but both rules depend on it. This includes the institution's own admin. Options: (a) base the rules on role and institution; (b) set `is_staff` at creation. Recommended: (a) - `is_staff` also opens Django admin.
   - Location: `institution/forms.py:182-196`; `institution/views.py:169-180`; `video/views.py:132`; `ndas/custom_codes/delete_helpers.py:57`
   - Severity: high. Story: CR-05. Source: 14.2.
 - [ ] [Review][Decision] **F-005** Any user can replace, and so destroy, a colleague's attachment — Only the institution is checked. The old file is deleted with no password and no log. Options: (a) only the uploader or a superuser may replace the file; (b) keep old versions. Recommended: (a), and log it. Decide whether colleagues may still edit the title and description.
@@ -242,32 +242,32 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: The error branch does not pass `cdic_record`.
   - Fix: Add it to the context; add a test.
   - Severity: high. Story: CR-04. Source: 01.3, 13.25.
-- [ ] [Review][Patch] **F-047** Every password-reset request with an email address gives a 500 error [users/views.py:464-471]
+- [x] [Review][Patch] **F-047** Every password-reset request with an email address gives a 500 error [users/views.py:464-471]
   - Location: `users/views.py:464-471`
   - Problem: The rate-limit key contains `:` with an unknown prefix, and django-ratelimit raises `ImproperlyConfigured`. No reset mail is ever sent.
   - Fix: Pass a callable key. Fix F-048 first or together with this one. Add a POST test with rate limits on.
   - Severity: high. Story: CR-05. Source: 07.1.
-- [ ] [Review][Patch] **F-048** Staff can take over an institution admin's account by changing its email [users/views.py:273-289]
+- [x] [Review][Patch] **F-048** Staff can take over an institution admin's account by changing its email [users/views.py:273-289]
   - Location: `users/views.py:273-289`
   - Problem: The check protects only superusers and SUPERADMINs. After the reset page works again, staff could set their own email on an admin account and reset its password.
   - Fix: For any account other than one's own, require the same role as `admin_required`.
   - Severity: high. Story: CR-05. Source: 07.2.
-- [ ] [Review][Patch] **F-049** An expired global subscription blocks every normal login in multi-institution mode [users/views.py:127-153]
+- [x] [Review][Patch] **F-049** An expired global subscription blocks every normal login in multi-institution mode [users/views.py:127-153]
   - Location: `users/views.py:127-153`
   - Problem: The middleware skips this check when `MULTI_INSTITUTION_ENABLED=True`; the login page does not.
   - Fix: Run the block only when the setting is False. Test with an expired global row and an active institution.
   - Severity: high. Story: CR-05. Source: 07.4, 14.1.
-- [ ] [Review][Patch] **F-050** Accounts made under /institution/ cannot log in, and nobody is told why [users/views.py:115-123]
+- [x] [Review][Patch] **F-050** Accounts made under /institution/ cannot log in, and nobody is told why [users/views.py:115-123]
   - Location: `users/views.py:115-123`; `institution/views.py:169-180`; `institution/forms.py:182-196`; `users/utils.py:224-232`; `templates/users/login.html`
   - Problem: New accounts start unverified and no mail is sent. The login page gets the "resend" data but no template shows it. `EMAIL_VERIFICATION_REQUIRED=False` is ignored.
   - Fix: Send the mail (or mark verified) at creation, require a unique email, show the resend button, and obey the setting.
   - Severity: high. Story: CR-05. Source: 07.19, 08.8, 10.5, 14.3. **Utils part: recheck first.**
-- [ ] [Review][Patch] **F-051** Removing superuser status leaves full SUPERADMIN access [users/models.py:152-159]
+- [x] [Review][Patch] **F-051** Removing superuser status leaves full SUPERADMIN access [users/models.py:152-159]
   - Location: `users/models.py:152-159`; `users/admin.py:44-46`
   - Problem: Only the upward change is synchronised, and no form shows `user_type`.
   - Fix: Downgrade `user_type` when `is_superuser` is removed; add the field to the admin. Do not downgrade every SUPERADMIN.
   - Severity: high. Story: CR-05. Source: 07.3. **Recheck first.**
-- [ ] [Review][Patch] **F-052** Django admin shows live session keys [users/admin.py:143,172,230-246]
+- [x] [Review][Patch] **F-052** Django admin shows live session keys [users/admin.py:143,172,230-246]
   - Location: `users/admin.py:143,172,230-246`
   - Problem: The key is the login cookie's value, so a viewer can act as that user.
   - Fix: Remove `session_key` from the pages and the search, or mask it.
@@ -565,77 +565,77 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: Search boxes are not in a form and filter links are `#`.
   - Fix: Use a GET form and real links; remove export buttons until they work.
   - Severity: medium. Story: CR-04. Source: 13.29. **Recheck first.**
-- [ ] [Review][Patch] **F-111** /admin/login/ skips the login limits, the audit log and session tracking [ndas/urls.py:12]
+- [x] [Review][Patch] **F-111** /admin/login/ skips the login limits, the audit log and session tracking [ndas/urls.py:12]
   - Location: `ndas/urls.py:12`; `users/views.py:86-211`
   - Problem: The app cannot see or end sessions opened there.
   - Fix: Route `admin/login/` to the app login and move tracking to login signals.
   - Severity: medium. Story: CR-05. Source: 07.5. **Web server limits not checked.**
-- [ ] [Review][Patch] **F-112** An old verification link can verify a new address [users/forms.py:250-254,510]
+- [x] [Review][Patch] **F-112** An old verification link can verify a new address [users/forms.py:250-254,510]
   - Location: `users/forms.py:250-254,510`; `users/views.py:373-384`
   - Problem: Changing the email does not clear the old token.
   - Fix: Clear the token and its dates on every email change.
   - Severity: medium. Story: CR-05. Source: 07.6. **Recheck first.**
-- [ ] [Review][Patch] **F-113** Changes to active and staff status are not recorded [users/views.py:831-848]
+- [x] [Review][Patch] **F-113** Changes to active and staff status are not recorded [users/views.py:831-848]
   - Location: `users/views.py:831-848`
   - Problem: The old values are read after the form has already changed them.
   - Fix: Read them before building the form.
   - Severity: medium. Story: CR-05. Source: 07.7. **Recheck first.**
-- [ ] [Review][Patch] **F-114** Admin actions are logged as logins, and failed logins are not shown [users/views.py:219-225,388,788-793,855-860]
+- [x] [Review][Patch] **F-114** Admin actions are logged as logins, and failed logins are not shown [users/views.py:219-225,388,788-793,855-860]
   - Location: `users/views.py:219-225,388,788-793,855-860`; `users/utils.py:132-140,243-250`; `templates/users/user_activity.html:186-188`
   - Problem: Login counts are inflated, failures are saved with no user, and admin actions show as "Logout".
   - Fix: Use `ADMIN_ACTION`; link failures by the attempted username; use the status label in the template.
   - Severity: medium. Story: CR-05. Source: 07.8, 07.9, 08.17. **Parts: recheck first.**
-- [ ] [Review][Patch] **F-115** The per-username login limit can be avoided with spaces [users/views.py:86,97]
+- [x] [Review][Patch] **F-115** The per-username login limit can be avoided with spaces [users/views.py:86,97]
   - Location: `users/views.py:86,97`
   - Problem: The limiter uses the raw value; the view strips it.
   - Fix: Strip in the key function too.
   - Severity: medium. Story: CR-05. Source: 07.10.
-- [ ] [Review][Patch] **F-116** "Deactivate selected sessions" does not end the sessions [users/admin.py:273-276]
+- [x] [Review][Patch] **F-116** "Deactivate selected sessions" does not end the sessions [users/admin.py:273-276]
   - Location: `users/admin.py:273-276`
   - Problem: Only the tracking flag changes; the cookie still works.
   - Fix: Share `_end_django_session` and call it here.
   - Severity: medium. Story: CR-05. Source: 07.11. **Recheck first.**
-- [ ] [Review][Patch] **F-117** Single-institution mode cannot find its own users [users/views.py:60-64,634-643,687-694]
+- [x] [Review][Patch] **F-117** Single-institution mode cannot find its own users [users/views.py:60-64,634-643,687-694]
   - Location: `users/views.py:60-64,634-643,687-694`
   - Problem: `request.institution` is never set, so profiles give 404 and admin lists are empty.
   - Fix: Fall back to `request.user.institution` in one helper.
   - Severity: medium. Story: CR-05. Source: 07.13.
-- [ ] [Review][Patch] **F-118** Admin user forms skip the checks of the profile form [users/forms.py:428-574]
+- [x] [Review][Patch] **F-118** Admin user forms skip the checks of the profile form [users/forms.py:428-574]
   - Location: `users/forms.py:428-574`; `templates/users/admin/user_edit.html:41`
   - Problem: No duplicate-email or picture-size check, and a crafted request can rename an account.
   - Fix: Share the checks; set `username` to disabled.
   - Severity: medium. Story: CR-05. Source: 07.14, 08.15. **Recheck first.**
-- [ ] [Review][Patch] **F-119** An admin can deactivate their own account [users/views.py:819-838]
+- [x] [Review][Patch] **F-119** An admin can deactivate their own account [users/views.py:819-838]
   - Location: `users/views.py:819-838`
   - Problem: Delete and toggle block this; the edit form does not.
   - Fix: Disable `is_active` on one's own account.
   - Severity: medium. Story: CR-05. Source: 07.15. **Recheck first.**
-- [ ] [Review][Patch] **F-120** A rejected password change shows a Python dictionary [users/views.py:343]
+- [x] [Review][Patch] **F-120** A rejected password change shows a Python dictionary [users/views.py:343]
   - Location: `users/views.py:343`; `templates/users/user_change_password.html:55-140`
   - Problem: The real reason is never shown.
   - Fix: Show `form.errors`; redirect after success.
   - Severity: medium. Story: CR-05. Source: 07.16, 08.6.
-- [ ] [Review][Patch] **F-121** The reset page hides password errors and expired links [templates/users/password_reset_form.html:76-126]
+- [x] [Review][Patch] **F-121** The reset page hides password errors and expired links [templates/users/password_reset_form.html:76-126]
   - Location: `templates/users/password_reset_form.html:76-126`
   - Problem: It uses neither `validlink` nor `form.errors`.
   - Fix: Add both, with a "request a new link" branch.
   - Severity: medium. Story: CR-05. Source: 08.5.
-- [ ] [Review][Patch] **F-122** Password hints say 8 characters; the rule is 12 [templates/users/admin/user_add.html:109]
+- [x] [Review][Patch] **F-122** Password hints say 8 characters; the rule is 12 [templates/users/admin/user_add.html:109]
   - Location: `templates/users/admin/user_add.html:109`; `templates/users/user_change_password.html:127,485-486`; `ndas/settings.py:141`
   - Problem: Users follow the hint and are refused.
   - Fix: Show the form's help text and check for 12.
   - Severity: medium. Story: CR-05. Source: 08.14.
-- [ ] [Review][Patch] **F-123** Phone formatting on Edit Profile makes numbers invalid [templates/users/user_edit.html:177-203]
+- [x] [Review][Patch] **F-123** Phone formatting on Edit Profile makes numbers invalid [templates/users/user_edit.html:177-203]
   - Location: `templates/users/user_edit.html:177-203`
   - Problem: `+94771234567` becomes `947-712-3456`.
   - Fix: Delete the formatter here and in `app-utils.js`.
   - Severity: medium. Story: CR-05. Source: 08.7.
-- [ ] [Review][Patch] **F-124** Activity logs are never purged and dead sessions stay listed [users/utils.py:260-275]
+- [x] [Review][Patch] **F-124** Activity logs are never purged and dead sessions stay listed [users/utils.py:260-275]
   - Location: `users/utils.py:260-275`; `users/views.py:497`
   - Problem: Nothing calls `cleanup_user_data()`.
   - Fix: Add a scheduled command; mark old sessions inactive.
   - Severity: medium. Story: CR-05. Source: 07.18. **Recheck first.**
-- [ ] [Review][Patch] **F-125** Subscription changes do not record who made them [users/views.py:1174-1183]
+- [x] [Review][Patch] **F-125** Subscription changes do not record who made them [users/views.py:1174-1183]
   - Location: `users/views.py:1174-1183`; `users/admin.py:287`
   - Problem: This setting can lock out every normal user.
   - Fix: Set `last_edit_by` and log an admin action.
@@ -998,12 +998,12 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: The error partial reads `form`, but these views pass other names.
   - Fix: Add "Not recorded" defaults and pass `with form=...`.
   - Severity: low. Story: CR-04. Source: 13.35.
-- [ ] [Review][Patch] **F-197** Smaller account faults [users/views.py:214,239,423-427]
+- [x] [Review][Patch] **F-197** Smaller account faults [users/views.py:214,239,423-427]
   - Location: `users/views.py:214,239,423-427`; `users/urls.py:12,14`; `templates/users/login.html:71`; `static/js/login.js:73-78`
   - Problem: Login drops the requested page; resend shows which addresses exist; a non-numeric id gives a 500; Enter skips browser checks; logout is a GET.
   - Fix: Keep a checked `next`; use one neutral message; use `<int:pk>`; remove the key handler; make logout a POST.
   - Severity: low. Story: CR-05. Source: 07.20, 07.21, 08.21, 08.22, 08.25. **Resend part: recheck first.**
-- [ ] [Review][Patch] **F-198** The subscription check exists twice [users/middleware.py:57-184]
+- [x] [Review][Patch] **F-198** The subscription check exists twice [users/middleware.py:57-184]
   - Location: `users/middleware.py:57-184`; `institution/middleware.py:199-268`
   - Problem: Both run in single-institution mode, and their messages already differ.
   - Fix: Keep one and call it from the other.
@@ -1092,7 +1092,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Location: `backup/views.py:679-692`
   - Problem: The whole archive is hashed inside the request. At 50 GiB this needs about 180 MB/s to finish in the 300 s limit.
   - Severity: medium. Story: CR-02. Source: 04.12.
-- [x] [Review][Defer] **F-215** last_login_device may fail to save on PostgreSQL [users/views.py:192-194] — deferred: Settle by logging in once on a PostgreSQL copy.
+- [x] [Review][Defer] **F-215** last_login_device may fail to save on PostgreSQL [users/views.py:192-194] — fixed with CR-05: the field now gets one short line of text.
   - Location: `users/views.py:192-194`
   - Problem: A dictionary is stored in a short text field.
   - Severity: medium. Story: CR-05. Source: 07.17. **Recheck first.**

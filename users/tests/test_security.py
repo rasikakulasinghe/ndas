@@ -343,7 +343,7 @@ class ChangePasswordSessionTest(UserSecurityBase):
             'new_password1': 'NewSecurePass456!',
             'new_password2': 'NewSecurePass456!',
         })
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(response, reverse('user-view', args=[self.staff_a.pk]))
 
         # The password really changed (GAP-12): without form.save() the
         # session check below would pass for the wrong reason.
@@ -613,7 +613,7 @@ class TerminateSessionTest(UserSecurityBase):
             'new_password1': 'NewSecurePass456!',
             'new_password2': 'NewSecurePass456!',
         })
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 302)
         self.assertTrue(self._is_logged_in(self.other_client))
 
         # The password change logged this client out, so sign in again.
@@ -705,7 +705,7 @@ class ClientIpAuditTest(UserSecurityBase):
 
     def test_logout_writes_exactly_one_audit_row(self):
         self._login()
-        self.client.get(reverse('user-logout'))
+        self.client.post(reverse('user-logout'))
         self.assertEqual(
             UserActivityLog.objects.filter(user=self.staff_a, login_status=UserActivityLog.LOGOUT).count(), 1)
 
@@ -714,7 +714,7 @@ class ClientIpAuditTest(UserSecurityBase):
         """Unix socket with no trusted header: REMOTE_ADDR is empty."""
         self.assertRedirects(self._login(REMOTE_ADDR=''), reverse('home'),
                              fetch_redirect_response=False)
-        response = self.client.get(reverse('user-logout'), REMOTE_ADDR='')
+        response = self.client.post(reverse('user-logout'), REMOTE_ADDR='')
         self.assertRedirects(response, reverse('user-login'), fetch_redirect_response=False)
 
         self.assertEqual(self._logged_ips(UserActivityLog.LOGIN_SUCCESS), ['0.0.0.0'])
@@ -729,7 +729,7 @@ class ClientIpAuditTest(UserSecurityBase):
                 patch('socket.socket.connect', side_effect=OSError('blocked')) as connect:
             self._login(password='wrong', **meta)
             self._login(**meta)
-            self.client.get(reverse('user-logout'), **meta)
+            self.client.post(reverse('user-logout'), **meta)
         resolve.assert_not_called()
         connect.assert_not_called()
         for status in (UserActivityLog.LOGIN_FAILED, UserActivityLog.LOGIN_SUCCESS,
