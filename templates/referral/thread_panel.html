@@ -1,5 +1,7 @@
-{# referral/thread_panel.html — Full thread view (Story 4.4) #}
-{% url 'referral:referral-close' referral_uuid as close_url %}
+{# referral/thread_panel.html — Full thread view (Story 4.4). Loaded by HTMX, or included in thread.html #}
+{% if thread_error %}
+<div class="alert alert-danger m-2">{{ thread_error }}</div>
+{% else %}
 <div class="card card-outline">
 
   {# ── Patient Header (AC #1) ──────────────────────────────────────── #}
@@ -17,19 +19,6 @@
       {% elif status == 'CLOSED' %}
         <span class="badge badge-secondary">Closed</span>
       {% endif %}
-      {# Close button — added in Story 4.5 once referral-close URL is registered #}
-      {% if is_sender and not is_closed and close_url %}
-        <form method="post"
-              action="{{ close_url }}"
-              class="d-inline"
-              hx-post="{{ close_url }}"
-              hx-target="#thread-panel-container"
-              hx-swap="innerHTML"
-              hx-confirm="Close this referral? This cannot be undone.">
-          {% csrf_token %}
-          <button type="submit" class="btn btn-xs btn-danger ml-2">Close Referral</button>
-        </form>
-      {% endif %}
     </div>
   </div>
 
@@ -40,90 +29,73 @@
       <summary class="font-weight-bold text-info" style="cursor:pointer;">
         <i class="fas fa-history mr-1"></i>
         Patient Snapshot at Referral Time
-        <small class="text-muted font-weight-normal">({{ snapshot_data.captured_at|default:"unknown" }})</small>
+        <small class="text-muted font-weight-normal">({{ captured_at|default:"unknown" }})</small>
       </summary>
       <div class="card card-secondary card-outline mt-2">
         <div class="card-body p-2">
-          {% with demo=snapshot_data.demographics peri=snapshot_data.perinatal %}
-          {% if demo %}
-          <div class="row">
-            <div class="col-sm-6">
-              <table class="table table-sm table-borderless mb-0">
-                <tr><th class="text-muted" style="width:40%">Name</th><td>{{ demo.baby_name }}</td></tr>
-                <tr><th class="text-muted">BHT</th><td>{{ demo.bht|default:"—" }}</td></tr>
-                <tr><th class="text-muted">NNC No.</th><td>{{ demo.nnc_no|default:"—" }}</td></tr>
-                <tr><th class="text-muted">DOB</th><td>{{ demo.dob_tob|default:"—" }}</td></tr>
-                <tr><th class="text-muted">Gender</th><td>{{ demo.gender|default:"—" }}</td></tr>
-              </table>
-            </div>
-            <div class="col-sm-6">
-              <table class="table table-sm table-borderless mb-0">
-                <tr><th class="text-muted" style="width:50%">Birth Weight</th><td>{{ peri.birth_weight|default:"—" }}g</td></tr>
-                <tr><th class="text-muted">POG</th><td>{{ peri.pog_wks|default:"—" }}w {{ peri.pog_days|default:0 }}d</td></tr>
-                <tr><th class="text-muted">APGAR 1/5</th><td>{{ peri.apgar_1|default:"—" }} / {{ peri.apgar_5|default:"—" }}</td></tr>
-                {% if peri.do_admission %}<tr><th class="text-muted">Admitted</th><td>{{ peri.do_admission|slice:":10" }}</td></tr>{% endif %}
-                {% if peri.do_discharge %}<tr><th class="text-muted">Discharged</th><td>{{ peri.do_discharge|slice:":10" }}</td></tr>{% endif %}
-                {% if peri.problems %}<tr><th class="text-muted">Problems</th><td>{{ peri.problems }}</td></tr>{% endif %}
-              </table>
-            </div>
-          </div>
+          {% if snapshot_data.schema_version < 2 %}
+          <p class="alert alert-warning p-2 small">
+            This older referral did not capture problem names, or the findings of the DA, CDIC and GPA assessments. Ask the sender for them.
+          </p>
           {% endif %}
-          {% with assessments=snapshot_data.assessments %}
-          {% if assessments %}
-          <hr class="mt-1 mb-1">
-          <small class="text-muted">
-            Assessments: GMA: {{ assessments.gma|length }},
-            HINE: {{ assessments.hine|length }},
-            DA: {{ assessments.da|length }},
-            CDIC: {{ assessments.cdic|length }},
-            GPA: {{ assessments.gpa|length }}
-          </small>
+          {% for section in snapshot %}
+          <h6 class="font-weight-bold border-bottom pb-1 {% if not forloop.first %}mt-3{% endif %}">
+            {{ section.title }}{% if section.records.0.heading %} <span class="badge badge-light border">{{ section.records|length }}</span>{% endif %}
+          </h6>
+          {% for record in section.records %}
+          {% if record.heading %}<div class="font-weight-bold mt-2">{{ record.heading }}</div>{% endif %}
+          {% if record.rows %}
+          <table class="table table-sm table-borderless mb-0">
+            {% for label, value in record.rows %}
+            <tr><th scope="row" class="text-muted" style="width:30%">{{ label }}</th><td style="white-space:pre-line">{{ value }}</td></tr>
+            {% endfor %}
+          </table>
           {% endif %}
-          {% endwith %}
-          {% endwith %}
+          {% empty %}
+          <p class="text-muted small mb-0">None recorded.</p>
+          {% endfor %}
+          {% empty %}
+          <p class="text-muted mb-0">This referral holds no patient snapshot.</p>
+          {% endfor %}
         </div>
       </div>
     </details>
 
     {# ── Message Thread (AC #3) ───────────────────────────────────── #}
     <div class="direct-chat-messages" style="height:auto; max-height:400px; overflow-y:auto;" id="message-thread">
-      {% if messages %}
-      {% for msg in messages %}
-      <div class="direct-chat-msg {% if msg.sender == request.user %}right{% endif %} mb-3">
+      {% for msg in thread_messages %}
+      <div class="direct-chat-msg {% if msg.is_mine %}right{% endif %} mb-3">
         <div class="direct-chat-infos clearfix">
-          <span class="direct-chat-name {% if msg.sender == request.user %}float-right{% endif %}">
-            {{ msg.sender.get_full_name|default:msg.sender.username }}
+          <span class="direct-chat-name {% if msg.is_mine %}float-right{% endif %}">
+            {{ msg.sender_name }}
           </span>
-          <span class="badge badge-light border {% if msg.sender == request.user %}float-right mr-2{% endif %}">
-            {{ msg.sender_institution.name|default:"Unknown" }}
+          <span class="badge badge-light border {% if msg.is_mine %}float-right mr-2{% endif %}">
+            {{ msg.institution_name }}
           </span>
-          <span class="direct-chat-timestamp {% if msg.sender == request.user %}float-left{% else %}float-right{% endif %}">
-            {{ msg.created_at|date:"d M Y, H:i" }}
+          <span class="direct-chat-timestamp {% if msg.is_mine %}float-left{% else %}float-right{% endif %}">
+            {{ msg.sent_at|date:"d M Y, H:i" }}
           </span>
         </div>
-        <div class="direct-chat-text {% if msg.sender == request.user %}bg-primary text-white{% else %}bg-light{% endif %}">
-          {{ msg.body }}
-        </div>
+        <div class="direct-chat-text {% if msg.is_mine %}bg-primary text-white{% else %}bg-light{% endif %}" style="white-space:pre-line">{{ msg.body }}</div>
       </div>
       {% endfor %}
-      {% else %}
-      <p class="text-muted text-center">No messages yet.</p>
-      {% endif %}
     </div>
 
     {# ── Reply Form (AC #4, #5) ───────────────────────────────────── #}
     {% if not is_closed and reply_form %}
     <div class="mt-3" id="reply-form-section">
-      <form hx-post="{% url 'referral:referral-reply' referral_uuid %}"
+      <form method="post"
+            action="{% url 'referral:referral-reply' referral_uuid %}"
+            hx-post="{% url 'referral:referral-reply' referral_uuid %}"
             hx-target="#thread-panel-container"
             hx-swap="innerHTML"
             data-swap-errors>
         {% csrf_token %}
         <div class="form-group">
-          <label class="font-weight-bold">Your Reply</label>
+          <label class="font-weight-bold" for="{{ reply_form.body.id_for_label }}">Your Reply</label>
           {{ reply_form.body }}
           {% if reply_form.body.errors %}
-          <div class="text-danger small">{{ reply_form.body.errors }}</div>
+          <div class="text-danger small">{{ reply_form.body.errors.0 }}</div>
           {% endif %}
         </div>
         <div class="d-flex justify-content-end">
@@ -136,8 +108,37 @@
     {% elif is_closed %}
     <div class="alert alert-secondary mt-3 mb-0">
       <i class="fas fa-lock mr-1"></i>This referral is closed. No further replies can be added.
+      {% if outcome %}
+      <div class="mt-2" style="white-space:pre-line"><strong>Outcome:</strong> {{ outcome }}</div>
+      {% endif %}
     </div>
+    {% endif %}
+
+    {# ── Close Form (Story 4.5): sending side only ─────────────────── #}
+    {% if close_form %}
+    {% url 'referral:referral-close' referral_uuid as close_url %}
+    <details class="mt-3 border-top pt-3">
+      <summary class="text-danger" style="cursor:pointer;">Close this referral</summary>
+      <form method="post"
+            action="{{ close_url }}"
+            class="mt-2"
+            hx-post="{{ close_url }}"
+            hx-target="#thread-panel-container"
+            hx-swap="innerHTML"
+            hx-confirm="Close this referral? This cannot be undone."
+            data-swap-errors>
+        {% csrf_token %}
+        <div class="form-group">
+          <label for="{{ close_form.outcome.id_for_label }}">{{ close_form.outcome.label }}</label>
+          {{ close_form.outcome }}
+        </div>
+        <div class="d-flex justify-content-end">
+          <button type="submit" class="btn btn-sm btn-danger">Close Referral</button>
+        </div>
+      </form>
+    </details>
     {% endif %}
 
   </div>
 </div>
+{% endif %}

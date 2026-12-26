@@ -288,6 +288,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // Handle progress for file uploads
         if (fileInput && fileInput.files[0]) {
             currentXHR.upload.addEventListener('progress', function(e) {
+                document.dispatchEvent(new Event('ndas:activity'));  // keeps the session open
                 if (e.lengthComputable) {
                     const percentComplete = Math.round((e.loaded / e.total) * 100);
                     progressBar.style.width = percentComplete + '%';

@@ -1,0 +1,23 @@
+{# referral/thread.html — one referral thread as a page of its own, for notification links #}
+{% extends 'src/base.html' %}
+{% load page_header_tags %}
+{% block title %}Referral — NDAS{% endblock %}
+
+{% block content_header %}
+{% page_header accent="info" title="Referral" %}
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{% url 'referral:referral-inbox' %}">Referral Inbox</a></li>
+    <li class="breadcrumb-item active">Referral</li>
+  </ol>
+{% endpage_header %}
+{% endblock content_header %}
+
+{% block main_content %}
+<div class="container-fluid">
+  <div class="row justify-content-center">
+    <div class="col-lg-10" id="thread-panel-container">
+      {% include 'referral/thread_panel.html' %}
+    </div>
+  </div>
+</div>
+{% endblock %}

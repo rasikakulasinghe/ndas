@@ -177,6 +177,7 @@ class InstitutionContextMiddleware(MiddlewareMixin):
             if request.method != 'GET' and not request.path.startswith('/referral/'):
                 # Block writes during grace period (FR48).
                 # /referral/ URLs are exempt — active referrals continue to completion.
+                # New ones are refused by referral_initiate().
                 messages.warning(
                     request,
                     'Your institution is in a grace period. Only read access is permitted. '

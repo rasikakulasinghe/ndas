@@ -5,6 +5,7 @@ authorization, and patient-tab matching (T17 — ADV-39, ADV-40, EDGE-16..18, GA
 """
 import uuid
 from contextlib import contextmanager
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db.models.signals import post_init
@@ -132,9 +133,9 @@ class ReplyIntegrityTest(IntegrityTestBase):
 
     def test_failed_notification_keeps_the_reply(self):
         """A notification insert error must not roll back the reply transaction."""
-        ReferralSent.objects.update(from_clinician=None)
-
-        with self.assertLogs('referral.signals', level='ERROR'):
+        # Without a link the insert breaks the NOT NULL rule of the database.
+        with patch('referral.signals.reverse', return_value=None), \
+                self.assertLogs('referral.signals', level='ERROR'):
             response = self._reply(self.clin_b)
 
         self.assertEqual(response.status_code, 200)

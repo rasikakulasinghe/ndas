@@ -289,6 +289,7 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // Upload progress tracking
         currentXHR.upload.addEventListener('progress', function(e) {
+            document.dispatchEvent(new Event('ndas:activity'));  // keeps the session open
             if (e.lengthComputable) {
                 const percentComplete = Math.round((e.loaded / e.total) * 100);
                 progressBar.style.width = percentComplete + '%';

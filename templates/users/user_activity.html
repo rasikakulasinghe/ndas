@@ -235,9 +235,12 @@
 
 {% block extra_js %}
 <script nonce="{{ request.csp_nonce }}">
-    // Auto-refresh page every 5 minutes to update session data
+    // Auto-refresh page every 5 minutes to update session data. The parameter
+    // tells the server that this is not user activity.
     setTimeout(function() {
-        location.reload();
+        const url = new URL(location.href);
+        url.searchParams.set('auto_refresh', '1');
+        location.replace(url);
     }, 300000); // 5 minutes
 </script>
 {% endblock %}

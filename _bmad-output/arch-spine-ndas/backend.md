@@ -21,7 +21,7 @@ Middleware runs in this order (`ndas/settings.py`). Do not reorder it.
 | 3 | `CSPMiddleware` | Content Security Policy and script nonce; skips `/admin/` |
 | 4 | `AdditionalSecurityHeadersMiddleware` | Referrer, opener, cross-domain and permissions headers |
 | 5–8 | Session, Common, CSRF, Authentication | Django defaults |
-| 9 | `UserActivityMiddleware` | Updates `UserSession.last_activity`, at most once a minute |
+| 9 | `UserActivityMiddleware` | Ends a session after `SESSION_COOKIE_AGE` without user activity; polls (`BACKGROUND_VIEWS`) do not count. Updates `UserSession.last_activity`, at most once a minute. Turns a redirect of an HTMX request into `HX-Redirect` |
 | 10–12 | Messages, XFrameOptions, UserAgent | Flash messages, `DENY` framing (PDFs from `/media/` set `SAMEORIGIN`), device parsing |
 | 13 | `SubscriptionCheckMiddleware` | Global subscription; does nothing when multi-institution mode is on |
 | 14 | `InstitutionContextMiddleware` | Sets `request.institution`; enforces access and subscription |
@@ -94,6 +94,8 @@ Problems with status, severity and a log of actions, plus an analysis page with 
 
 Cross-institution referral threads and the notification bell. All referral notifications are created in `referral/signals.py`; `backup/notifications.py` adds job results to the same `Notification` table. Signal failures are logged and never break the action.
 
+A clinician sees their own threads; an institution `ADMIN` sees, answers and (on the sending side) closes all threads of the institution. A thread address gives HTMX the panel and any other request a full page, so notification links work. Opening a thread marks its notifications read. Closing may record an outcome on both rows. Django admin shows referrals but cannot change them.
+
 ### reports
 
 - **PDF:** ReportLab. `BasePDFGenerator` holds header, footer and institution branding; subclasses exist for the patient and each assessment type. Assessment PDFs are generated inside the request.
@@ -131,7 +133,7 @@ Rights depend on role, institution and `added_by`; `is_staff` only opens Django 
 | Threat | Control |
 |---|---|
 | Password guessing | Login limited to 5/min per username and 3/min per IP; passwords of 12 characters or more |
-| Stolen or idle session | HttpOnly, SameSite=Lax cookies; one-hour sliding timeout; ends with the browser; user can end sessions |
+| Stolen or idle session | HttpOnly, SameSite=Lax cookies; one hour without user activity ends it, although pages poll; ends with the browser; user can end sessions |
 | Cross-institution access | AD-102, AD-103, AD-104, with isolation tests in `institution`, `patients`, `reports` and `referral` |
 | Cross-site scripting | Template escaping, input sanitizing, nonce-only scripts |
 | Malicious files | Extension, size and content-type checks. No virus scan; files marked `infected` are refused |

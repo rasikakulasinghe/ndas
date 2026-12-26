@@ -165,7 +165,7 @@ All entries are `[ADOPTED]`: the code already follows them, except where [Open q
 ### AD-103 — Middleware settles the tenant before any view
 - **Binds:** all
 - **Prevents:** views that each invent their own tenant or subscription check.
-- **Rule:** `InstitutionContextMiddleware` sets `request.institution`: the user's own institution, or `session['active_institution_id']` for a super admin. It logs out users whose institution is missing, inactive or `EXPIRED`, and blocks non-GET requests during `GRACE` (except `/referral/`). `GRACE` counts as `EXPIRED` after `grace_period_end` (`Institution.current_subscription_status`). `/institution/` pages follow the same rules, except that a super admin may open them with no active institution. `RestoreWriteGuardMiddleware` runs after it (AD-111). The middleware order in `ndas/settings.py` is fixed.
+- **Rule:** `InstitutionContextMiddleware` sets `request.institution`: the user's own institution, or `session['active_institution_id']` for a super admin. It logs out users whose institution is missing, inactive or `EXPIRED`, and blocks non-GET requests during `GRACE` (except `/referral/`, where `referral_initiate` itself refuses new referrals). `GRACE` counts as `EXPIRED` after `grace_period_end` (`Institution.current_subscription_status`). `/institution/` pages follow the same rules, except that a super admin may open them with no active institution. `RestoreWriteGuardMiddleware` runs after it (AD-111). The middleware order in `ndas/settings.py` is fixed.
 
 ### AD-104 — All media passes through an authorizing view
 - **Binds:** all file features and deployments
@@ -198,7 +198,7 @@ All entries are `[ADOPTED]`: the code already follows them, except where [Open q
 ### AD-109 — Referrals copy data; they do not share it
 - **Binds:** `referral`, any cross-institution feature
 - **Prevents:** a referral becoming a hole in tenant isolation.
-- **Rule:** Sending writes a `ReferralSent` and a `ReferralReceived` row in one transaction, linked by `referral_uuid`. Each holds a frozen `snapshot_data` JSON copy without file contents. The receiver never reads the live patient.
+- **Rule:** Sending writes a `ReferralSent` and a `ReferralReceived` row in one transaction, linked by `referral_uuid`. Each holds a frozen `snapshot_data` JSON copy without file contents. The receiver never reads the live patient, so a snapshot that cannot be built completely stops the referral. Snapshots are never changed: `snapshot_sections()` must keep showing every older schema version.
 
 ### AD-110 — One overlapping backup or restore at a time
 - **Binds:** `backup`
@@ -349,7 +349,7 @@ These formats cross a module, process or browser boundary. Change the producer a
 | Backup archive: `db_export.json`, `media/`, `manifest.json` (`manifest_version` 1) | live | `backup` | `backup/services.py` `create_export` |
 | Restore confirmation snapshot (`SNAPSHOT_VERSION` 1) | live | `backup` | `backup/restore_preview.py` |
 | Restore audit record (`AUDIT_VERSION` 1) | live | `backup` | `backup/restore_audit.py` |
-| Referral patient snapshot (`SNAPSHOT_SCHEMA_VERSION` 1) | live | `referral` | `referral/utils.py` |
+| Referral patient snapshot (`SNAPSHOT_SCHEMA_VERSION` 2; 1 is still shown) | live | `referral` | `referral/utils.py` |
 | Export job files `<job_id>.json` and `.status.json` | live | `reports` | `reports/utils/export_jobs.py` |
 | Delete request and reply JSON | live | `ndas` | `static/js/delete-confirmation.js` and each `*_delete` view |
 | Media path `{slug}/videos`, `/attachments`, `/logo` | live | `institution` | `ndas/custom_codes/validators.py`, `institution/views.py` |
@@ -428,3 +428,4 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 | 2026-12-26 | `792497b` | Patient pages after the code review (CR-03): latest results by assessment date, one definition of the HINE bands and age ranges, admission, discharge and problems on the patient form, `/print/` removed. Then: the Normal filter lists exactly the patients with the NORMAL badge |
 | 2026-12-26 | `f18c9ae` | Assessment pages after the code review (CR-04): incomplete state for developmental results, no preselected GMA conclusion, no assessment before birth, shared list search and page links |
 | 2026-12-26 | `0219ea7` | Accounts, login and audit after the code review (CR-05): rights follow role, institution and authorship instead of `is_staff`, one login page also for `/admin/`, login audit from signals, email verification mail on creation and on address change, daily activity purge, logout by POST |
+| 2026-12-26 | `580032a` | Referrals and notifications after the code review (CR-07): complete snapshot (schema 2), thread as a full page, institution admins see all threads, no new referrals during `GRACE`, closure outcome, read-only referrals in Django admin. Sessions end after an hour without user activity, although pages poll |

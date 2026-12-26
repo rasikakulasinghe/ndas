@@ -36,6 +36,7 @@
 - source_plan: none
   summary: Fix story CR-07 (Referrals and notifications) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-014. Fix: F-054, F-055, F-056, F-057, F-058, F-059, F-134, F-135, F-136, F-137, F-138, F-139, F-140, F-141, F-201.
+  status: done 2026-12-26, see `_bmad-output/cr-07-referrals-notifications-result.md`
 - source_plan: none
   summary: Fix story CR-08 (Video, attachments and record admin) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-005, F-015. Fix: F-060, F-061, F-142, F-143, F-144, F-145, F-146, F-147, F-148, F-149, F-150, F-151, F-152, F-202.

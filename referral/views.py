@@ -6,10 +6,14 @@ Referral system views.
 import logging
 import uuid
 
+from django.conf import settings
+from django.contrib import messages
 from django.core.paginator import Paginator
 from django.http import Http404
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
+from django.utils import timezone
+from django.utils.cache import patch_vary_headers
 from django.utils.html import escape
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_http_methods, require_GET
@@ -30,6 +34,34 @@ def resolve_institution(request):
     return getattr(request, 'institution', None) or getattr(request.user, 'institution', None)
 
 
+def _is_institution_admin(user, institution):
+    """An ADMIN acting at their own institution, who may handle all its referrals."""
+    from ndas.custom_codes.choice import UserType
+
+    return (
+        institution is not None
+        and getattr(user, 'user_type', None) == UserType.ADMIN
+        and user.institution == institution
+    )
+
+
+def _new_referrals_blocked(request, institution):
+    """
+    True when the sending institution is in its grace period, which is read-only.
+
+    InstitutionContextMiddleware lets every /referral/ request through so that
+    open referrals can be completed; a new one is refused here instead.
+    """
+    from ndas.custom_codes.choice import SubscriptionStatus
+
+    return (
+        settings.MULTI_INSTITUTION_ENABLED
+        and not request.user.is_superuser
+        and institution is not None
+        and institution.current_subscription_status == SubscriptionStatus.GRACE
+    )
+
+
 def _is_thread_participant(user, sent, received, institution):
     """
     Is `user` allowed to view/reply to this referral thread at `institution`?
@@ -44,10 +76,7 @@ def _is_thread_participant(user, sent, received, institution):
     their clinicians, but only the sending institution's admin may close the
     referral (closing is a stronger, sender-owned action).
     """
-    from ndas.custom_codes.choice import UserType
-
-    user_type = getattr(user, 'user_type', None)
-    is_inst_admin = user_type == UserType.ADMIN and user.institution == institution
+    is_inst_admin = _is_institution_admin(user, institution)
     return (
         (sent is not None and (sent.from_clinician == user or is_inst_admin))
         or (received is not None and (received.to_clinician == user or is_inst_admin))
@@ -77,6 +106,15 @@ def referral_initiate(request, patient_id):
         Patient.objects.for_institution_or_none(institution),
         id=patient_id,
     )
+
+    if _new_referrals_blocked(request, institution):
+        messages.warning(
+            request,
+            'Your institution is in a grace period, so you cannot send new referrals. '
+            'Referrals that are already open continue normally. '
+            'Contact your administrator to renew.'
+        )
+        return redirect('view-patient', patient.id)
 
     if request.method == 'POST':
         form = ReferralInitiateForm(
@@ -128,10 +166,9 @@ def referral_initiate(request, patient_id):
                 to_institution.name,
                 to_clinician.username,
             )
-            from django.contrib import messages as django_messages
-            django_messages.success(
+            messages.success(
                 request,
-                f"Referral sent to {to_clinician.get_full_name()} at {to_institution.name}."
+                f"Referral sent to {to_clinician.get_full_name() or to_clinician.username} at {to_institution.name}."
             )
             return redirect('referral:referral-inbox')
     else:
@@ -143,7 +180,6 @@ def referral_initiate(request, patient_id):
     })
 
 
-CLINICIAN_OPTION_CAP = 100
 INBOX_PAGE_SIZE = 25
 
 
@@ -154,6 +190,8 @@ def get_institution_clinicians(request):
     """
     HTMX endpoint: Return <option> tags for active clinicians at a given institution.
     Used by referral initiate form to populate the to_clinician dropdown dynamically.
+    `clinician_search` narrows the list by name, so that every clinician of a large
+    institution can be reached although only the first ones are listed.
 
     The target institution is read from `request.GET['to_institution']` (via
     hx-include on the institution <select>) rather than from the URL path, so
@@ -161,11 +199,10 @@ def get_institution_clinicians(request):
     """
     from django.http import HttpResponse
     from institution.models import Institution
-    from users.models import CustomUser
-    from ndas.custom_codes.choice import UserType
+    from referral.forms import CLINICIAN_OPTION_CAP, find_clinicians
 
-    # block=False + explicit 429: RatelimitMiddleware isn't registered, so a
-    # blocking @ratelimit would surface as a generic 403 here.
+    # block=False + explicit 429: a blocking @ratelimit would answer with the
+    # full 429 page, which does not belong in a <select>.
     if getattr(request, 'limited', False):
         return HttpResponse('Too many requests.', status=429)
 
@@ -196,13 +233,10 @@ def get_institution_clinicians(request):
         return HttpResponse('\n'.join(options))
 
     # Fetch one extra row to detect truncation without a COUNT query.
-    clinicians = list(
-        CustomUser.objects.filter(
-            institution_id=institution_id,
-            is_active=True,
-            user_type=UserType.USER,
-        ).order_by('last_name', 'first_name', 'pk')[:CLINICIAN_OPTION_CAP + 1]
-    )
+    search = request.GET.get('clinician_search', '').strip()
+    clinicians = list(find_clinicians(institution_id, search)[:CLINICIAN_OPTION_CAP + 1])
+    if search and not clinicians:
+        options.append('<option value="" disabled>No clinician matches</option>')
     if len(clinicians) > CLINICIAN_OPTION_CAP:
         clinicians = clinicians[:CLINICIAN_OPTION_CAP]
         options.append(
@@ -223,6 +257,9 @@ def referral_inbox(request):
     """
     Unified referral inbox — shows sent and received referral threads (FR63).
 
+    A clinician sees their own threads. An institution ADMIN sees all threads of
+    the institution, so a referral to a clinician who left can still be handled.
+
     Split panel: thread list left, thread detail right (HTMX-loaded).
     """
     from referral.models import ReferralSent, ReferralReceived
@@ -232,18 +269,22 @@ def referral_inbox(request):
     sent_referrals = (
         ReferralSent.objects
         .for_institution_or_none(institution)
-        .filter(from_clinician=request.user)
-        .select_related('to_institution', 'to_clinician', 'patient')
+        .select_related('to_institution', 'from_clinician', 'patient')
         .order_by('-created_at')
     )
 
     received_referrals = (
         ReferralReceived.objects
         .for_institution_or_none(institution)
-        .filter(to_clinician=request.user)
         .select_related('from_institution', 'to_clinician')
+        .defer('snapshot_data')
         .order_by('-created_at')
     )
+
+    shows_all = _is_institution_admin(request.user, institution)
+    if not shows_all:
+        sent_referrals = sent_referrals.filter(from_clinician=request.user)
+        received_referrals = received_referrals.filter(to_clinician=request.user)
 
     threads = []
     for ref in sent_referrals:
@@ -253,7 +294,7 @@ def referral_inbox(request):
             'status':            ref.status,
             'patient_name':      ref.patient.baby_name if ref.patient else ref.snapshot_data.get('demographics', {}).get('baby_name', 'Unknown'),
             'other_institution': ref.to_institution,
-            'other_clinician':   ref.to_clinician,
+            'own_clinician':     ref.from_clinician,
             'created_at':        ref.created_at,
             'is_unread':         False,
             'obj':               ref,
@@ -265,7 +306,7 @@ def referral_inbox(request):
             'status':            ref.status,
             'patient_name':      ref.patient_name,
             'other_institution': ref.from_institution,
-            'other_clinician':   ref.from_clinician_name,
+            'own_clinician':     ref.to_clinician,
             'created_at':        ref.created_at,
             'is_unread':         not ref.is_read,
             'obj':               ref,
@@ -279,16 +320,70 @@ def referral_inbox(request):
         'threads': page_obj,
         'page_obj': page_obj,
         'thread_count': len(threads),
+        'shows_all': shows_all,
     })
 
 
-def _thread_panel_response(request, referral_uuid):
+def _render_thread(request, context, status=200):
+    """
+    The thread panel alone for HTMX, or inside a full page for a browser that
+    opened the address itself, as notification links do.
+    """
+    is_htmx = bool(request.headers.get('HX-Request'))
+    template = 'referral/thread_panel.html' if is_htmx else 'referral/thread.html'
+    response = render(request, template, context, status=status)
+    patch_vary_headers(response, ['HX-Request'])
+    if is_htmx and status == 200:
+        response['HX-Trigger'] = 'notifications-changed'  # the bell reloads its count
+    return response
+
+
+def _thread_error(request, text, status):
+    return _render_thread(request, {'thread_error': text}, status=status)
+
+
+def _user_name(user):
+    return (user.get_full_name() or user.username) if user else 'Unknown user'
+
+
+def _thread_messages(user, sent, received, replies):
+    """The referral message, then the replies, in the form the panel shows them."""
+    record = sent or received
+    if sent:
+        first_sender = _user_name(sent.from_clinician)
+    else:
+        first_sender = received.from_clinician_name or 'Unknown user'
+
+    def institution_name(institution):
+        return institution.name if institution else 'Unknown institution'
+
+    thread = [{
+        'sender_name': first_sender,
+        'institution_name': institution_name(record.from_institution),
+        'sent_at': record.created_at,
+        'body': record.initial_message,
+        'is_mine': sent is not None and sent.from_clinician == user,
+    }]
+    for reply in replies:
+        thread.append({
+            'sender_name': _user_name(reply.sender),
+            'institution_name': institution_name(reply.sender_institution),
+            'sent_at': reply.created_at,
+            'body': reply.body,
+            'is_mine': reply.sender == user,
+        })
+    return thread
+
+
+def _thread_panel_response(request, referral_uuid, reply_form=None):
     """
     Internal helper: builds the thread panel response without decorators.
-    Called by referral_thread_panel (GET) and referral_reply (POST).
+    Called by referral_thread_panel (GET), referral_reply and referral_close (POST).
+    `reply_form` is a rejected reply, shown again with its text and errors.
     """
-    from referral.models import ReferralSent, ReferralReceived, ReferralMessage
-    from referral.forms import ReferralReplyForm
+    from referral.models import Notification, ReferralSent, ReferralReceived, ReferralMessage
+    from referral.forms import ReferralCloseForm, ReferralReplyForm
+    from referral.utils import format_snapshot_date, snapshot_sections
 
     institution = resolve_institution(request)
 
@@ -304,17 +399,21 @@ def _thread_panel_response(request, referral_uuid):
 
     thread_exists = sent is not None or received is not None
     if not thread_exists or not _is_thread_participant(request.user, sent, received, institution):
-        from django.http import HttpResponse
-        return HttpResponse(
-            '<p class="text-center text-danger p-3">Thread not found.</p>',
-            status=404,
-        )
+        return _thread_error(request, 'Thread not found.', status=404)
+
+    # Opening the thread is reading its notifications.
+    Notification.objects.filter(
+        recipient=request.user,
+        institution=institution,
+        link=reverse('referral:referral-thread-panel', args=[referral_uuid]),
+        is_read=False,
+    ).update(is_read=True, last_edit_by=request.user, updated_at=timezone.now())
 
     if received and not received.is_read and received.to_clinician == request.user:
         received.is_read = True
         received.save(update_fields=['is_read', 'updated_at'])
 
-    messages_qs = ReferralMessage.objects.filter(
+    replies = ReferralMessage.objects.filter(
         referral_uuid=referral_uuid
     ).select_related('sender', 'sender_institution').order_by('created_at')
 
@@ -327,24 +426,34 @@ def _thread_panel_response(request, referral_uuid):
     # AC #1: Patient header from frozen snapshot
     demographics = snapshot_data.get('demographics', {})
     patient_header = {
-        'baby_name': demographics.get('baby_name', 'Unknown'),
-        'bht':       demographics.get('bht', '—'),
-        'nnc_no':    demographics.get('nnc_no', '—'),
+        'baby_name': demographics.get('baby_name') or 'Unknown',
+        'bht':       demographics.get('bht') or '—',
+        'nnc_no':    demographics.get('nnc_no') or '—',
     }
 
-    reply_form = None if is_closed else ReferralReplyForm()
+    if is_closed:
+        reply_form = None
+    elif reply_form is None:
+        reply_form = ReferralReplyForm()
 
-    return render(request, 'referral/thread_panel.html', {
+    # Same people as referral_close() accepts
+    can_close = is_sender and not is_closed
+
+    return _render_thread(request, {
         'referral_uuid':  referral_uuid,
         'sent':           sent,
         'received':       received,
-        'messages':       messages_qs,
+        'thread_messages': _thread_messages(request.user, sent, received, replies),
         'status':         status,
+        'outcome':        current_record.outcome,
         'snapshot_data':  snapshot_data,
+        'snapshot':       snapshot_sections(snapshot_data),
+        'captured_at':    format_snapshot_date(snapshot_data.get('captured_at')),
         'patient_header': patient_header,
         'is_sender':      is_sender,
         'is_closed':      is_closed,
         'reply_form':     reply_form,
+        'close_form':     ReferralCloseForm() if can_close else None,
     })
 
 
@@ -353,9 +462,9 @@ def _thread_panel_response(request, referral_uuid):
 @handle_view_errors(redirect_url='referral:referral-inbox', error_message='Failed to load referral thread.')
 def referral_thread_panel(request, referral_uuid):
     """
-    HTMX partial: full referral thread with frozen snapshot + reply form (FR62).
+    Full referral thread with frozen snapshot + reply form (FR62).
 
-    AC #3: Called via hx-get from thread list item. Returns thread_panel.html partial.
+    AC #3: The inbox loads it as an HTMX partial; notification links open it as a page.
     Marks ReferralReceived as read on first open.
     """
     return _thread_panel_response(request, referral_uuid)
@@ -377,7 +486,6 @@ def referral_reply(request, referral_uuid):
     from referral.forms import ReferralReplyForm
     from ndas.custom_codes.choice import ReferralStatus
     from django.db import transaction as db_transaction
-    from django.http import HttpResponse
 
     institution = resolve_institution(request)
 
@@ -393,57 +501,56 @@ def referral_reply(request, referral_uuid):
 
     thread_exists = sent is not None or received is not None
     if not thread_exists or not _is_thread_participant(request.user, sent, received, institution):
-        return HttpResponse('<p class="text-danger p-3">Referral not found.</p>', status=404)
+        return _thread_error(request, 'Referral not found.', status=404)
 
     current_record = sent or received
 
-    closed_response = HttpResponse(
-        '<div class="alert alert-danger m-2">This referral is closed. No further replies are permitted.</div>',
-        status=403,
-    )
+    def closed_response():
+        return _thread_error(
+            request, 'This referral is closed. No further replies are permitted.', status=403,
+        )
 
     # AC #5: Reject reply to CLOSED thread
     if current_record.status == ReferralStatus.CLOSED:
-        return closed_response
+        return closed_response()
 
     form = ReferralReplyForm(request.POST)
-    if form.is_valid():
-        body = form.cleaned_data['body']
+    if not form.is_valid():
+        return _thread_panel_response(request, referral_uuid, reply_form=form)
 
-        # H1: include updated_at explicitly — queryset .update() bypasses auto_now=True
-        from django.utils import timezone as tz
-        changes = {'updated_at': tz.now(), 'last_edit_by': request.user}
-        # Only a reply from the receiving side marks the referral as replied
-        if received is not None:
-            changes['status'] = ReferralStatus.REPLIED
+    # H1: include updated_at explicitly — queryset .update() bypasses auto_now=True
+    changes = {'updated_at': timezone.now(), 'last_edit_by': request.user}
+    # Only a reply from the receiving side marks the referral as replied
+    if received is not None:
+        changes['status'] = ReferralStatus.REPLIED
 
-        with db_transaction.atomic():
-            # Write BOTH institutions' records first (intentional cross-institution
-            # write — NFR22). Excluding CLOSED means a close that landed since the
-            # read above wins, and a close arriving now waits for this transaction.
-            rows = sum(
-                model.objects.filter(referral_uuid=referral_uuid)
-                .exclude(status=ReferralStatus.CLOSED)
-                .update(**changes)
-                for model in (ReferralSent, ReferralReceived)
-            )
-            if not rows:
-                return closed_response
-
-            ReferralMessage.objects.create(
-                referral_uuid=referral_uuid,
-                sender=request.user,
-                sender_institution=institution,
-                body=body,
-                message_type=ReferralMessage.OPINION,
-                added_by=request.user,
-                last_edit_by=request.user,
-            )
-
-        logger.info(
-            "Clinician '%s' replied to referral %s",
-            request.user.username, referral_uuid,
+    with db_transaction.atomic():
+        # Write BOTH institutions' records first (intentional cross-institution
+        # write — NFR22). Excluding CLOSED means a close that landed since the
+        # read above wins, and a close arriving now waits for this transaction.
+        rows = sum(
+            model.objects.filter(referral_uuid=referral_uuid)
+            .exclude(status=ReferralStatus.CLOSED)
+            .update(**changes)
+            for model in (ReferralSent, ReferralReceived)
         )
+        if not rows:
+            return closed_response()
+
+        ReferralMessage.objects.create(
+            referral_uuid=referral_uuid,
+            sender=request.user,
+            sender_institution=institution,
+            body=form.cleaned_data['body'],
+            message_type=ReferralMessage.OPINION,
+            added_by=request.user,
+            last_edit_by=request.user,
+        )
+
+    logger.info(
+        "Clinician '%s' replied to referral %s",
+        request.user.username, referral_uuid,
+    )
 
     return _thread_panel_response(request, referral_uuid)
 
@@ -456,13 +563,15 @@ def referral_close(request, referral_uuid):
     """
     Close a referral thread (FR64).
 
-    Sets CLOSED status on both ReferralSent and ReferralReceived via referral_uuid.
+    Sets CLOSED status, and the optional outcome, on both ReferralSent and
+    ReferralReceived via referral_uuid.
     Only the sending clinician (or their institution ADMIN) can close.
     GRACE subscription exemption: active referrals can be closed regardless of subscription status
     (exempted by InstitutionContextMiddleware for /referral/ paths — FR48).
     """
     from referral.models import ReferralSent, ReferralReceived
-    from ndas.custom_codes.choice import ReferralStatus, UserType
+    from referral.forms import ReferralCloseForm
+    from ndas.custom_codes.choice import ReferralStatus
     from django.db import transaction as db_transaction
 
     institution = resolve_institution(request)
@@ -474,21 +583,17 @@ def referral_close(request, referral_uuid):
     ).first()
 
     if not sent:
-        from django.http import HttpResponse
-        return HttpResponse(
-            '<div class="alert alert-danger m-2">Only the sending institution can close a referral.</div>',
-            status=403,
+        return _thread_error(
+            request, 'Only the sending institution can close a referral.', status=403,
         )
 
     # Permission: only from_clinician or institution ADMIN can close
-    user_type = getattr(request.user, 'user_type', None)
     is_from_clinician = (sent.from_clinician == request.user)
-    is_inst_admin = (user_type == UserType.ADMIN and request.user.institution == institution)
 
-    if not is_from_clinician and not is_inst_admin:
-        from django.http import HttpResponse
-        return HttpResponse(
-            '<div class="alert alert-danger m-2">Only the referring clinician or institution admin can close this referral.</div>',
+    if not is_from_clinician and not _is_institution_admin(request.user, institution):
+        return _thread_error(
+            request,
+            'Only the referring clinician or institution admin can close this referral.',
             status=403,
         )
 
@@ -496,15 +601,21 @@ def referral_close(request, referral_uuid):
     if sent.status == ReferralStatus.CLOSED:
         return _thread_panel_response(request, referral_uuid)
 
+    form = ReferralCloseForm(request.POST)
+    if not form.is_valid():
+        return _thread_error(request, 'The outcome text is not valid. The referral is still open.', status=400)
+
     # Atomically close both records (intentional cross-institution write)
     # H1: include updated_at explicitly — queryset .update() bypasses auto_now=True
-    from django.utils import timezone as tz
-    now = tz.now()
+    now = timezone.now()
     with db_transaction.atomic():
         rows = sum(
             model.objects.filter(referral_uuid=referral_uuid)
             .exclude(status=ReferralStatus.CLOSED)
-            .update(status=ReferralStatus.CLOSED, updated_at=now, last_edit_by=request.user)
+            .update(
+                status=ReferralStatus.CLOSED, outcome=form.cleaned_data['outcome'],
+                updated_at=now, last_edit_by=request.user,
+            )
             for model in (ReferralSent, ReferralReceived)
         )
 
@@ -570,10 +681,12 @@ def patient_referrals_tab(request, patient_id):
         .order_by('-created_at')
     )
 
+    is_admin = _is_institution_admin(request.user, institution)
     timeline = []
     for ref in sent_referrals:
         timeline.append({
             'direction':        'sent',
+            'can_open':         is_admin or ref.from_clinician == request.user,
             'referral_uuid':    ref.referral_uuid,
             'from_institution': ref.from_institution,
             'to_institution':   ref.to_institution,
@@ -586,6 +699,7 @@ def patient_referrals_tab(request, patient_id):
     for ref in received_referrals:
         timeline.append({
             'direction':        'received',
+            'can_open':         is_admin or ref.to_clinician == request.user,
             'referral_uuid':    ref.referral_uuid,
             'from_institution': ref.from_institution,
             'to_institution':   ref.to_institution,
@@ -602,6 +716,7 @@ def patient_referrals_tab(request, patient_id):
         'patient':        patient,
         'timeline':       timeline,
         'referral_count': len(timeline),
+        'can_refer':      not _new_referrals_blocked(request, institution),
     })
 
 
@@ -617,18 +732,31 @@ def notification_count(request):
 
     Polled every 60 seconds by the navbar bell (hx-trigger="every 60s").
     Returns an empty fragment (no badge) when count is zero or institution context is absent.
+    Also updates the sidebar's Referral Inbox badge, which counts referral notifications only.
+
+    This poll must not keep an unattended session open: see BACKGROUND_VIEWS in
+    users/middleware.py.
     """
     from django.http import HttpResponse
     inst = resolve_institution(request)
     if not inst:
         return HttpResponse('')
+    from django.db.models import Count, Q
     from referral.models import Notification
-    count = Notification.objects.filter(
+    from ndas.custom_codes.choice import NotificationType
+    counts = Notification.objects.filter(
         recipient=request.user,
         institution=inst,
         is_read=False,
-    ).count()
-    return render(request, 'referral/notification_count_badge.html', {'count': count})
+    ).aggregate(
+        count=Count('pk'),
+        referral_count=Count('pk', filter=Q(notification_type__in=[
+            NotificationType.REFERRAL_RECEIVED,
+            NotificationType.REFERRAL_REPLIED,
+            NotificationType.REFERRAL_CLOSED,
+        ])),
+    )
+    return render(request, 'referral/notification_count_badge.html', counts)
 
 
 # ── Story 5.3: Notification Panel & Mark as Read ───────────────────────────
@@ -712,6 +840,8 @@ def notification_mark_all_read(request):
             recipient=request.user,
             institution=inst,
         ).order_by('-created_at')[:20]
-    return render(request, 'referral/notification_panel.html', {
+    response = render(request, 'referral/notification_panel.html', {
         'notifications': notifications,
     })
+    response['HX-Trigger'] = 'notifications-changed'  # the bell reloads its count
+    return response

@@ -6,9 +6,11 @@
       <span class="badge badge-secondary ml-1">{{ referral_count }}</span>
     </h3>
     <div class="card-tools">
+      {% if can_refer %}
       <a href="{% url 'referral:referral-initiate' patient.id %}" class="btn btn-primary btn-xs">
         <i class="fas fa-plus mr-1"></i>New Referral
       </a>
+      {% endif %}
     </div>
   </div>
   <div class="card-body p-0">
@@ -54,12 +56,14 @@
             <div class="mt-1"><em class="text-muted">Outcome: {{ entry.outcome }}</em></div>
             {% endif %}
           </div>
+          {% if entry.can_open %}
           <div class="timeline-footer">
-            <a href="{% url 'referral:referral-inbox' %}"
+            <a href="{% url 'referral:referral-thread-panel' entry.referral_uuid %}"
                class="btn btn-xs btn-outline-secondary">
-              <i class="fas fa-comments mr-1"></i>View in Inbox
+              <i class="fas fa-comments mr-1"></i>Open Thread
             </a>
           </div>
+          {% endif %}
         </div>
       </div>
       {% endfor %}
@@ -70,9 +74,11 @@
     <div class="text-center text-muted p-4">
       <i class="fas fa-share-square fa-3x mb-2 d-block"></i>
       <p>No referrals for this patient.</p>
+      {% if can_refer %}
       <a href="{% url 'referral:referral-initiate' patient.id %}" class="btn btn-primary btn-sm">
         Send First Referral
       </a>
+      {% endif %}
     </div>
     {% endif %}
   </div>

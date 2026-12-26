@@ -29,6 +29,22 @@
         }
     });
 
+    // The notification poll also tells the server whether somebody used the page
+    // since the last one; without that the session ends after its timeout.
+    // A page doing long work for the user (an upload) fires 'ndas:activity'.
+    var userWasActive = false;
+    ['keydown', 'pointerdown', 'pointermove', 'wheel', 'input', 'ndas:activity'].forEach(function(type) {
+        document.addEventListener(type, function() {
+            userWasActive = true;
+        }, { capture: true, passive: true });
+    });
+    document.addEventListener('htmx:configRequest', function(evt) {
+        if (evt.detail.elt.id === 'notification-bell-count' && userWasActive) {
+            evt.detail.headers['X-User-Active'] = '1';
+            userWasActive = false;
+        }
+    });
+
     /**
      * NDASEventHandlers - Singleton module for common event handling patterns
      * @namespace

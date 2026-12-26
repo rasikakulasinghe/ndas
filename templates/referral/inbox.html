@@ -26,8 +26,9 @@
           {% if threads %}
           <ul class="list-unstyled mb-0">
             {% for thread in threads %}
-            <li class="p-2 border-bottom {% if thread.is_unread %}bg-light{% endif %}"
-                style="cursor:pointer;"
+            <li class="border-bottom {% if thread.is_unread %}bg-light{% endif %}">
+              <a class="d-block p-2 text-reset"
+                href="{% url 'referral:referral-thread-panel' thread.referral_uuid %}"
                 hx-get="{% url 'referral:referral-thread-panel' thread.referral_uuid %}"
                 hx-target="#thread-panel-container"
                 hx-swap="innerHTML">
@@ -47,6 +48,11 @@
                     {% endif %}
                   </div>
                   <small class="text-muted">{{ thread.created_at|date:"d M Y" }}</small>
+                  {% if shows_all %}
+                  <small class="text-muted d-block">
+                    Our clinician: {% if thread.own_clinician %}{{ thread.own_clinician.get_full_name|default:thread.own_clinician.username }}{% if not thread.own_clinician.is_active %} (inactive){% endif %}{% else %}none{% endif %}
+                  </small>
+                  {% endif %}
                 </div>
                 <div class="text-right">
                   {% if thread.status == 'PENDING' %}
@@ -58,6 +64,7 @@
                   {% endif %}
                 </div>
               </div>
+              </a>
             </li>
             {% endfor %}
           </ul>

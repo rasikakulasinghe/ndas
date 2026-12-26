@@ -2,12 +2,16 @@
 Middleware for tracking user activity and managing sessions.
 """
 
+import time
+from urllib.parse import urlsplit
+
 from django.conf import settings
+from django.contrib.auth import logout
 from django.utils.deprecation import MiddlewareMixin
 from django.contrib.auth.signals import user_logged_in, user_logged_out, user_login_failed
 from django.dispatch import receiver
 from django.shortcuts import redirect
-from django.urls import reverse
+from django.urls import Resolver404, resolve, reverse
 from django.contrib import messages
 from users.utils import (
     create_or_update_user_session,
@@ -23,11 +27,43 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+# Views that open pages poll by themselves. Add every new polled view: a poll is
+# not a sign that somebody is at the computer.
+BACKGROUND_VIEWS = {
+    'referral:notification-count',
+    'backup:backup-status',
+    'backup:restore-status-fragment',
+}
+# Time of the last request a person made, in the session.
+LAST_ACTIVITY_KEY = 'last_user_activity'
+
+
+def is_background_request(request):
+    """
+    True for a request the page sent by itself.
+
+    The notification poll says with X-User-Active that somebody typed, moved the
+    pointer or was uploading since the last poll (static/js/event-handlers.js).
+    Without that, a long form or upload would end in a timed-out session.
+    """
+    if request.headers.get('X-User-Active') == '1':
+        return False
+    if 'auto_refresh' in request.GET:
+        return True
+    try:
+        return resolve(request.path_info).view_name in BACKGROUND_VIEWS
+    except Resolver404:
+        return False
+
+
 class UserActivityMiddleware(MiddlewareMixin):
     """
     Middleware to track user activity and update session information.
+
+    Ends a session after SESSION_COOKIE_AGE without user activity. Django alone
+    cannot: every request renews the session, and open pages poll for ever.
     """
-    
+
     def process_request(self, request):
         """
         Process incoming requests to update session activity.
@@ -35,6 +71,13 @@ class UserActivityMiddleware(MiddlewareMixin):
         """
         # Update session activity for authenticated users
         if hasattr(request, 'user') and request.user.is_authenticated:
+            last_activity = request.session.get(LAST_ACTIVITY_KEY)
+            if last_activity is not None and time.time() - last_activity > settings.SESSION_COOKIE_AGE:
+                logout(request)
+                return None
+            request.is_background = is_background_request(request)
+            if request.is_background:
+                return None
             try:
                 session_key = request.session.session_key
                 if session_key:
@@ -53,6 +96,26 @@ class UserActivityMiddleware(MiddlewareMixin):
                 pass
 
         return None
+
+    def process_response(self, request, response):
+        # At the end of the request, so that a long upload counts to its end.
+        if hasattr(request, 'user') and request.user.is_authenticated and (
+            not getattr(request, 'is_background', False)
+            or LAST_ACTIVITY_KEY not in request.session
+        ):
+            request.session[LAST_ACTIVITY_KEY] = int(time.time())
+
+        # htmx follows a redirect and swaps the whole target page into its
+        # fragment. Send the browser there instead.
+        if request.headers.get('HX-Request') and response.status_code in (301, 302):
+            target = response.headers['Location']
+            del response.headers['Location']
+            login_path = reverse('user-login')
+            if urlsplit(target).path == login_path:
+                target = login_path  # `next` would be the address of a fragment
+            response.status_code = 204
+            response.headers['HX-Redirect'] = target
+        return response
 
 
 class SubscriptionCheckMiddleware(MiddlewareMixin):

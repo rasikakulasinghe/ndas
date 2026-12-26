@@ -93,7 +93,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 - [x] [Review][Decision] **F-013** The grace period never ends — `grace_period_end` is stored but never read. Options: (a) treat a past date as EXPIRED; (b) remove the field and keep a manual status. Recommended: (a), and show the date in the edit form.
   - Location: `institution/models.py:23`; `institution/middleware.py:158-193`
   - Severity: medium. Story: CR-06. Source: 10.3.
-- [ ] [Review][Decision] **F-014** A read-only (GRACE) institution can send new referrals — The exemption covers all of `/referral/`, but its comment covers only referrals already open. Options: (a) block new referrals; (b) allow them and correct the text. Recommended: (a).
+- [x] [Review][Decision] **F-014** A read-only (GRACE) institution can send new referrals — The exemption covers all of `/referral/`, but its comment covers only referrals already open. Options: (a) block new referrals; (b) allow them and correct the text. Recommended: (a).
   - Location: `institution/middleware.py:177-181`; `referral/views.py:57-61`
   - Severity: medium. Story: CR-07. Source: 12.R13, 14.6.
 - [ ] [Review][Decision] **F-015** The attachment access level is shown but not enforced — A "Restricted" file opens for everyone in the institution. Options: (a) enforce it in the views and `/media/`; (b) remove the label. Recommended: (b), unless the hospital needs the levels.
@@ -277,32 +277,32 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: An admin of a GRACE institution can still add accounts and change settings; an EXPIRED one keeps this area.
   - Fix: Run the subscription check there too for non-superadmins; add GRACE and EXPIRED tests.
   - Severity: high. Story: CR-06. Source: 10.2, 14.4.
-- [ ] [Review][Patch] **F-054** Choosing an institution removes the clinician list, so a referral fails the first time [templates/referral/initiate.html:33-61]
+- [x] [Review][Patch] **F-054** Choosing an institution removes the clinician list, so a referral fails the first time [templates/referral/initiate.html:33-61]
   - Location: `templates/referral/initiate.html:33-61`; `referral/views.py:191-216`
   - Problem: The options replace the whole `<select>`, so no clinician is sent.
   - Fix: Target `#clinician-select`. Check in a browser.
   - Severity: high. Story: CR-07. Source: 12.R1. **Confirm in a browser.**
-- [ ] [Review][Patch] **F-055** The referral message is never shown to the receiver [templates/referral/thread_panel.html:85-109]
+- [x] [Review][Patch] **F-055** The referral message is never shown to the receiver [templates/referral/thread_panel.html:85-109]
   - Location: `templates/referral/thread_panel.html:85-109`
   - Problem: The clinical question is saved, but the thread says "No messages yet."
   - Fix: Show `initial_message` as the first message.
   - Severity: high. Story: CR-07. Source: 12.R2.
-- [ ] [Review][Patch] **F-056** Notification links open a bare page where a reply is lost [referral/signals.py:40,93,127]
+- [x] [Review][Patch] **F-056** Notification links open a bare page where a reply is lost [referral/signals.py:40,93,127]
   - Location: `referral/signals.py:40,93,127`; `referral/views.py:686-687`; `templates/referral/thread_panel.html:114`
   - Problem: The page has no layout or scripts. Send Reply puts the clinical text in the URL and does not save it.
   - Fix: Render a full page when the request is not from HTMX; add `method` and `action` to the form.
   - Severity: high. Story: CR-07. Source: 12.R3, 14.10.
-- [ ] [Review][Patch] **F-057** The referral snapshot leaves out problem names and most assessment data [referral/utils.py:98-152]
+- [x] [Review][Patch] **F-057** The referral snapshot leaves out problem names and most assessment data [referral/utils.py:98-152]
   - Location: `referral/utils.py:98-152`; `templates/referral/thread_panel.html:39-83`
   - Problem: Problems store only the description. DA, CDIC and GPA store only id, date and author. The form promises a complete snapshot, and errors are ignored.
   - Fix: Add the clinical fields, raise the schema version, show all sections and log failures.
   - Severity: high. Story: CR-07. Source: 12.R10.
-- [ ] [Review][Patch] **F-058** The notification bell never loads [templates/src/navbar.html:121-124]
+- [x] [Review][Patch] **F-058** The notification bell never loads [templates/src/navbar.html:121-124]
   - Location: `templates/src/navbar.html:121-124`
   - Problem: htmx cannot hear a Bootstrap 4 jQuery event, so mark-as-read is out of reach too.
   - Fix: Use the native `click` event.
   - Severity: high. Story: CR-07. Source: 08.3, 12.R4. **Confirm in a browser.**
-- [ ] [Review][Patch] **F-059** The 60-second poll keeps unattended sessions open [referral/views.py:611-631]
+- [x] [Review][Patch] **F-059** The 60-second poll keeps unattended sessions open [referral/views.py:611-631]
   - Location: `referral/views.py:611-631`; `ndas/settings.py:434,438`
   - Problem: Each poll renews the one-hour session, so the promised timeout never happens on a shared computer.
   - Fix: Track real activity and exclude polling pages.
@@ -680,42 +680,42 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: Deleting an institution erases it from the log, and the author fields are not set.
   - Fix: Store institution ids and names; set the author fields; correct the docstring.
   - Severity: medium. Story: CR-06. Source: 10.12.
-- [ ] [Review][Patch] **F-134** A poll after logout puts the login page in the navbar [referral/views.py:611-614]
+- [x] [Review][Patch] **F-134** A poll after logout puts the login page in the navbar [referral/views.py:611-614]
   - Location: `referral/views.py:611-614`
   - Problem: htmx follows the redirect.
   - Fix: Return 204 with `HX-Redirect`, as the backup view does.
   - Severity: medium. Story: CR-07. Source: 12.R6.
-- [ ] [Review][Patch] **F-135** Institution admins cannot reach referral threads they may handle [referral/views.py:232-246]
+- [x] [Review][Patch] **F-135** Institution admins cannot reach referral threads they may handle [referral/views.py:232-246]
   - Location: `referral/views.py:232-246`; `templates/referral/patient_referrals_tab.html:58`
   - Problem: The inbox is personal, so a referral to a clinician who left is stranded.
   - Fix: Show institution threads to admins and link the tab to the thread.
   - Severity: medium. Story: CR-07. Source: 12.R7.
-- [ ] [Review][Patch] **F-136** An invalid reply disappears with no message [referral/views.py:409-448]
+- [x] [Review][Patch] **F-136** An invalid reply disappears with no message [referral/views.py:409-448]
   - Location: `referral/views.py:409-448`; `referral/forms.py:77-92`
   - Problem: The panel is rebuilt with an empty form. A reply made only of tags is saved as empty.
   - Fix: Pass the bound form; check the length after cleaning.
   - Severity: medium. Story: CR-07. Source: 12.R8.
-- [ ] [Review][Patch] **F-137** A deleted sender makes a thread impossible to open [templates/referral/thread_panel.html:92]
+- [x] [Review][Patch] **F-137** A deleted sender makes a thread impossible to open [templates/referral/thread_panel.html:92]
   - Location: `templates/referral/thread_panel.html:92`
   - Problem: The template reads `username` on an empty sender.
   - Fix: Test `msg.sender` first.
   - Severity: medium. Story: CR-07. Source: 12.R9.
-- [ ] [Review][Patch] **F-138** A crafted POST lists clinicians of any institution [referral/forms.py:41-49]
+- [x] [Review][Patch] **F-138** A crafted POST lists clinicians of any institution [referral/forms.py:41-49]
   - Location: `referral/forms.py:41-49`
   - Problem: The list is filled before the institution is checked.
   - Fix: Fill it only for an allowed institution.
   - Severity: medium. Story: CR-07. Source: 12.R11.
-- [ ] [Review][Patch] **F-139** Clinicians after the first 100 cannot be chosen [referral/views.py:199-210]
+- [x] [Review][Patch] **F-139** Clinicians after the first 100 cannot be chosen [referral/views.py:199-210]
   - Location: `referral/views.py:199-210`
   - Problem: There is no search or paging.
   - Fix: Add a search term.
   - Severity: medium. Story: CR-07. Source: 12.R12.
-- [ ] [Review][Patch] **F-140** The closure outcome can never be entered [referral/models.py:97-100]
+- [x] [Review][Patch] **F-140** The closure outcome can never be entered [referral/models.py:97-100]
   - Location: `referral/models.py:97-100`; `referral/views.py:455-510`
   - Problem: The page shows the field, but nothing writes it.
   - Fix: Add it to the close form, or drop the field.
   - Severity: medium. Story: CR-07. Source: 12.R16.
-- [ ] [Review][Patch] **F-141** Django admin can change the "immutable" snapshot [referral/admin.py:5-22]
+- [x] [Review][Patch] **F-141** Django admin can change the "immutable" snapshot [referral/admin.py:5-22]
   - Location: `referral/admin.py:5-22`
   - Problem: Only the UUID is read-only, so the two sides can differ.
   - Fix: Make snapshot, status and message fields read-only.
@@ -1018,7 +1018,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: This matters only for databases that are not migrated yet. Migrated ones can recover times only from a backup.
   - Fix: Copy `switched_at` first; move files by old and new name pairs. Skip this if every database is migrated.
   - Severity: low. Story: CR-06. Source: 10.13, 10.14.
-- [ ] [Review][Patch] **F-201** Smaller referral faults [referral/signals.py:141-151]
+- [x] [Review][Patch] **F-201** Smaller referral faults [referral/signals.py:141-151]
   - Location: `referral/signals.py:141-151`; `referral/views.py:167-168,626-631`; `templates/referral/inbox.html:29-33`
   - Problem: A closing admin makes the clinician read "You closed a referral"; the inbox badge counts backup notices; threads cannot be opened by keyboard; one comment is out of date.
   - Fix: Word the notice from `changed_by`; count referral types; use a button or link; correct the comment.

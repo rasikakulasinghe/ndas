@@ -32,10 +32,10 @@
               <label class="font-weight-bold">Receiving Institution <span class="text-danger">*</span></label>
               <select name="to_institution" id="id_to_institution" class="form-control"
                 hx-get="{% url 'referral:get-institution-clinicians' %}"
-                hx-target="#clinician-select-wrapper"
+                hx-target="#clinician-select"
                 hx-swap="innerHTML"
                 hx-trigger="change"
-                hx-include="[name='to_institution']">
+                hx-include="[name='clinician_search']">
                 <option value="">— Select institution —</option>
                 {% for inst in form.to_institution.field.queryset %}
                 <option value="{{ inst.pk }}"
@@ -50,15 +50,25 @@
             </div>
 
             <div class="form-group">
-              <label class="font-weight-bold">Receiving Clinician <span class="text-danger">*</span></label>
-              <div id="clinician-select-wrapper">
-                <select name="to_clinician" id="clinician-select" class="form-control">
-                  <option value="">— Select institution first —</option>
-                  {% for clinician in form.to_clinician.field.queryset %}
-                  <option value="{{ clinician.pk }}">{{ clinician.get_full_name }}</option>
-                  {% endfor %}
-                </select>
-              </div>
+              <label class="font-weight-bold" for="clinician-select">Receiving Clinician <span class="text-danger">*</span></label>
+              <input type="search" name="clinician_search" class="form-control form-control-sm mb-2"
+                placeholder="Find a clinician by name" aria-label="Find a clinician by name" autocomplete="off"
+                hx-get="{% url 'referral:get-institution-clinicians' %}"
+                hx-target="#clinician-select"
+                hx-swap="innerHTML"
+                hx-trigger="input changed delay:500ms"
+                hx-include="[name='to_institution']">
+              <select name="to_clinician" id="clinician-select" class="form-control">
+                {% with clinicians=form.clinician_options %}
+                <option value="">{% if clinicians %}— Select clinician —{% else %}— Select institution first —{% endif %}</option>
+                {% for clinician in clinicians %}
+                <option value="{{ clinician.pk }}"
+                  {% if form.to_clinician.value == clinician.pk|stringformat:'s' %}selected{% endif %}>
+                  {{ clinician.get_full_name|default:clinician.username }}
+                </option>
+                {% endfor %}
+                {% endwith %}
+              </select>
               {% if form.to_clinician.errors %}
               <div class="text-danger small">{{ form.to_clinician.errors.0 }}</div>
               {% endif %}
@@ -74,7 +84,8 @@
 
             <div class="alert alert-info mt-2">
               <i class="fas fa-info-circle mr-1"></i>
-              A complete frozen snapshot of this patient's current record will be attached automatically.
+              A frozen snapshot of this patient's current record will be attached automatically: details,
+              history, assessments and problem list. Attachments are listed by name only, and videos are not sent.
             </div>
 
             <div class="d-flex justify-content-between mt-3">

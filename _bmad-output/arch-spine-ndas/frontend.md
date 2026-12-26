@@ -125,11 +125,11 @@ Buttons declare behaviour with attributes instead of inline handlers:
 
 | HTMX fragment | Trigger |
 |---|---|
-| Notification count | Page load, then every 60 s |
-| Notification panel | First opening of the bell menu |
+| Notification count | Page load, every 60 s, and the `notifications-changed` event |
+| Notification panel | Click on the bell |
 | Patient's referral tab | When scrolled into view |
 | Referral thread, reply, close | Click or submit |
-| Clinician list for a referral | Institution change |
+| Clinician list for a referral | Institution change, or typing in the name search |
 | Problem status | Click |
 | Backup and restore status | Every 5 s while a job is active |
 
@@ -137,7 +137,9 @@ Rules for fragments:
 
 - The CSRF cookie is HttpOnly, so scripts cannot read it. Every HTMX POST must sit inside a form that contains `{% csrf_token %}`.
 - `NDASApp` re-initializes Bootstrap and Select2 after `htmx:afterSwap`. Other widgets must do so themselves.
-- A polled view must not redirect an expired session to login, because HTMX would swap the login page into the card. Return `HX-Redirect`, as `backup_status` does.
+- HTMX would swap the target of a redirect into the fragment. `UserActivityMiddleware` therefore turns every redirect of an HTMX request into `HX-Redirect`, which moves the whole page.
+- Add a polled view to `BACKGROUND_VIEWS` in `users/middleware.py`, or its polls keep an unattended session open. The notification poll reports real use of the page (`X-User-Active`, set in `event-handlers.js`); a script that works for the user for a long time, such as an upload, must dispatch `ndas:activity` on `document`.
+- HTMX cannot hear Bootstrap 4 events such as `show.bs.dropdown`, because jQuery raises them. Use a native event.
 - Polling must stop when the job ends: render the fragment without its trigger.
 
 ## Styling

@@ -106,21 +106,22 @@
       {# Notification Bell — only for institution-scoped users (FR38) #}
       {% if request.user.is_authenticated and request.institution %}
       <li class="nav-item dropdown">
-        <a class="nav-link" data-toggle="dropdown" href="#" aria-label="Notifications">
+        <a class="nav-link" id="notification-bell" data-toggle="dropdown" href="#" aria-label="Notifications">
           <i class="far fa-bell"></i>
           {# HTMX polling: fires every 60s, satisfies NFR23 (≤120s delivery) #}
           <span id="notification-bell-count"
                 hx-get="{% url 'referral:notification-count' %}"
-                hx-trigger="load, every 60s"
+                hx-trigger="load, every 60s, notifications-changed from:body"
                 hx-swap="innerHTML">
             {# Initial count loaded on page load via hx-trigger="load" #}
           </span>
         </a>
         <div class="dropdown-menu dropdown-menu-lg dropdown-menu-right"
              style="min-width: 280px;">
+          {# Bootstrap 4 raises show.bs.dropdown through jQuery, which htmx cannot hear #}
           <div id="notification-panel-container"
                hx-get="{% url 'referral:notification-panel' %}"
-               hx-trigger="show.bs.dropdown from:closest .nav-item once"
+               hx-trigger="click from:#notification-bell"
                hx-swap="innerHTML">
             <span class="dropdown-item text-muted text-sm">Loading notifications…</span>
           </div>

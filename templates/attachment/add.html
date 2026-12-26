@@ -406,6 +406,7 @@ function onFormSubmit(event) {
   
   // Upload progress handler
   xhr.upload.addEventListener('progress', function(ev) {
+    document.dispatchEvent(new Event('ndas:activity'));  // keeps the session open
     if (ev.lengthComputable) {
       const percentage = Math.round((ev.loaded / ev.total) * 100);
       progressBar.style.width = percentage + '%';
