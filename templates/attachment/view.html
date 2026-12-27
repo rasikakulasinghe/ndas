@@ -203,10 +203,6 @@
                     <span class="badge badge-warning"><i class="fas fa-exclamation-triangle"></i> {{ attachment.get_scan_result_display }}</span>
                   {% endif %}
                 </div>
-                <div class="d-flex justify-content-between align-items-center">
-                  <span>Access Level:</span>
-                  <span class="badge badge-info">{{ attachment.get_access_level_display }}</span>
-                </div>
               </div>
             </div>
             <div class="card-footer">
@@ -402,12 +398,18 @@ iframe {
 </style>
 
 <!-- JavaScript for enhanced functionality -->
+<!-- Include Unified Delete Modal -->{% delete_modal attachment %}
+
+{% endblock main_content %}
+
+{% block extra_js %}
 <script nonce="{{ request.csp_nonce }}">
 $(document).ready(function() {
   // Image click to open in modal (for better mobile viewing)
   $('.card-body img').on('click', function() {
     const imgSrc = $(this).attr('src');
-    const imgAlt = $(this).attr('alt');
+    // The title is user text: escape it for the HTML below
+    const imgAlt = $('<i>').text($(this).attr('alt')).html().replace(/"/g, '&quot;');
     
     // Create modal for image viewing
     const modal = `
@@ -460,7 +462,4 @@ $(document).ready(function() {
   });
 });
 </script>
-
-<!-- Include Unified Delete Modal -->{% delete_modal attachment %}
-
-{% endblock main_content %}
+{% endblock extra_js %}

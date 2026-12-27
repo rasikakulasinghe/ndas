@@ -209,25 +209,26 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // Update file label when file is selected
     fileInput.addEventListener('change', function() {
+        document.querySelectorAll('.upload-alert').forEach(alert => alert.remove());
         const fileName = this.files[0] ? this.files[0].name : 'Choose video file...';
         fileLabel.textContent = fileName;
         
         // Basic client-side validation
         if (this.files[0]) {
             const file = this.files[0];
-            const maxSize = 500 * 1024 * 1024; // 500MB
+            const maxSize = Number(this.dataset.maxSize);  // from the settings, through VideoForm
             
             if (file.size > maxSize) {
-                showAlert('File size too large. Maximum allowed size is 500MB.', 'danger');
+                showAlert(`File size too large. The maximum size is ${this.dataset.maxSizeText}.`, 'danger');
                 this.value = '';
                 fileLabel.textContent = 'Choose video file...';
                 return;
             }
             
-            // Check file type
-            const allowedTypes = ['video/mp4', 'video/avi', 'video/mov', 'video/wmv', 'video/mkv', 'video/webm'];
-            if (!allowedTypes.includes(file.type) && !file.name.match(/\.(mp4|avi|mov|wmv|mkv|webm)$/i)) {
-                showAlert('Invalid file type. Please upload MP4, AVI, MOV, WMV, MKV, or WEBM files only.', 'danger');
+            // The browser does not know the type of every video file: use the extension
+            const extensions = this.dataset.extensions.split(',');
+            if (!extensions.some(extension => file.name.toLowerCase().endsWith(extension))) {
+                showAlert(`Invalid file type. Allowed types: ${extensions.join(', ')}.`, 'danger');
                 this.value = '';
                 fileLabel.textContent = 'Choose video file...';
                 return;

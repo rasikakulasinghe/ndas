@@ -1846,6 +1846,10 @@ class Attachment(TimeStampedModel, UserTrackingMixin):
         """Model-wide validation"""
         super().clean()
 
+        # A form validates a replacement while the type still describes the old file
+        if self.attachment and not self.attachment._committed:
+            self._determine_attachment_type()
+
         # Validate file type matches attachment_type
         if self.attachment and self.attachment_type:
             self._validate_file_type_consistency()
@@ -1908,8 +1912,8 @@ class Attachment(TimeStampedModel, UserTrackingMixin):
             logger.error(f"Failed to extract metadata for attachment {self.pk}: {e}")
 
     def _determine_attachment_type(self):
-        """Auto-determine attachment type based on file extension"""
-        if not self.attachment or self.attachment_type:
+        """The extension of a new upload decides the type; a stored file keeps its type"""
+        if not self.attachment or (self.attachment_type and self.attachment._committed):
             return
 
         import os
@@ -2017,31 +2021,6 @@ class Attachment(TimeStampedModel, UserTrackingMixin):
     def can_be_previewed(self):
         """Check if file can be previewed in browser"""
         return self.is_safe_to_view and self.attachment_type in ["image", "pdf"]
-
-    def can_be_accessed_by(self, user):
-        """Check if user can access this attachment"""
-        if not user or not user.is_authenticated:
-            return False
-
-        # Superusers can access everything
-        if user.is_superuser:
-            return True
-
-        # Uploaded by user
-        if self.added_by == user:
-            return True
-
-        # Access level checks
-        if self.access_level == "general":
-            return True
-        elif self.access_level == "department":
-            # TODO: Implement department-based access
-            return True
-        elif self.access_level == "team":
-            # TODO: Implement team-based access
-            return True
-
-        return False
 
     def get_download_url(self):
         """Get secure download URL"""

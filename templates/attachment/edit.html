@@ -70,10 +70,6 @@
                     <span class="badge badge-warning"><i class="fas fa-exclamation-triangle"></i> {{ attachment.get_scan_result_display }}</span>
                   {% endif %}
                 </dd>
-                <dt class="col-sm-6">Access Level:</dt>
-                <dd class="col-sm-6">
-                  <span class="badge badge-info">{{ attachment.get_access_level_display }}</span>
-                </dd>
               </dl>
               {% if attachment.is_sensitive %}
                 <div class="alert alert-warning alert-sm mb-0">
@@ -99,9 +95,9 @@
                 <div class="alert alert-info alert-dismissible">
                   <button type="button" class="close" data-dismiss="alert" aria-hidden="true">×</button>
                   <h5><i class="icon fas fa-info"></i> File Upload Guidelines</h5>
-                  <strong>Images:</strong> JPG, JPEG, PNG, GIF (Max: 10MB)<br>
+                  <strong>Images:</strong> JPG, JPEG, PNG, GIF, BMP, WebP (Max: 10MB)<br>
                   <strong>Videos:</strong> MP4, MOV, AVI, MKV, WEBM (Max: 2GB)<br>
-                  <strong>Documents:</strong> PDF (Max: 100MB)<br>
+                  <strong>Documents:</strong> PDF, DOC, DOCX, TXT, RTF, ODT (Max: 100MB)<br>
                   <small class="text-muted">Leave file field empty if you don't want to change the current file.</small>
                 </div>
 
@@ -149,6 +145,7 @@
                 {% endif %}
 
                 <!-- File Upload Field -->
+                {% if can_replace_file %}
                 <div class="form-group">
                   <label for="{{ form.attachment.id_for_label }}">Replace File (Optional)</label>
                   <div class="input-group">
@@ -158,14 +155,11 @@
                     </div>
                   </div>
                   <small class="form-text text-muted">Select a file only if you want to replace the current one</small>
-                  {% if form.attachment.errors %}
-                    <div class="invalid-feedback d-block">
-                      {% for error in form.attachment.errors %}
-                        {{ error }}
-                      {% endfor %}
-                    </div>
-                  {% endif %}
+                  <div class="invalid-feedback d-block" id="file-error">{% for error in form.attachment.errors %}{{ error }} {% endfor %}</div>
                 </div>
+                {% else %}
+                <p class="text-muted"><i class="fas fa-lock"></i> Only the person who uploaded this file can replace it.</p>
+                {% endif %}
 
                 <!-- Description Field -->
                 <div class="form-group">
@@ -206,11 +200,42 @@
     </div>
   </section>
 
+<!-- Include Unified Delete Modal -->{% delete_modal attachment %}
+
+{% endblock main_content %}
+
+{% block extra_js %}
 <script nonce="{{ request.csp_nonce }}">
 $(document).ready(function() {
-  // Initialize custom file input
-  bsCustomFileInput.init();
-  
+  // The limits come from the server settings, through the form's file input
+  function fileError(file) {
+    const limits = JSON.parse(document.getElementById('attachment_file_id').dataset.sizeLimits);
+    const name = file.name.toLowerCase();
+    const limit = name.includes('.') ? limits[name.substring(name.lastIndexOf('.'))] : undefined;
+    if (!limit) {
+      return 'File type not supported. Please select an image, video, PDF, or document file.';
+    }
+    if (file.size > limit) {
+      const megabytes = limit / (1024 * 1024);
+      return `File size too large. The limit for this type is ${megabytes >= 1024 ? megabytes / 1024 + 'GB' : megabytes + 'MB'}.`;
+    }
+    return '';
+  }
+
+  // Shows the chosen name and any problem; true when the form may be sent
+  function checkFile(input) {
+    const file = input.files[0];
+    const error = file ? fileError(file) : '';
+    $(input).next('.custom-file-label').text(file ? file.name : 'Choose new file...');
+    $(input).toggleClass('is-invalid', Boolean(error)).toggleClass('is-valid', Boolean(file) && !error);
+    $('#file-error').text(error);
+    return !error;
+  }
+
+  $('#attachment_file_id').on('change', function() {
+    checkFile(this);
+  });
+
   // Form validation
   $('#edit-form').on('submit', function(e) {
     let isValid = true;
@@ -229,31 +254,9 @@ $(document).ready(function() {
       titleInput.removeClass('is-invalid').addClass('is-valid');
     }
     
-    // Validate file if selected
-    const fileInput = $('input[type="file"]')[0];
-    if (fileInput && fileInput.files.length > 0) {
-      const file = fileInput.files[0];
-      const fileName = file.name.toLowerCase();
-      const fileExt = fileName.substring(fileName.lastIndexOf('.'));
-      
-      // File size limits (in bytes)
-      const sizeLimits = {
-        '.jpg': 10 * 1024 * 1024, '.jpeg': 10 * 1024 * 1024, '.png': 10 * 1024 * 1024, '.gif': 10 * 1024 * 1024,
-        '.mp4': 2 * 1024 * 1024 * 1024, '.mov': 2 * 1024 * 1024 * 1024, '.avi': 2 * 1024 * 1024 * 1024, '.mkv': 2 * 1024 * 1024 * 1024, '.webm': 2 * 1024 * 1024 * 1024,
-        '.pdf': 100 * 1024 * 1024
-      };
-      
-      const allowedExts = Object.keys(sizeLimits);
-      
-      if (!allowedExts.includes(fileExt)) {
-        $(fileInput).addClass('is-invalid');
-        isValid = false;
-      } else if (file.size > sizeLimits[fileExt]) {
-        $(fileInput).addClass('is-invalid');
-        isValid = false;
-      } else {
-        $(fileInput).removeClass('is-invalid').addClass('is-valid');
-      }
+    const fileInput = document.getElementById('attachment_file_id');
+    if (fileInput && !checkFile(fileInput)) {
+      isValid = false;
     }
     
     if (!isValid) {
@@ -281,7 +284,4 @@ $(document).ready(function() {
   });
 });
 </script>
-
-<!-- Include Unified Delete Modal -->{% delete_modal attachment %}
-
-{% endblock main_content %}
+{% endblock extra_js %}

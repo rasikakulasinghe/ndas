@@ -116,7 +116,7 @@
                   <h5><i class="icon fas fa-info"></i> Supported File Types</h5>
                   <strong>Images:</strong> JPG, JPEG, PNG, GIF, BMP, WebP (Max: 10MB)<br>
                   <strong>Videos:</strong> MP4, MOV, AVI, MKV, WEBM (Max: 2GB)<br>
-                  <strong>Documents:</strong> PDF, DOC, DOCX, TXT (Max: 100MB)
+                  <strong>Documents:</strong> PDF, DOC, DOCX, TXT, RTF, ODT (Max: 100MB)
                 </div>
 
                 <!-- Title Field -->
@@ -132,7 +132,7 @@
                   <label for="id_attachment">Select File <span class="text-danger">*</span></label>
                   <div class="input-group">
                     <div class="custom-file">
-                      <input type="file" name="attachment" class="custom-file-input" id="id_attachment" required accept=".jpg,.jpeg,.png,.gif,.bmp,.webp,.mp4,.mov,.avi,.mkv,.webm,.pdf,.doc,.docx,.txt">
+                      <input type="file" name="attachment" class="custom-file-input" id="id_attachment" required accept=".jpg,.jpeg,.png,.gif,.bmp,.webp,.mp4,.mov,.avi,.mkv,.webm,.pdf,.doc,.docx,.txt,.rtf,.odt">
                       <label class="custom-file-label" for="id_attachment">Choose file...</label>
                     </div>
                   </div>
@@ -358,9 +358,23 @@ function showMessage(type, message) {
     <div class="alert alert-${type} alert-dismissible">
       <button type="button" class="close" data-dismiss="alert" aria-hidden="true">×</button>
       <h5><i class="icon fas ${type === 'success' ? 'fa-check' : 'fa-exclamation-triangle'}"></i> ${type === 'success' ? 'Success!' : 'Error!'}</h5>
-      ${message}
+      <span class="message-text"></span>
     </div>
   `;
+  messagesDiv.querySelector('.message-text').textContent = message;
+}
+
+// What to tell the user about a refused upload. The chosen file stays, so they
+// can correct the form and send it again.
+function refusalMessage(xhr) {
+  if (xhr.status === 429) {
+    return 'Too many uploads in a short time. Please wait a minute and try again.';
+  }
+  try {
+    return JSON.parse(xhr.responseText).msg || 'Upload failed. Please try again.';
+  } catch (e) {
+    return `Server error (${xhr.status}). Please try again.`;
+  }
 }
 
 function onFormSubmit(event) {
@@ -459,8 +473,6 @@ function onFormSubmit(event) {
             showMessage('danger', response.msg || 'Upload failed. Please try again.');
             btn_add.disabled = false;
             btn_add.innerHTML = '<i class="fas fa-upload"></i> Upload Attachment';
-            // FIX 2.4: Memory cleanup after error
-            cleanupUploadResources();
           }
         } catch (e) {
           // JSON parse error
@@ -474,11 +486,9 @@ function onFormSubmit(event) {
       } else {
         // HTTP error
         progressDiv.style.display = 'none';
-        showMessage('danger', `Server error (${xhr.status}). Please try again.`);
+        showMessage('danger', refusalMessage(xhr));
         btn_add.disabled = false;
         btn_add.innerHTML = '<i class="fas fa-upload"></i> Upload Attachment';
-        // FIX 2.4: Memory cleanup after error
-        cleanupUploadResources();
       }
     }
   };

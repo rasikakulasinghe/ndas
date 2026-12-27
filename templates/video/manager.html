@@ -15,6 +15,8 @@
           <i class="fas fa-video mr-2"></i>
           {% if patient %}
             Videos for {{ patient.baby_name }}
+          {% elif new_only %}
+            New Videos
           {% else %}
             Video Manager
           {% endif %}
@@ -27,7 +29,7 @@
           {% if search_query %}
           <small class="text-light ml-2">
             <i class="fas fa-search"></i> "{{ search_query }}"
-            <a href="{% if patient %}{% url 'video:manager-by-patient' patient.id %}{% else %}{% url 'video:manager' %}{% endif %}" class="text-light ml-1" title="Clear search">
+            <a href="{{ list_url }}" class="text-light ml-1" title="Clear search">
               <i class="fas fa-times"></i>
             </a>
           </small>
@@ -41,7 +43,7 @@
             {% elif status_filter == 'assessed' %}
               <i class="fas fa-check mr-1"></i>Assessed Videos
             {% endif %}
-            <a href="{% if patient %}{% url 'video:manager-by-patient' patient.id %}{% else %}{% url 'video:manager' %}{% endif %}" class="text-light ml-1" title="Clear filter">
+            <a href="{{ list_url }}" class="text-light ml-1" title="Clear filter">
               <i class="fas fa-times"></i>
             </a>
           </small>
@@ -50,7 +52,7 @@
           {% if uploader_filter %}
           <small class="text-light ml-2">
             <i class="fas fa-user"></i> Uploader Filter
-            <a href="{% if patient %}{% url 'video:manager-by-patient' patient.id %}{% else %}{% url 'video:manager' %}{% endif %}" class="text-light ml-1" title="Clear uploader filter">
+            <a href="{{ list_url }}" class="text-light ml-1" title="Clear uploader filter">
               <i class="fas fa-times"></i>
             </a>
           </small>
@@ -66,7 +68,7 @@
             {% elif date_to %}
               Until {{ date_to }}
             {% endif %}
-            <a href="{% if patient %}{% url 'video:manager-by-patient' patient.id %}{% else %}{% url 'video:manager' %}{% endif %}" class="text-light ml-1" title="Clear date filter">
+            <a href="{{ list_url }}" class="text-light ml-1" title="Clear date filter">
               <i class="fas fa-times"></i>
             </a>
           </small>
@@ -75,7 +77,7 @@
           {% if bookmarked_filter %}
           <small class="text-light ml-2">
             <i class="fas fa-bookmark"></i> Bookmarked Only
-            <a href="{% if patient %}{% url 'video:manager-by-patient' patient.id %}{% else %}{% url 'video:manager' %}{% endif %}" class="text-light ml-1" title="Clear bookmark filter">
+            <a href="{{ list_url }}" class="text-light ml-1" title="Clear bookmark filter">
               <i class="fas fa-times"></i>
             </a>
           </small>
@@ -92,6 +94,7 @@
         <div class="col-md-2 mb-2">
           <input type="text" name="search" class="form-control" placeholder="Search videos..." value="{{search_query}}">
         </div>
+        {% if not new_only %}
         <div class="col-md-2 mb-2">
           <select name="status" class="form-control">
             <option value="">All Videos</option>
@@ -99,6 +102,7 @@
             <option value="assessed" {% if status_filter == "assessed" %}selected{% endif %}>Assessed Videos</option>
           </select>
         </div>
+        {% endif %}
         <div class="col-md-2 mb-2">
           <select name="uploader" class="form-control">
             <option value="">All Uploaders</option>
@@ -383,7 +387,7 @@
           {% if search_query or status_filter or uploader_filter or date_from or date_to or bookmarked_filter %}
             No videos match your search criteria.
             <br>
-            <a href="{% if patient %}{% url 'video:manager-by-patient' patient.id %}{% else %}{% url 'video:manager' %}{% endif %}" class="btn btn-outline-info btn-sm mt-2">
+            <a href="{{ list_url }}" class="btn btn-outline-info btn-sm mt-2">
               <i class="fas fa-times"></i> Clear filters
             </a>
           {% else %}
@@ -393,6 +397,8 @@
               <a href="{% url 'video:add' patient.id %}" class="btn btn-primary btn-sm mt-2">
                 <i class="fas fa-upload"></i> Upload First Video
               </a>
+            {% elif new_only %}
+              There are no videos without an assessment.
             {% else %}
               No videos have been uploaded to the system yet.
               <br>

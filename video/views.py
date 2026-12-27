@@ -4,6 +4,7 @@ Enhanced video views with complete upload and processing functionality.
 
 import json
 import logging
+from datetime import datetime
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -12,25 +13,39 @@ from django.http import JsonResponse, HttpResponseForbidden, Http404
 from django.core.paginator import Paginator
 from django.views.decorators.http import require_http_methods
 from django.utils import timezone
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.urls import reverse
 from django.core.exceptions import ValidationError
 
 from institution.media_move import rehome_if_moved
 from patients.models import Bookmark, Patient
+from users.models import CustomUser
 from . import metadata_jobs
 from .models import Video
 from ndas.custom_codes.custom_methods import get_scoped_institution, institution_scope
-from .forms import VideoForm
-from ndas.custom_codes.choice import PROCESSING_STATUS
+from .forms import DUPLICATE_VIDEO_MESSAGE, VideoForm
 from ndas.custom_codes.error_handlers import handle_view_errors
 
 logger = logging.getLogger(__name__)
 
 
-class _RecordingBeforeBirth(Exception):
-    """Stops a save after the form got its 'recorded before birth' error."""
+def _add_save_error(form, error):
+    """Show why the model refused the save, at the field if the form has it."""
+    if hasattr(error, 'error_dict'):
+        for field, field_errors in error.error_dict.items():
+            form.add_error(field if field in form.fields else None, field_errors)
+    else:
+        form.add_error(None, error)
+
+
+def _add_integrity_error(form, error):
+    """Another request may store the same video after this form was checked."""
+    if form.is_duplicate():
+        form.add_error('title', DUPLICATE_VIDEO_MESSAGE)
+    else:
+        logger.error("Integrity error while saving a video: %s", error)
+        form.add_error(None, "The video could not be saved. Please try again.")
 
 
 @handle_view_errors(redirect_url='video:manager', error_message='Error adding video')
@@ -43,21 +58,14 @@ def video_add(request, patient_id):
     patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), id=patient_id)
 
     if request.method == "POST":
-        form = VideoForm(request.POST, request.FILES)
+        # The patient is set first: the form checks the birth date and duplicates
+        form = VideoForm(request.POST, request.FILES, instance=Video(patient=patient))
 
         if form.is_valid():
             try:
                 video = form.save(commit=False)
-                video.patient = patient
                 video.added_by = request.user
                 video.last_edit_by = request.user
-
-                # Additional validation now that patient is assigned
-                if video.recorded_on and hasattr(patient, 'dob_tob') and patient.dob_tob:
-                    if video.recorded_on.date() < patient.dob_tob.date():
-                        form.add_error('recorded_on', 'Recording date cannot be before patient birth date.')
-                        raise _RecordingBeforeBirth()
-
                 video.save()
                 # The patient may have been moved while the file was uploading
                 rehome_if_moved(video)
@@ -83,12 +91,11 @@ def video_add(request, patient_id):
                     messages.success(request, response_data["msg"])
                     return redirect("video:view", video_id=video.id)
 
-            except _RecordingBeforeBirth:
-                # The form already carries the field error; no second message
-                pass
             except ValidationError as e:
                 logger.error(f"Validation error in video upload: {e}")
-                form.add_error(None, str(e))
+                _add_save_error(form, e)
+            except IntegrityError as e:
+                _add_integrity_error(form, e)
             except Exception as e:
                 logger.error(f"Unexpected error in video upload: {e}")
                 form.add_error(None, "An unexpected error occurred during upload.")
@@ -109,6 +116,8 @@ def video_add(request, patient_id):
                 "msg": "Please correct the errors and try again."
             })
         else:
+            for error in form.non_field_errors():
+                messages.error(request, error)
             messages.error(request, "Please correct the errors below.")
     else:
         # GET request - show the upload form
@@ -176,15 +185,10 @@ def video_edit(request, video_id):
                 updated_video = form.save(commit=False)
                 updated_video.last_edit_by = request.user
 
-                # Additional validation for recording date with patient
-                if updated_video.recorded_on and hasattr(video.patient, 'dob_tob') and video.patient.dob_tob:
-                    if updated_video.recorded_on.date() < video.patient.dob_tob.date():
-                        form.add_error('recorded_on', 'Recording date cannot be before patient birth date.')
-                        raise _RecordingBeforeBirth()
-                
                 if 'video_file' in request.FILES:
                     updated_video.save()
                     rehome_if_moved(updated_video)
+                    metadata_jobs.schedule(updated_video.id)
                     # Delete the superseded file once the new one is stored
                     if old_file_name and old_file_name != updated_video.video_file.name:
                         try:
@@ -193,11 +197,10 @@ def video_edit(request, video_id):
                         except Exception:
                             logger.warning("Could not delete superseded video file %s", old_file_name, exc_info=True)
                 else:
-                    # A patient move renames the file: a full save would write
-                    # back the name loaded before the move
+                    # Only what this page changes: a patient move renames the
+                    # file, and the metadata job writes the length and status
                     updated_video.save(update_fields=[
-                        field.name for field in Video._meta.concrete_fields
-                        if not field.primary_key and field.name not in ('video_file', 'patient')
+                        'title', 'recorded_on', 'description', 'last_edit_by', 'updated_at',
                     ])
 
                 logger.info(f"Video updated successfully: {video.id} by user {request.user.id}")
@@ -213,20 +216,15 @@ def video_edit(request, video_id):
                 
                 return redirect("video:view", video_id=video.id)
                 
-            except _RecordingBeforeBirth:
-                # The form already carries the field error; no second message
-                pass
             except ValidationError as e:
                 logger.error(f"Validation error in video edit: {e}")
-                form.add_error(None, str(e))
-                messages.error(request, "Please correct the errors below.")
+                _add_save_error(form, e)
+            except IntegrityError as e:
+                _add_integrity_error(form, e)
             except Exception as e:
                 logger.error(f"Unexpected error in video edit: {e}")
                 form.add_error(None, "An unexpected error occurred during update.")
-                messages.error(request, "An unexpected error occurred. Please try again.")
-        else:
-            messages.error(request, "Please correct the errors below.")
-            
+
         # Return JSON errors for AJAX requests
         if request.headers.get("X-Requested-With") == "XMLHttpRequest":
             errors = {}
@@ -241,6 +239,11 @@ def video_edit(request, video_id):
                 "errors": errors,
                 "msg": "Please correct the errors and try again."
             })
+        for error in form.non_field_errors():
+            messages.error(request, error)
+        messages.error(request, "Please correct the errors below.")
+        # The form wrote the refused values to `video`; the page shows the saved ones
+        video.refresh_from_db()
     else:
         form = VideoForm(instance=video)
 
@@ -261,169 +264,118 @@ def video_edit(request, video_id):
     return render(request, "video/edit.html", context)
 
 
-@login_required(login_url="user-login")
-def video_manager(request):
-    """Enhanced video manager with filtering, search, and pagination following Django best practices"""
-    # Get search and filter parameters with proper defaults
-    search_query = request.GET.get("search", "").strip()
-    status_filter = request.GET.get("status", "")
-    uploader_filter = request.GET.get("uploader", "")
-    date_from = request.GET.get("date_from", "")
-    date_to = request.GET.get("date_to", "")
-    bookmarked_filter = request.GET.get("bookmarked_only", "")
-    page_number = request.GET.get("page", 1)
-
-    # Base queryset with optimized related data loading, scoped to institution
-    _inst = get_scoped_institution(request)
-    # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
-    _patients_qs = Patient.objects.for_institution(_inst)
-    queryset = (
-        Video.objects.with_assessment_status()
-        .filter(patient__in=_patients_qs)
-        .select_related("patient", "added_by", "last_edit_by")
-        .order_by("-recorded_on", "-created_at")
-    )
-
-    # Apply search filter using Q objects for complex queries
-    if search_query:
-        queryset = queryset.filter(
-            Q(title__icontains=search_query)
-            | Q(patient__baby_name__icontains=search_query)
-                | Q(patient__disk_no__icontains=search_query)
-            | Q(description__icontains=search_query)
-        )
-
-    # Apply status filter (new vs assessed videos)
-    if status_filter == "new":
-        # New videos - not used in assessments
-        from patients.models import GMAssessment
-        used_video_ids = GMAssessment.objects.values_list('video_file_id', flat=True)
-        queryset = queryset.exclude(id__in=used_video_ids)
-    elif status_filter == "assessed":
-        # Assessed videos - used in assessments
-        from patients.models import GMAssessment
-        used_video_ids = GMAssessment.objects.values_list('video_file_id', flat=True)
-        queryset = queryset.filter(id__in=used_video_ids)
-
-    # Apply uploader filter with proper error handling
-    if uploader_filter:
-        try:
-            uploader_id = int(uploader_filter)
-            queryset = queryset.filter(added_by_id=uploader_id)
-        except (ValueError, TypeError) as e:
-            logger.warning(f"Invalid uploader filter value: {uploader_filter}")
-            messages.warning(request, "Invalid uploader filter. Showing all uploaders.")
-
-    # Apply date range filters with proper error handling
-    if date_from:
-        try:
-            from datetime import datetime
-
-            date_from_parsed = datetime.strptime(date_from, "%Y-%m-%d").date()
-            queryset = queryset.filter(recorded_on__date__gte=date_from_parsed)
-        except ValueError as e:
-            logger.warning(f"Invalid date_from format: {date_from}")
-            messages.warning(
-                request, "Invalid 'from' date format. Please use YYYY-MM-DD format."
-            )
-
-    if date_to:
-        try:
-            from datetime import datetime
-
-            date_to_parsed = datetime.strptime(date_to, "%Y-%m-%d").date()
-            queryset = queryset.filter(recorded_on__date__lte=date_to_parsed)
-        except ValueError as e:
-            logger.warning(f"Invalid date_to format: {date_to}")
-            messages.warning(
-                request, "Invalid 'to' date format. Please use YYYY-MM-DD format."
-            )
-
-    # Apply bookmarked filter
-    if bookmarked_filter:
-        bookmarked_video_ids = Bookmark.get_by_user(
-            request.user, "Video"
-        ).values_list('object_id', flat=True)
-        queryset = queryset.filter(id__in=bookmarked_video_ids)
-
-    # Get total count before pagination
-    total_count = queryset.count()
-
-    # Pagination with proper error handling
-    paginator = Paginator(queryset, 25)  # Show 25 videos per page
+def _parse_date(request, name, label):
+    """The date in GET parameter `name`, or None (with a warning if it is not a date)."""
+    value = request.GET.get(name, "")
+    if not value:
+        return None
     try:
-        page_obj = paginator.get_page(page_number)
-    except Exception as e:
-        logger.error(f"Pagination error: {str(e)}")
-        page_obj = paginator.get_page(1)
-    Bookmark.attach_for_user(page_obj, "Video", request.user)
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError:
+        logger.warning("Invalid %s format: %s", name, value)
+        messages.warning(request, f"Invalid '{label}' date format. Please use YYYY-MM-DD format.")
+        return None
 
-    # Get unique uploaders for filter dropdown (users who have uploaded videos)
-    from users.models import CustomUser
+
+def _render_video_list(request, list_url, context, patient=None, new_only=False):
+    """
+    The three video lists: all videos, one patient's videos and new videos.
+
+    They share the page, so they share its filters. `list_url` is the list
+    without filters.
+    """
+    # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
+    videos = Video.objects.with_assessment_status().filter(
+        patient__in=Patient.objects.for_institution(get_scoped_institution(request))
+    )
+    if patient is not None:
+        videos = videos.filter(patient=patient)
+    if new_only:
+        videos = videos.filter(is_assessed=False)
+
+    # Everyone who uploaded a video of this list, for the filter dropdown
     uploaders = (
-        CustomUser.objects.filter(video_added__isnull=False, **institution_scope(request, 'institution'))
-        .distinct()
+        CustomUser.objects.filter(pk__in=videos.order_by().values("added_by"))
         .only("id", "username", "first_name", "last_name")
         .order_by("first_name", "last_name")
     )
 
-    # Build context dictionary
-    context = {
+    search_query = request.GET.get("search", "").strip()
+    if search_query:
+        matches = Q(title__icontains=search_query) | Q(description__icontains=search_query)
+        if patient is None:
+            matches |= Q(patient__baby_name__icontains=search_query)
+            matches |= Q(patient__disk_no__icontains=search_query)
+        videos = videos.filter(matches)
+
+    # The list of new videos has no status filter
+    status_filter = "" if new_only else request.GET.get("status", "")
+    if status_filter in ("new", "assessed"):
+        videos = videos.filter(is_assessed=(status_filter == "assessed"))
+
+    uploader_filter = request.GET.get("uploader", "")
+    if uploader_filter:
+        try:
+            videos = videos.filter(added_by_id=int(uploader_filter))
+        except ValueError:
+            logger.warning("Invalid uploader filter value: %s", uploader_filter)
+            messages.warning(request, "Invalid uploader filter. Showing all uploaders.")
+
+    date_from = _parse_date(request, "date_from", "from")
+    if date_from:
+        videos = videos.filter(recorded_on__date__gte=date_from)
+    date_to = _parse_date(request, "date_to", "to")
+    if date_to:
+        videos = videos.filter(recorded_on__date__lte=date_to)
+
+    bookmarked_filter = request.GET.get("bookmarked_only", "")
+    if bookmarked_filter:
+        videos = videos.filter(
+            id__in=Bookmark.get_by_user(request.user, "Video").values_list("object_id", flat=True)
+        )
+
+    paginator = Paginator(
+        videos.select_related("patient", "added_by", "last_edit_by")
+        .order_by("-recorded_on", "-created_at"),
+        25,
+    )
+    page_obj = paginator.get_page(request.GET.get("page", 1))
+    Bookmark.attach_for_user(page_obj, "Video", request.user)
+
+    return render(request, "video/manager.html", {
         "file_list": page_obj,  # Keep for template compatibility
         "videos": page_obj,
+        "patient": patient,
+        "new_only": new_only,
+        "list_url": list_url,
         "search_query": search_query,
         "status_filter": status_filter,
         "uploader_filter": uploader_filter,
-        "date_from": date_from,
-        "date_to": date_to,
+        "date_from": request.GET.get("date_from", ""),
+        "date_to": request.GET.get("date_to", ""),
         "bookmarked_filter": bookmarked_filter,
         "uploaders": uploaders,
-        "total_count": total_count,
+        "total_count": paginator.count,
+        **context,
+    })
+
+
+@login_required(login_url="user-login")
+def video_manager(request):
+    """All videos of the institution"""
+    return _render_video_list(request, reverse("video:manager"), {
         "page_title": "Video Manager",
         "breadcrumbs": [
             {"name": "Dashboard", "url": reverse("home")},
             {"name": "Video Manager", "url": None},
         ],
-    }
-
-    return render(request, "video/manager.html", context)
+    })
 
 
 @login_required(login_url="user-login")
 def video_manager_new_only(request):
-    """Video manager showing only new videos (not used in assessments)"""
-    # Base queryset for new videos only - we need to filter using a subquery
-    from patients.models import GMAssessment
-
-    used_video_ids = GMAssessment.objects.values_list('video_file_id', flat=True)
-    _inst = get_scoped_institution(request)
-    # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
-    _patients_qs = Patient.objects.for_institution(_inst)
-    queryset = (
-        Video.objects.with_assessment_status()
-        .filter(patient__in=_patients_qs)
-        .select_related("patient", "added_by", "last_edit_by")
-        .exclude(id__in=used_video_ids)
-        .order_by("-recorded_on", "-created_at")
-    )
-
-    # Get total count
-    total_count = queryset.count()
-
-    # Pagination
-    paginator = Paginator(queryset, 25)
-    page_number = request.GET.get("page", 1)
-    page_obj = paginator.get_page(page_number)
-    Bookmark.attach_for_user(page_obj, "Video", request.user)
-
-    # Get processing status choices for filter dropdown
-    status_choices = PROCESSING_STATUS
-
-    context = {
-        "file_list": page_obj,
-        "videos": page_obj,
-        "status_choices": status_choices,
-        "total_count": total_count,
+    """Only videos that no assessment uses"""
+    return _render_video_list(request, reverse("video:manager-new-only"), {
         "page_title": "New Videos Manager",
         "subtitle": "Videos not yet used in assessments",
         "breadcrumbs": [
@@ -431,60 +383,15 @@ def video_manager_new_only(request):
             {"name": "Video Manager", "url": reverse("video:manager")},
             {"name": "New Videos", "url": None},
         ],
-    }
-
-    return render(request, "video/manager.html", context)
+    }, new_only=True)
 
 
 @login_required(login_url="user-login")
 def video_manager_by_patient(request, patient_id):
-    """Video manager filtered by specific patient"""
-    # Get patient object or 404
+    """The videos of one patient"""
     # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
     patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), id=patient_id)
-
-    # Base queryset for specific patient
-    _inst = get_scoped_institution(request)
-    # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
-    _patients_qs = Patient.objects.for_institution(_inst)
-    queryset = (
-        Video.objects.with_assessment_status().select_related("patient", "added_by", "last_edit_by")
-        .filter(patient__in=_patients_qs, patient_id=patient_id)
-        .order_by("-recorded_on", "-created_at")
-    )
-
-    # Get search parameter
-    search_query = request.GET.get("search", "").strip()
-    if search_query:
-        queryset = queryset.filter(
-            Q(title__icontains=search_query) | Q(description__icontains=search_query)
-        )
-
-    # Get status filter
-    status_filter = request.GET.get("status", "")
-    if status_filter:
-        queryset = queryset.filter(processing_status=status_filter)
-
-    # Get total count
-    total_count = queryset.count()
-
-    # Pagination
-    paginator = Paginator(queryset, 25)
-    page_number = request.GET.get("page", 1)
-    page_obj = paginator.get_page(page_number)
-    Bookmark.attach_for_user(page_obj, "Video", request.user)
-
-    # Get processing status choices for filter dropdown
-    status_choices = PROCESSING_STATUS
-
-    context = {
-        "file_list": page_obj,
-        "videos": page_obj,
-        "patient": patient,
-        "search_query": search_query,
-        "status_filter": status_filter,
-        "status_choices": status_choices,
-        "total_count": total_count,
+    return _render_video_list(request, reverse("video:manager-by-patient", args=[patient.id]), {
         "page_title": f"Videos for {patient.baby_name}",
         "subtitle": f"Disk No: {patient.disk_no or 'N/A'}",
         "breadcrumbs": [
@@ -496,9 +403,7 @@ def video_manager_by_patient(request, patient_id):
             },
             {"name": "Videos", "url": None},
         ],
-    }
-
-    return render(request, "video/manager.html", context)
+    }, patient=patient)
 
 
 @handle_view_errors(redirect_url='video:manager', error_message='Error loading delete confirmation')

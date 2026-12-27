@@ -39,11 +39,9 @@ class VideoMetadataJobTest(TestCase):
         self.video.video_file.save('v.mp4', ContentFile(b'not really a video'), save=False)
 
     def test_save_does_not_extract_metadata(self):
-        with patch('ndas.custom_codes.custom_methods.extract_video_metadata') as extract, \
-                patch('ndas.custom_codes.custom_methods.simple_video_duration_estimate') as estimate:
+        with patch('ndas.custom_codes.custom_methods.extract_video_metadata') as extract:
             self.video.save()
         extract.assert_not_called()
-        estimate.assert_not_called()
         self.video.refresh_from_db()
         self.assertIsNone(self.video.duration_seconds)
 
@@ -72,9 +70,7 @@ class VideoMetadataJobTest(TestCase):
 
     def test_command_with_unreadable_video_changes_nothing(self):
         self.video.save()
-        with patch('video.management.commands.extract_video_metadata.extract_video_metadata', return_value=None), \
-                patch('video.management.commands.extract_video_metadata.simple_video_duration_estimate',
-                      return_value=None):
+        with patch('video.management.commands.extract_video_metadata.extract_video_metadata', return_value=None):
             call_command('extract_video_metadata', self.video.pk, stdout=StringIO())
         self.video.refresh_from_db()
         self.assertIsNone(self.video.duration_seconds)

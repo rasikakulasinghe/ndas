@@ -193,12 +193,14 @@
   </div>
 </div>
 
+{% if bookmark.owner_id == request.user.id or request.user.is_superuser %}{% delete_modal bookmark %}{% endif %}
+
+{% endblock main_content %}
+
+{% block extra_js %}
 <script nonce="{{ request.csp_nonce }}">
 $(document).ready(function(){
     $('[data-toggle="tooltip"]').tooltip();
 });
 </script>
-
-{% if bookmark.owner_id == request.user.id or request.user.is_superuser %}{% delete_modal bookmark %}{% endif %}
-
-{% endblock main_content %}
+{% endblock extra_js %}

@@ -63,7 +63,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 - [x] [Review][Decision] **F-004** Accounts made under /institution/ cannot view colleagues' videos or delete their own records — These accounts never get `is_staff`, but both rules depend on it. This includes the institution's own admin. Options: (a) base the rules on role and institution; (b) set `is_staff` at creation. Recommended: (a) - `is_staff` also opens Django admin.
   - Location: `institution/forms.py:182-196`; `institution/views.py:169-180`; `video/views.py:132`; `ndas/custom_codes/delete_helpers.py:57`
   - Severity: high. Story: CR-05. Source: 14.2.
-- [ ] [Review][Decision] **F-005** Any user can replace, and so destroy, a colleague's attachment — Only the institution is checked. The old file is deleted with no password and no log. Options: (a) only the uploader or a superuser may replace the file; (b) keep old versions. Recommended: (a), and log it. Decide whether colleagues may still edit the title and description.
+- [x] [Review][Decision] **F-005** Any user can replace, and so destroy, a colleague's attachment — Only the institution is checked. The old file is deleted with no password and no log. Options: (a) only the uploader or a superuser may replace the file; (b) keep old versions. Recommended: (a), and log it. Decide whether colleagues may still edit the title and description.
   - Location: `patients/views.py:2182-2227`
   - Severity: high. Story: CR-08. Source: 01.9.
 - [ ] [Review][Decision] **F-006** "Anonymized" exports still identify patients — The code name contains the database id. Birth time, free text and staff names are unchanged. Options: (a) random code per export, age in place of birth date, no staff names, no free text; (b) rename the option to "names removed" and warn. Recommended: (a), because the page promises research ethics compliance.
@@ -96,7 +96,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 - [x] [Review][Decision] **F-014** A read-only (GRACE) institution can send new referrals — The exemption covers all of `/referral/`, but its comment covers only referrals already open. Options: (a) block new referrals; (b) allow them and correct the text. Recommended: (a).
   - Location: `institution/middleware.py:177-181`; `referral/views.py:57-61`
   - Severity: medium. Story: CR-07. Source: 12.R13, 14.6.
-- [ ] [Review][Decision] **F-015** The attachment access level is shown but not enforced — A "Restricted" file opens for everyone in the institution. Options: (a) enforce it in the views and `/media/`; (b) remove the label. Recommended: (b), unless the hospital needs the levels.
+- [x] [Review][Decision] **F-015** The attachment access level is shown but not enforced — A "Restricted" file opens for everyone in the institution. Options: (a) enforce it in the views and `/media/`; (b) remove the label. Recommended: (b), unless the hospital needs the levels.
   - Location: `patients/models.py:1907-1931`; `patients/views.py:1826-1943`
   - Severity: medium. Story: CR-08. Source: 01.10, 02.29.
 - [ ] [Review][Decision] **F-016** Sinhala and Tamil text cannot be printed in PDFs — Only Helvetica is used, so names print as boxes. Options: (a) bundle a Unicode font; (b) make PDFs with a browser engine. Recommended: (a), then check the letter shapes by eye.
@@ -307,12 +307,12 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: Each poll renews the one-hour session, so the promised timeout never happens on a shared computer.
   - Fix: Track real activity and exclude polling pages.
   - Severity: high. Story: CR-07. Source: 12.R5.
-- [ ] [Review][Patch] **F-060** Rejected videos crash the upload check [video/forms.py:93-156]
+- [x] [Review][Patch] **F-060** Rejected videos crash the upload check [video/forms.py:93-156]
   - Location: `video/forms.py:93-156`
   - Problem: `_` is reused as a variable, so every rejection raises an error. The user is not told why.
   - Fix: Use another name; let `ValidationError` pass through.
   - Severity: high. Story: CR-08. Source: 13.1.
-- [ ] [Review][Patch] **F-061** The video edit page reports success when the save failed [templates/video/edit.html:323-328]
+- [x] [Review][Patch] **F-061** The video edit page reports success when the save failed [templates/video/edit.html:323-328]
   - Location: `templates/video/edit.html:323-328`
   - Problem: Any HTML answer counts as saved, including an error redirect or the login page.
   - Fix: Accept only JSON with `success: true`.
@@ -720,57 +720,57 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: Only the UUID is read-only, so the two sides can differ.
   - Fix: Make snapshot, status and message fields read-only.
   - Severity: medium. Story: CR-07. Source: 12.R17.
-- [ ] [Review][Patch] **F-142** A replaced video keeps the old size, length and resolution [video/views.py:190-199]
+- [x] [Review][Patch] **F-142** A replaced video keeps the old size, length and resolution [video/views.py:190-199]
   - Location: `video/views.py:190-199`; `video/models.py:218`
   - Problem: The values are filled only when empty, and no metadata job starts.
   - Fix: Clear the three fields and schedule the job.
   - Severity: medium. Story: CR-08. Source: 13.4.
-- [ ] [Review][Patch] **F-143** A guessed video length is stored as the real one [video/management/commands/extract_video_metadata.py:36]
+- [x] [Review][Patch] **F-143** A guessed video length is stored as the real one [video/management/commands/extract_video_metadata.py:36]
   - Location: `video/management/commands/extract_video_metadata.py:36`; `ndas/custom_codes/custom_methods.py:568-582`
   - Problem: Nothing reads the `estimated` flag.
   - Fix: Leave the length empty, or mark it as estimated.
   - Severity: medium. Story: CR-08. Source: 13.5.
-- [ ] [Review][Patch] **F-144** A duplicate video gives no reason and leaves the file on disk [video/models.py:166-169]
+- [x] [Review][Patch] **F-144** A duplicate video gives no reason and leaves the file on disk [video/models.py:166-169]
   - Location: `video/models.py:166-169`; `video/views.py:61,92-94`
   - Problem: Each retry can leave up to 2 GB.
   - Fix: Check first; delete the file if the save fails.
   - Severity: medium. Story: CR-08. Source: 13.6.
-- [ ] [Review][Patch] **F-145** Video list filters are wrong on two of three lists [video/views.py:398-441,469-471]
+- [x] [Review][Patch] **F-145** Video list filters are wrong on two of three lists [video/views.py:398-441,469-471]
   - Location: `video/views.py:398-441,469-471`; `templates/video/manager.html:96-104`
   - Problem: The page sends `new` or `assessed`, but the view compares them with the processing status.
   - Fix: Share the main list's filter code.
   - Severity: medium. Story: CR-08. Source: 13.7.
-- [ ] [Review][Patch] **F-146** The browser refuses videos over 500 MB [templates/video/add.html:218-230]
+- [x] [Review][Patch] **F-146** The browser refuses videos over 500 MB [templates/video/add.html:218-230]
   - Location: `templates/video/add.html:218-230`; `templates/video/edit.html:230-242`
   - Problem: The server allows 2 GB. The page also offers WMV, which the server refuses.
   - Fix: Take limits and types from settings.
   - Severity: medium. Story: CR-08. Source: 13.9.
-- [ ] [Review][Patch] **F-147** Processing status is always "pending" [video/forms.py:206-208]
+- [x] [Review][Patch] **F-147** Processing status is always "pending" [video/forms.py:206-208]
   - Location: `video/forms.py:206-208`
   - Problem: Nothing else writes it, so a failed job is invisible.
   - Fix: Set it in the metadata command, or remove it.
   - Severity: medium. Story: CR-08. Source: 13.8.
-- [ ] [Review][Patch] **F-148** Video admin skips the app's rules [video/admin.py:8-88]
+- [x] [Review][Patch] **F-148** Video admin skips the app's rules [video/admin.py:8-88]
   - Location: `video/admin.py:8-88`
   - Problem: New videos have no owner, all institutions are visible, and a delete also removes the assessment.
   - Fix: Set authors, limit by institution, and block or route deletes.
   - Severity: medium. Story: CR-08. Source: 13.13.
-- [ ] [Review][Patch] **F-149** An attachment cannot be replaced by another file type [patients/views.py:2198-2211]
+- [x] [Review][Patch] **F-149** An attachment cannot be replaced by another file type [patients/views.py:2198-2211]
   - Location: `patients/views.py:2198-2211`; `patients/models.py:1796-1830`
   - Problem: The old type is checked before the new one is set.
   - Fix: Set the type before validation.
   - Severity: medium. Story: CR-08. Source: 01.11, 02.15.
-- [ ] [Review][Patch] **F-150** Attachment upload hides the reason for a refusal [patients/views.py:2082-2153]
+- [x] [Review][Patch] **F-150** Attachment upload hides the reason for a refusal [patients/views.py:2082-2153]
   - Location: `patients/views.py:2082-2153`; `templates/attachment/add.html:433,473-476`
   - Problem: A bad title becomes a 500 after the whole upload, and the page ignores the text of 400 replies.
   - Fix: Validate with the form; show the server's message.
   - Severity: medium. Story: CR-08. Source: 01.12, 03.10.
-- [ ] [Review][Patch] **F-151** Scripts on three pages stop because jQuery loads later [templates/attachment/edit.html:210]
+- [x] [Review][Patch] **F-151** Scripts on three pages stop because jQuery loads later [templates/attachment/edit.html:210]
   - Location: `templates/attachment/edit.html:210`; `templates/attachment/view.html:406`; `templates/bookmark/view.html:197`
   - Problem: Size and type checks do not run on attachment edit.
   - Fix: Move the scripts to `extra_js`, and correct the type list and the missing library call there.
   - Severity: medium. Story: CR-08. Source: 03.9.
-- [ ] [Review][Patch] **F-152** Three admin pages for patients and attachments lose data or fail [patients/admin.py:35-67,81,105,106-115,178-185,210,304]
+- [x] [Review][Patch] **F-152** Three admin pages for patients and attachments lose data or fail [patients/admin.py:35-67,81,105,106-115,178-185,210,304]
   - Location: `patients/admin.py:35-67,81,105,106-115,178-185,210,304`
   - Problem: The attachment page fails on a missing field. A GMA is saved as Normal with no way to see it. Patients get no institution. No author is saved.
   - Fix: Use `attachment`; add the two fields; add a shared `save_model`.
@@ -1023,7 +1023,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: A closing admin makes the clinician read "You closed a referral"; the inbox badge counts backup notices; threads cannot be opened by keyboard; one comment is out of date.
   - Fix: Word the notice from `changed_by`; count referral types; use a button or link; correct the comment.
   - Severity: low. Story: CR-07. Source: 12.R14, 12.R15, 12.R18, 12.R20.
-- [ ] [Review][Patch] **F-202** The recording-date check is done twice with different time zones [video/views.py:57]
+- [x] [Review][Patch] **F-202** The recording-date check is done twice with different time zones [video/views.py:57]
   - Location: `video/views.py:57`; `video/models.py:194-198`
   - Problem: The user can see raw error text.
   - Fix: Remove the copies in the view.

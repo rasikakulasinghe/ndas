@@ -1,11 +1,18 @@
+import json
+
 from django import forms
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 from django.utils import timezone
 import re
-from ndas.custom_codes.validators import is_valid_person_name, validate_birth_weight
+from ndas.custom_codes.validators import (
+    is_valid_person_name,
+    sanitize_text_input,
+    validate_birth_weight,
+)
 from patients.models import (
     Patient,
     GMAssessment,
@@ -687,16 +694,8 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
         return cleaned_data
 
 
-class GMAssessmentForm(PatientRecordFormMixin, TimezoneDateTimeMixin, forms.ModelForm):
-
-    diagnosis_conclusion = forms.ChoiceField(
-        choices=(("", _("Select the conclusion")), *DX_CONCLUTION),
-        widget=forms.Select(attrs={"class": "form-control"}),
-    )
-
-    def clean_date_of_assessment(self):
-        """Validate and make timezone-aware the assessment date - FIX 2.2"""
-        return self.clean_datetime_field("date_of_assessment")
+class NormalConclusionMixin:
+    """For every form that saves a GM assessment, Django admin included."""
 
     def clean(self):
         """A Normal conclusion must agree with the ticked diagnoses."""
@@ -712,6 +711,20 @@ class GMAssessmentForm(PatientRecordFormMixin, TimezoneDateTimeMixin, forms.Mode
                     % {"titles": ", ".join(abnormal)},
                 )
         return cleaned_data
+
+
+class GMAssessmentForm(
+    NormalConclusionMixin, PatientRecordFormMixin, TimezoneDateTimeMixin, forms.ModelForm
+):
+
+    diagnosis_conclusion = forms.ChoiceField(
+        choices=(("", _("Select the conclusion")), *DX_CONCLUTION),
+        widget=forms.Select(attrs={"class": "form-control"}),
+    )
+
+    def clean_date_of_assessment(self):
+        """Validate and make timezone-aware the assessment date - FIX 2.2"""
+        return self.clean_datetime_field("date_of_assessment")
 
     class Meta:
         model = GMAssessment
@@ -772,13 +785,32 @@ class BookmarkForm(forms.ModelForm):
         }
 
 
+def attachment_size_limits():
+    """{extension: size limit in bytes} of the allowed attachments, from the settings."""
+    limits = settings.FILE_UPLOAD_LIMITS
+    limit_names = {'IMAGE': 'IMAGE_MAX_SIZE', 'VIDEO': 'VIDEO_MAX_SIZE'}
+    return {
+        extension: limits[limit_names.get(kind, 'DOCUMENT_MAX_SIZE')]
+        for kind, extensions in settings.ALLOWED_FILE_EXTENSIONS.items()
+        for extension in extensions
+    }
+
+
 class AttachmentkForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         """Make attachment field optional when editing existing records"""
         super().__init__(*args, **kwargs)
+        if 'attachment' not in self.fields:
+            return  # read-only in Django admin
         # When editing (instance exists), make file upload optional
         if self.instance and self.instance.pk:
             self.fields['attachment'].required = False
+        # The edit page reads its size limit per file extension from here
+        limits = attachment_size_limits()
+        self.fields['attachment'].widget.attrs.update({
+            'accept': ','.join(limits),
+            'data-size-limits': json.dumps(limits),
+        })
 
     class Meta:
         model = Attachment
@@ -794,7 +826,7 @@ class AttachmentkForm(forms.ModelForm):
             ),
             # Not ClearableFileInput: it links to the current file, even an infected one
             "attachment": forms.FileInput(
-                attrs={"class": "form-control-file", "id": "attachment_file_id"}
+                attrs={"class": "custom-file-input", "id": "attachment_file_id"}
             ),
             "description": forms.Textarea(
                 attrs={
@@ -815,12 +847,8 @@ class AttachmentkForm(forms.ModelForm):
         return title
 
     def clean_description(self):
-        """Sanitize attachment description"""
-        description = self.cleaned_data.get("description")
-        if description:
-            # Sanitize HTML to prevent XSS while allowing safe formatting
-            description = sanitize_html(description, strip=True)
-        return description
+        """Plain text: the pages escape it, so `<` and `&` stay as typed"""
+        return sanitize_text_input(self.cleaned_data.get("description"))
 
     def clean_attachment(self):
         """Sanitize uploaded filename and preserve existing file during edits"""

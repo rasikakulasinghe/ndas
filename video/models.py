@@ -214,6 +214,15 @@ class Video(TimeStampedModel, UserTrackingMixin):
             except Patient.DoesNotExist:
                 raise ValidationError({'patient': _('Selected patient does not exist.')})
 
+        # An uncommitted file is an upload that super().save() will store
+        new_upload = bool(self.video_file) and not self.video_file._committed
+        if new_upload and not self._state.adding:
+            # These describe the file that is being replaced
+            self.file_size_bytes = None
+            self.duration_seconds = None
+            self.resolution = None
+            self.processing_status = 'pending'
+
         # FIX 1.4: Auto-populate file size if not set
         if self.video_file and not self.file_size_bytes:
             try:
@@ -228,6 +237,23 @@ class Video(TimeStampedModel, UserTrackingMixin):
         # `manage.py extract_video_metadata` (see video/metadata_jobs.py), never
         # in the request.
 
+        try:
+            self._save_validated(*args, **kwargs)
+        except BaseException:
+            if new_upload and self.video_file._committed:
+                self._discard_stored_file()
+            raise
+
+    def _discard_stored_file(self):
+        """Remove a file that was stored for a row that could not be saved."""
+        name = self.video_file.name
+        try:
+            self.video_file.close()
+            self.video_file.storage.delete(name)
+        except Exception:
+            logger.exception("Could not remove %s after a failed save", name)
+
+    def _save_validated(self, *args, **kwargs):
         # === PHASE 2: Atomic DB write (validation + save are a single unit) ===
         with transaction.atomic():
             # On PostgreSQL: lock existing record to prevent concurrent metadata overwrites.

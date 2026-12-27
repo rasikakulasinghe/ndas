@@ -63,6 +63,7 @@ The order of `@ratelimit` and `@handle_view_errors` changes the result of a refu
 | `sanitization.py` | Bleach-based HTML and plain-text cleaning |
 | `delete_helpers.py` | Delete permission, business rules, modal content, redirect targets |
 | `error_handlers.py` | `handle_view_errors`, `log_and_suppress` |
+| `admin_mixins.py` | Base classes for Django admin pages of clinical records: author fields, institution limit, file rules |
 | `detached.py` | `launch_manage_command` |
 | `security_middleware.py` | The two header middlewares |
 | `ndas_enums.py` | `PtStatus` patient filters |
@@ -76,7 +77,7 @@ The clinical core and the root URL space.
 - **Patient list.** `patient_manager` serves every filter through one view and `getPatientList(PtStatus)`. `Patient.objects.with_status_annotations()` computes the status badges in SQL to avoid a query per row, and `Patient.attach_diagnosis_lists()` loads the badge texts for the page. Ten patients per page.
 - **Patient page.** `patient_view` loads each related type once as a list, shows the latest five by assessment date, and passes the same lists to `get_patient_timeline_events()`.
 - **Assessments.** Five types with matching add, edit, view, manager and delete views. A GMA belongs to exactly one video and is reached from it. The others belong to the patient.
-- **Attachments.** The model stores type, size, MIME type and original name on save. Content is checked against `ATTACHMENT_ALLOWED_MIMES`. There is no virus scanner: `scan_result` stays `pending` ("Not Scanned") and the page shows a notice. A file marked `infected` has no links and `/media/` refuses it. PDFs preview in an iframe on the attachment page.
+- **Attachments.** The model stores type, size, MIME type and original name on save. The extension of each new upload decides the type. Only the uploader or a superuser may replace the file, which is logged; everyone in the institution may correct the title and description. Content is checked against `ATTACHMENT_ALLOWED_MIMES`. There is no virus scanner: `scan_result` stays `pending` ("Not Scanned") and the page shows a notice. A file marked `infected` has no links and `/media/` refuses it. PDFs preview in an iframe on the attachment page.
 - **Bookmarks.** A type string plus an object id, resolved through `Bookmark.MODEL_MAPPING`. There is no database foreign key to the target.
 - **Help.** Articles with rich text and optional tutorial videos.
 
@@ -84,7 +85,7 @@ Clinical thresholds in code: HINE is normal above 73 of 78; GMA is normal when `
 
 ### video
 
-Upload, edit, playback and listing. Upload is an `XMLHttpRequest` with progress and a JSON reply. `Video.save()` records the file size only. Duration and resolution are filled later by `extract_video_metadata`. `fix_video_durations` backfills any that were missed. `rehome_if_moved()` handles a patient who changed institution during the upload.
+Upload, edit, playback and listing. Upload is an `XMLHttpRequest` with progress and a JSON reply. `Video.save()` records the file size only. Duration and resolution are filled later by `extract_video_metadata`, which also moves `processing_status` from `pending` through `processing` to `completed` or `failed`. A length that cannot be read stays empty; it is never guessed. Replacing the file clears these values and starts the job again. A failed save removes the uploaded file. The three lists share one filter function. `fix_video_durations` backfills any that were missed and corrects lengths guessed before December 2026. Upload limits and formats come from the settings, through `VideoForm`. `rehome_if_moved()` handles a patient who changed institution during the upload.
 
 ### problemlist
 
@@ -253,7 +254,7 @@ In one transaction the patient's institution changes, files are linked or copied
 | `sweep_stale_jobs` | cron, every 15 min | Fails jobs with no progress for 30 minutes, frees their lock and removes their partial archive or import spool |
 | `purge_report_files` | cron, hourly | Deletes expired reports |
 | `purge_user_activity` | cron, daily | Deletes activity logs older than 90 days and session rows unused for 30 days; marks timed-out sessions inactive |
-| `fix_video_durations` | by hand | Backfills video metadata |
+| `fix_video_durations` | by hand | Backfills video metadata, corrects or removes guessed lengths, sets the status |
 | `repair_moved_patient_media` | by hand | Repairs files of patients moved by older versions. Exits with an error and lists the paths if old copies could not be removed |
 
 ## Testing

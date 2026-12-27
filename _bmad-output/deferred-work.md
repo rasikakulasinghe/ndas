@@ -40,6 +40,7 @@
 - source_plan: none
   summary: Fix story CR-08 (Video, attachments and record admin) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-005, F-015. Fix: F-060, F-061, F-142, F-143, F-144, F-145, F-146, F-147, F-148, F-149, F-150, F-151, F-152, F-202.
+  status: done 2026-12-26, see `_bmad-output/cr-08-video-attachments-admin-result.md`
 - source_plan: none
   summary: Fix story CR-09 (Reports and exports) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-006, F-016, F-017, F-018, F-019, F-020. Fix: F-062, F-063, F-064, F-065, F-066, F-067, F-068, F-153, F-154, F-155, F-156, F-157, F-158, F-203.

@@ -557,50 +557,6 @@ def extract_video_metadata(video_file_path):
         return None
 
 
-def simple_video_duration_estimate(video_file_path):
-    """
-    Provide a basic duration estimate when advanced tools are not available.
-    This is a fallback that assumes typical video properties for medical videos.
-
-    Args:
-        video_file_path (str): Path to the video file
-
-    Returns:
-        dict: Basic metadata estimate or None
-    """
-    try:
-        if not os.path.exists(video_file_path):
-            return None
-
-        # Get file size in bytes
-        file_size = os.path.getsize(video_file_path)
-
-        # Basic estimation for medical videos (typical bitrates 1-5 Mbps)
-        # This is a rough estimate and will not be perfectly accurate
-
-        # Assume average bitrate of 2 Mbps for estimation
-        estimated_bitrate_mbps = 2.0
-        estimated_bitrate_bps = estimated_bitrate_mbps * 1024 * 1024
-
-        # Duration = file_size_bits / bitrate_bps
-        file_size_bits = file_size * 8
-        estimated_duration = file_size_bits / estimated_bitrate_bps
-
-        logger.info(f"Estimated duration for {video_file_path}: {estimated_duration:.0f} seconds (file size: {file_size} bytes)")
-
-        return {
-            'duration_seconds': int(estimated_duration),
-            'resolution': None,  # Cannot estimate resolution from file size
-            'width': None,
-            'height': None,
-            'estimated': True,  # Mark this as an estimate
-        }
-
-    except Exception as e:
-        logger.error(f"Error estimating video duration: {str(e)}")
-        return None
-
-
 def calculate_age_string(start_date, end_date, format_type="detailed"):
     """
     Calculate age string between two dates with flexible formatting options.

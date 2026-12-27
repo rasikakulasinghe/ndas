@@ -632,8 +632,8 @@ class PatientMoveConcurrencyTest(MediaMoveMixin, TestCase):
 
     def test_attachment_replaced_during_a_move(self):
         attachment = self.attachment(self.write('source-hosp/attachments/b.pdf', PDF))
-        # The edit form validates the new file against the stored type
-        Attachment.objects.filter(pk=attachment.pk).update(attachment_type='pdf')
+        # The form validates against the stored type; only the uploader may replace the file
+        Attachment.objects.filter(pk=attachment.pk).update(attachment_type='pdf', added_by=self.writer)
 
         with self.moving_first(Attachment, 'save'):
             self.post('attachment-edit', attachment.pk, self.attachment_data())

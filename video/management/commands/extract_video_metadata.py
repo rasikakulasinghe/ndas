@@ -7,10 +7,14 @@ import os
 
 from django.core.management.base import BaseCommand, CommandError
 
-from ndas.custom_codes.custom_methods import extract_video_metadata, simple_video_duration_estimate
+from ndas.custom_codes.custom_methods import extract_video_metadata
+from video.metadata_jobs import set_status, store_metadata
 from video.models import Video
 
 logger = logging.getLogger(__name__)
+
+# A patient move or a replacement can change the file while it is being read
+ATTEMPTS = 3
 
 
 class Command(BaseCommand):
@@ -20,31 +24,35 @@ class Command(BaseCommand):
         parser.add_argument('video_id', type=int)
 
     def handle(self, *args, **options):
-        video = Video.objects.filter(pk=options['video_id']).first()
-        if video is None:
-            raise CommandError(f"Video {options['video_id']} does not exist.")
-        if not video.video_file:
-            return
+        for _attempt in range(ATTEMPTS):
+            video = Video.objects.filter(pk=options['video_id']).first()
+            if video is None:
+                raise CommandError(f"Video {options['video_id']} does not exist.")
+            if not video.video_file:
+                return
+            if self.process(video):
+                return
+        logger.warning("Video %s: the file kept changing, no metadata stored.", options['video_id'])
+        set_status(video, 'failed', any_file=True)
+
+    def process(self, video):
+        """Return False if the video got another file in the meantime."""
         try:
             path = video.video_file.path
         except (ValueError, NotImplementedError):
-            return
+            return True
         if not os.path.exists(path):
             logger.warning("Video %s: file missing, no metadata extracted.", video.pk)
-            return
+            return set_status(video, 'failed')
 
-        metadata = extract_video_metadata(path) or simple_video_duration_estimate(path)
+        if not set_status(video, 'processing'):
+            return False
+        metadata = extract_video_metadata(path)
         if not metadata:
             logger.warning("Video %s: no metadata could be extracted.", video.pk)
-            return
+            return set_status(video, 'failed')
 
-        fields = []
-        if metadata.get('duration_seconds') and not video.duration_seconds:
-            video.duration_seconds = metadata['duration_seconds']
-            fields.append('duration_seconds')
-        if metadata.get('resolution') and not video.resolution:
-            video.resolution = metadata['resolution']
-            fields.append('resolution')
-        if fields:
-            video.save(update_fields=fields + ['updated_at'])
-            self.stdout.write(self.style.SUCCESS(f"Video {video.pk}: updated {', '.join(fields)}"))
+        if not store_metadata(video, metadata):
+            return False
+        self.stdout.write(self.style.SUCCESS(f"Video {video.pk}: metadata stored"))
+        return True

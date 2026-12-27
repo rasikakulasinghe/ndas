@@ -1,12 +1,17 @@
 from django.contrib import admin
-from django.utils.html import format_html
-from django.urls import reverse
+from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
+from django.urls import reverse
+from ndas.custom_codes.admin_mixins import PatientFileAdmin
+from . import metadata_jobs
+from .forms import VideoForm
 from .models import Video
 
 
 @admin.register(Video)
-class VideoAdmin(admin.ModelAdmin):
+class VideoAdmin(PatientFileAdmin):
+    form = VideoForm
+    file_field = "video_file"
 
     list_display = [
         "title",
@@ -90,6 +95,9 @@ class VideoAdmin(admin.ModelAdmin):
     ordering = ["-recorded_on", "-created_at"]
     date_hierarchy = "recorded_on"
 
+    def file_stored(self, obj):
+        metadata_jobs.schedule(obj.pk)
+
     def patient_link(self, obj):
         """Display patient as a clickable link."""
         if obj.patient:
@@ -122,23 +130,13 @@ class VideoAdmin(admin.ModelAdmin):
         if not obj.video_file:
             return "No file uploaded"
 
-        info_parts = []
-
-        # File name
-        info_parts.append(f"<strong>File:</strong> {obj.video_file.name}")
-
-        # File size
+        rows = [("File", obj.video_file.name)]
         if obj.file_size_mb:
-            info_parts.append(f"<strong>Size:</strong> {self.file_size_display(obj)}")
-
-        # Duration
+            rows.append(("Size", self.file_size_display(obj)))
         if obj.duration_seconds:
-            info_parts.append(f"<strong>Duration:</strong> {obj.duration_formatted}")
-
-        # Extension
+            rows.append(("Duration", obj.duration_formatted))
         if obj.file_extension:
-            info_parts.append(f"<strong>Format:</strong> {obj.file_extension.upper()}")
-
-        return mark_safe("<br>".join(info_parts))
+            rows.append(("Format", obj.file_extension.upper()))
+        return format_html_join(mark_safe("<br>"), "<strong>{}:</strong> {}", rows)
 
     file_info_display.short_description = "File Information"

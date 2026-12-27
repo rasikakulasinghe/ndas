@@ -63,7 +63,7 @@
                 <dd class="col-sm-7">{{ video.duration_formatted }}</dd>
                 
                 <dt class="col-sm-5">Resolution:</dt>
-                <dd class="col-sm-7">{{ video.resolution }}</dd>
+                <dd class="col-sm-7">{{ video.get_resolution_display }}</dd>
                 
                 <dt class="col-sm-5">Processing Status:</dt>
                 <dd class="col-sm-7">
@@ -73,6 +73,7 @@
                     <span class="badge badge-warning">Processing</span>
                   {% elif video.processing_status == 'failed' %}
                     <span class="badge badge-danger">Failed</span>
+                    <small class="form-text text-muted">The length and resolution could not be read from the file. Play the video to check it.</small>
                   {% else %}
                     <span class="badge badge-info">Pending</span>
                   {% endif %}
@@ -221,25 +222,26 @@ document.addEventListener('DOMContentLoaded', function() {
     // Update file label when file is selected
     if (fileInput && fileLabel) {
         fileInput.addEventListener('change', function() {
+            document.querySelectorAll('.upload-alert').forEach(alert => alert.remove());
             const fileName = this.files[0] ? this.files[0].name : 'Replace video file (optional)...';
             fileLabel.textContent = fileName;
             
             // Basic client-side validation for new file
             if (this.files[0]) {
                 const file = this.files[0];
-                const maxSize = 500 * 1024 * 1024; // 500MB
+                const maxSize = Number(this.dataset.maxSize);  // from the settings, through VideoForm
                 
                 if (file.size > maxSize) {
-                    showAlert('File size too large. Maximum allowed size is 500MB.', 'danger');
+                    showAlert(`File size too large. The maximum size is ${this.dataset.maxSizeText}.`, 'danger');
                     this.value = '';
                     fileLabel.textContent = 'Replace video file (optional)...';
                     return;
                 }
                 
-                // Check file type
-                const allowedTypes = ['video/mp4', 'video/avi', 'video/mov', 'video/wmv', 'video/mkv', 'video/webm'];
-                if (!allowedTypes.includes(file.type) && !file.name.match(/\.(mp4|avi|mov|wmv|mkv|webm)$/i)) {
-                    showAlert('Invalid file type. Please upload MP4, AVI, MOV, WMV, MKV, or WEBM files only.', 'danger');
+                // The browser does not know the type of every video file: use the extension
+                const extensions = this.dataset.extensions.split(',');
+                if (!extensions.some(extension => file.name.toLowerCase().endsWith(extension))) {
+                    showAlert(`Invalid file type. Allowed types: ${extensions.join(', ')}.`, 'danger');
                     this.value = '';
                     fileLabel.textContent = 'Replace video file (optional)...';
                     return;
@@ -322,14 +324,9 @@ document.addEventListener('DOMContentLoaded', function() {
                         handleUpdateError(response.errors || response.msg || 'Update failed');
                     }
                 } catch (e) {
-                    // Handle non-AJAX responses (regular form submission success)
-                    if (currentXHR.responseText.includes('<!DOCTYPE html>')) {
-                        // Redirect happened, reload the page
-                        window.location.href = '{% url "video:view" video.id %}';
-                        return;
-                    }
+                    // Not JSON: an error redirect or the login page, never a saved video
                     console.error('Error parsing response:', e);
-                    handleUpdateError('Invalid server response');
+                    handleUpdateError('The server did not confirm the change. Check that you are still signed in, then try again.');
                 }
             } else {
                 handleUpdateError('Server error: ' + currentXHR.status);

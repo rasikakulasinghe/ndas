@@ -1,4 +1,10 @@
+from django import forms
+from django.conf import settings
 from django.contrib import admin
+from django.utils.translation import gettext_lazy as _
+
+from ndas.custom_codes.admin_mixins import InstitutionRecordAdmin, PatientFileAdmin, UserTrackingAdmin
+from patients.forms import AttachmentkForm, NormalConclusionMixin
 from patients.models import (
     Patient,
     GMAssessment,
@@ -14,7 +20,21 @@ from patients.models import (
 )
 
 
-class PatientsAdmin(admin.ModelAdmin):
+class PatientAdminForm(forms.ModelForm):
+    def _get_validation_exclusions(self):
+        """
+        Check the identifiers of an existing patient too: they are unique per
+        institution, which is read-only there and would be left out.
+        """
+        exclude = super()._get_validation_exclusions()
+        if self.instance.pk and self.instance.institution_id:
+            exclude.discard("institution")
+        return exclude
+
+
+class PatientsAdmin(InstitutionRecordAdmin):
+    form = PatientAdminForm
+    institution_path = "institution"
     list_display = (
         "id",
         "bht",
@@ -33,6 +53,7 @@ class PatientsAdmin(admin.ModelAdmin):
     fieldsets = ()
     readonly_fields = ()
     fields = (
+        "institution",
         "bht",
         "nnc_no",
         "ptc_no",
@@ -66,8 +87,20 @@ class PatientsAdmin(admin.ModelAdmin):
         "last_edit_by",
     )
 
+    def get_readonly_fields(self, request, obj=None):
+        """The patient move page changes the institution: it also moves the files."""
+        fields = super().get_readonly_fields(request, obj)
+        return fields + ("institution",) if obj else fields
 
-class IndicationsForGMAAdmin(admin.ModelAdmin):
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        formfield = super().formfield_for_foreignkey(db_field, request, **kwargs)
+        if db_field.name == "institution":
+            # Without an institution no clinician can open the patient
+            formfield.required = settings.MULTI_INSTITUTION_ENABLED
+        return formfield
+
+
+class IndicationsForGMAAdmin(UserTrackingAdmin):
     list_display = (
         "id",
         "title",
@@ -86,11 +119,22 @@ class IndicationsForGMAAdmin(admin.ModelAdmin):
     )
 
 
-class GMAssessmentAdmin(admin.ModelAdmin):
+class GMAssessmentAdminForm(NormalConclusionMixin, forms.ModelForm):
+    def clean(self):
+        cleaned_data = super().clean()
+        patient, video = cleaned_data.get("patient"), cleaned_data.get("video_file")
+        if patient and video and video.patient_id != patient.pk:
+            self.add_error("video_file", _("This video belongs to another patient."))
+        return cleaned_data
+
+
+class GMAssessmentAdmin(InstitutionRecordAdmin):
+    form = GMAssessmentAdminForm
     list_display = (
         "id",
         "patient",
         "date_of_assessment",
+        "diagnosis_conclusion",
         "parent_informed",
         "added_by",
         "created_at",
@@ -109,13 +153,14 @@ class GMAssessmentAdmin(admin.ModelAdmin):
         "date_of_assessment",
         "diagnosis",
         "diagnosis_other",
+        "diagnosis_conclusion",
         "management_plan",
         "parent_informed",
         "next_assessment_date",
     )
 
 
-class HelpAdmin(admin.ModelAdmin):
+class HelpAdmin(UserTrackingAdmin):
     list_display = (
         "id",
         "title",
@@ -136,7 +181,8 @@ class HelpAdmin(admin.ModelAdmin):
     )
 
 
-class BookmarkAdmin(admin.ModelAdmin):
+class BookmarkAdmin(InstitutionRecordAdmin):
+    institution_path = "owner__institution"
     list_display = (
         "id",
         "title",
@@ -160,7 +206,9 @@ class BookmarkAdmin(admin.ModelAdmin):
     )
 
 
-class AttachmentAdmin(admin.ModelAdmin):
+class AttachmentAdmin(PatientFileAdmin):
+    form = AttachmentkForm
+    file_field = "attachment"
     list_display = (
         "id",
         "patient",
@@ -174,18 +222,18 @@ class AttachmentAdmin(admin.ModelAdmin):
     filter_horizontal = ()
     list_filter = ()
     fieldsets = ()
-    readonly_fields = ()
+    readonly_fields = ("attachment_type",)  # follows from the file
     fields = (
         "title",
         "description",
-        "file",
+        "attachment",
         "attachment_type",
         "patient",
         "added_by",
     )
 
 
-class CDICRecordAdmin(admin.ModelAdmin):
+class CDICRecordAdmin(InstitutionRecordAdmin):
     list_display = (
         "patient",
         "assessment_date",
@@ -223,7 +271,7 @@ class CDICRecordAdmin(admin.ModelAdmin):
     )
 
 
-class HINEAssessmentAdmin(admin.ModelAdmin):
+class HINEAssessmentAdmin(InstitutionRecordAdmin):
     list_display = (
         "patient",
         "date_of_assessment",
@@ -250,7 +298,7 @@ class HINEAssessmentAdmin(admin.ModelAdmin):
     )
 
 
-class DevelopmentalAssessmentAdmin(admin.ModelAdmin):
+class DevelopmentalAssessmentAdmin(InstitutionRecordAdmin):
     list_display = (
         "patient",
         "date_of_assessment",
@@ -286,7 +334,7 @@ class DevelopmentalAssessmentAdmin(admin.ModelAdmin):
     )
 
 
-class GeneralPaediatricAssessmentAdmin(admin.ModelAdmin):
+class GeneralPaediatricAssessmentAdmin(InstitutionRecordAdmin):
     list_display = (
         "patient",
         "assessment_date",
@@ -334,7 +382,7 @@ class GeneralPaediatricAssessmentAdmin(admin.ModelAdmin):
 
 # Register your models here.
 admin.site.register(Patient, PatientsAdmin)
-admin.site.register(DiagnosisList)
+admin.site.register(DiagnosisList, UserTrackingAdmin)
 admin.site.register(IndicationsForGMA, IndicationsForGMAAdmin)
 admin.site.register(GMAssessment, GMAssessmentAdmin)
 admin.site.register(Help, HelpAdmin)

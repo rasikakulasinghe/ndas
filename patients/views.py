@@ -42,10 +42,6 @@ from ndas.custom_codes.validators import (
     BHT_validation,
     PHN_validation,
     NNC_validation,
-    validateVideoSize,
-    validateVideoType,
-    validateAttachmentSize,
-    validateAttachmentType,
     validate_video_file_upload,
     getVideoMaxSizeMB,
 )
@@ -55,7 +51,6 @@ from ndas.custom_codes.custom_methods import (
     get_gma_diagnosis_data,
     get_all_diagnosis_data,
     get_userStats,
-    getAttachmentType,
     getCurrentDateTime,
     getFileSizeInMb,
     getPatientList,
@@ -64,6 +59,7 @@ from ndas.custom_codes.custom_methods import (
     institution_scope,
     visible_bookmarks,
 )
+from ndas.custom_codes.delete_helpers import has_delete_permission
 from ndas.custom_codes.error_handlers import handle_view_errors
 from patients.timeline_utils import get_patient_timeline_events
 from django.views.decorators.http import require_http_methods, require_GET, require_POST
@@ -2029,59 +2025,25 @@ def attachment_add(request, pid):
     """
     selected_patient = get_object_or_404(Patient.objects.for_institution(get_scoped_institution(request)), pk=pid)
 
-    attachment_form = AttachmentkForm()
-
     if request.method == "POST":
-        # Use .get() to safely access POST/FILES data
-        title = request.POST.get("title", "").strip()
-        description = request.POST.get("description", "").strip()
-
-        # Validate required fields
-        if not title:
+        form = AttachmentkForm(
+            request.POST, request.FILES, instance=Attachment(patient=selected_patient)
+        )
+        if not form.is_valid():
+            reasons = [
+                f"{form.fields[field].label}: {error}" if field in form.fields else error
+                for field, field_errors in form.errors.items()
+                for error in field_errors
+            ]
             return JsonResponse(
-                {"success": False, "msg": "Title is required."},
-                status=400
-            )
-
-        if "attachment" not in request.FILES:
-            return JsonResponse(
-                {"success": False, "msg": "No file was uploaded."},
-                status=400
-            )
-
-        attachment = request.FILES["attachment"]
-
-        # Validate file size
-        if not validateAttachmentSize(attachment):
-            return JsonResponse(
-                {"success": False, "msg": "File size exceeds the maximum allowed limit. Images: 10MB, Videos: 2GB, Documents: 100MB."},
-                status=400
-            )
-
-        # Validate file type
-        if not validateAttachmentType(attachment):
-            return JsonResponse(
-                {
-                    "success": False,
-                    "msg": "Invalid file type. Allowed types: Images (jpg, jpeg, png, gif, bmp, webp), Videos (mp4, mov, avi, mkv, webm), Documents (pdf, doc, docx, txt).",
-                },
+                {"success": False, "msg": " ".join(reasons), "errors": form.errors},
                 status=400
             )
 
         try:
-            # Create attachment with new model fields
-            temp_file = Attachment(
-                patient=selected_patient,
-                title=title,
-                attachment=attachment,
-                attachment_type=getAttachmentType(attachment),
-                description=description,
-                original_filename=attachment.name,
-                file_size=attachment.size,
-                added_by=request.user,  # Set the user who uploaded the file
-                last_edit_by=request.user,
-            )
-
+            temp_file = form.save(commit=False)
+            temp_file.added_by = request.user
+            temp_file.last_edit_by = request.user
             temp_file.save()
             # The patient may have been moved while the file was uploading
             rehome_if_moved(temp_file)
@@ -2109,7 +2071,7 @@ def attachment_add(request, pid):
         return render(
             request,
             "attachment/add.html",
-            {"patient": selected_patient, "attachment_form": attachment_form},
+            {"patient": selected_patient},
         )
 
 
@@ -2142,7 +2104,23 @@ def attachment_edit(request, pk):
         messages.error(request, "Attachment not found.")
         return redirect("manage-patients")
 
-    a_form = AttachmentkForm(instance=sa)
+    # Replacing the file destroys the old one, so the rule of deletion applies.
+    # Everyone in the institution may correct the title and description.
+    can_replace_file = has_delete_permission(request.user, sa)
+    new_file_uploaded = request.method == "POST" and 'attachment' in request.FILES
+
+    if new_file_uploaded and not can_replace_file:
+        logger.warning(
+            "Unauthorized file replacement: user=%s, entity=Attachment, id=%s",
+            request.user.username, sa.pk,
+        )
+        messages.error(request, "Only the person who uploaded this file can replace it. Nothing was changed.")
+        return render(
+            request,
+            "attachment/edit.html",
+            {"form": AttachmentkForm(instance=sa), "attachment": sa, "can_replace_file": False},
+            status=403,
+        )
 
     if request.method == "POST":
         # Read before the form is built: validation assigns the upload to
@@ -2152,48 +2130,30 @@ def attachment_edit(request, pk):
         bm_form_data = AttachmentkForm(request.POST, request.FILES, instance=sa)
 
         if bm_form_data.is_valid():
-            # Check if a new file was uploaded
-            new_file_uploaded = 'attachment' in request.FILES
-
             if new_file_uploaded:
-                attachment = bm_form_data.cleaned_data["attachment"]
-                if validateAttachmentSize(attachment):
-                    if validateAttachmentType(attachment):
-                        updated_attachment = bm_form_data.save(commit=False)
-                        updated_attachment.last_edit_by = request.user
-                        updated_attachment.attachment_type = getAttachmentType(attachment)
-                        updated_attachment.save()
+                updated_attachment = bm_form_data.save(commit=False)
+                updated_attachment.last_edit_by = request.user
+                updated_attachment.save()
 
-                        # Delete the superseded file once the new one is stored
-                        if old_file_name and old_file_name != updated_attachment.attachment.name:
-                            try:
-                                if old_file_storage.exists(old_file_name):
-                                    old_file_storage.delete(old_file_name)
-                            except Exception:
-                                logger.warning("Could not delete superseded attachment file %s", old_file_name, exc_info=True)
+                # Delete the superseded file once the new one is stored
+                if old_file_name and old_file_name != updated_attachment.attachment.name:
+                    try:
+                        if old_file_storage.exists(old_file_name):
+                            old_file_storage.delete(old_file_name)
+                    except Exception:
+                        logger.warning("Could not delete superseded attachment file %s", old_file_name, exc_info=True)
+                logger.info(
+                    "File replaced: user=%s, entity=Attachment, id=%s, old file=%s, new file=%s",
+                    request.user.username, sa.pk, old_file_name, updated_attachment.attachment.name,
+                )
 
-                        # The patient may have been moved while the file was uploading
-                        rehome_if_moved(updated_attachment)
+                # The patient may have been moved while the file was uploading
+                rehome_if_moved(updated_attachment)
 
-                        messages.success(
-                            request, "Attachment file and details updated successfully."
-                        )
-                        return redirect("attachment-view", pk=sa.id)
-                    else:
-                        messages.warning(
-                            request,
-                            "You cant upload files other dan videos(mp4, mov), image(jpg, jpeg), PDF...",
-                        )
-                        return render(
-                            request,
-                            "attachment/edit.html",
-                            {"form": a_form, "attachment": sa},
-                        )
-                else:
-                    messages.warning(request, "You cant upload file size >100mb...")
-                    return render(
-                        request, "attachment/edit.html", {"form": a_form, "attachment": sa}
-                    )
+                messages.success(
+                    request, "Attachment file and details updated successfully."
+                )
+                return redirect("attachment-view", pk=sa.id)
             else:
                 # No new file uploaded, just update other fields
                 # CRITICAL: Use update_fields to prevent FileField from being re-processed
@@ -2208,15 +2168,23 @@ def attachment_edit(request, pk):
                 )
                 return redirect("attachment-view", pk=sa.id)
         else:
-            messages.error(request, bm_form_data.errors)
+            messages.error(request, "Please correct the errors below. Nothing was changed.")
+            # The form wrote the refused values to `sa`; the page shows the saved ones
+            sa.refresh_from_db()
             return render(
                 request,
                 "attachment/edit.html",
-                {"form": bm_form_data, "attachment": sa},
+                {"form": bm_form_data, "attachment": sa, "can_replace_file": can_replace_file},
             )
     else:
         return render(
-            request, "attachment/edit.html", {"form": a_form, "attachment": sa}
+            request,
+            "attachment/edit.html",
+            {
+                "form": AttachmentkForm(instance=sa),
+                "attachment": sa,
+                "can_replace_file": can_replace_file,
+            },
         )
 
 

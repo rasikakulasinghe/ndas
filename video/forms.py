@@ -3,11 +3,11 @@ from django import forms
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
+from django.template.defaultfilters import filesizeformat
 from django.utils.translation import gettext_lazy as _
 from django.utils import timezone
 import logging
 from .models import Video
-from ndas.custom_codes.choice import QUALITY_CHOICES
 from ndas.custom_codes.sanitization import (
     sanitize_html,
     sanitize_plain_text,
@@ -15,6 +15,28 @@ from ndas.custom_codes.sanitization import (
 )
 
 logger = logging.getLogger(__name__)
+
+DUPLICATE_VIDEO_MESSAGE = _(
+    'This patient already has a video with this title and recording time. '
+    'Change the title or the recording time.'
+)
+
+
+def _video_rules():
+    """Size limit in bytes and allowed extensions, from the settings."""
+    return (
+        settings.FILE_UPLOAD_LIMITS['VIDEO_MAX_SIZE'],
+        settings.ALLOWED_FILE_EXTENSIONS['VIDEO'],
+    )
+
+
+def _size_text(size):
+    """'2 GB', not '2.0 GB' with a no-break space."""
+    return filesizeformat(size).replace('\xa0', ' ').replace('.0 ', ' ')
+
+
+def _format_names(extensions):
+    return ', '.join(extension.lstrip('.').upper() for extension in extensions)
 
 
 class VideoForm(forms.ModelForm):
@@ -52,9 +74,7 @@ class VideoForm(forms.ModelForm):
     video_file = forms.FileField(
         widget=forms.FileInput(attrs={
             'class': 'custom-file-input',
-            'accept': 'video/mp4,video/avi,video/mov,video/wmv,video/mkv,video/webm'
         }),
-        help_text='Upload video file (supported formats: MP4, AVI, MOV, MKV, WEBM - max 2 GB)',
         required=False  # Will be set to True in __init__ for new videos
     )
 
@@ -64,6 +84,19 @@ class VideoForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if 'video_file' not in self.fields:
+            return  # read-only in Django admin
+        max_size, extensions = _video_rules()
+        self.fields['video_file'].help_text = (
+            f'Supported formats: {_format_names(extensions)} (max {_size_text(max_size)})'
+        )
+        # The scripts of the upload pages read their limits from these attributes
+        self.fields['video_file'].widget.attrs.update({
+            'accept': ','.join(extensions),
+            'data-extensions': ','.join(extensions),
+            'data-max-size': str(max_size),
+            'data-max-size-text': _size_text(max_size),
+        })
         # Set default recorded_on to now if not editing existing record
         if not self.instance.pk:
             self.fields['recorded_on'].initial = timezone.now()
@@ -84,23 +117,17 @@ class VideoForm(forms.ModelForm):
             if hasattr(video_file, 'name'):
                 video_file.name = sanitize_filename(video_file.name)
 
-            # Check file size using centralized settings limit
-            limits = getattr(settings, 'FILE_UPLOAD_LIMITS', {})
-            max_size = limits.get('VIDEO_MAX_SIZE', 2 * 1024 * 1024 * 1024)
-            max_size_mb = max_size // (1024 * 1024)
+            max_size, extensions = _video_rules()
             if video_file.size > max_size:
                 raise ValidationError(
-                    _(f'Video file is too large. Maximum size allowed is {max_size_mb} MB.')
+                    _('Video file is too large. The maximum size is %(size)s.'),
+                    params={'size': _size_text(max_size)},
                 )
 
-            # Check file extension — must match settings.ALLOWED_FILE_EXTENSIONS['VIDEO']
-            allowed_ext_dict = getattr(settings, 'ALLOWED_FILE_EXTENSIONS', {})
-            allowed_extensions = allowed_ext_dict.get('VIDEO', ['.mp4', '.mov', '.avi', '.mkv', '.webm'])
-            _, file_extension = os.path.splitext(video_file.name.lower())
-
-            if file_extension not in allowed_extensions:
+            if os.path.splitext(video_file.name.lower())[1] not in extensions:
                 raise ValidationError(
-                    _('Unsupported file format. Allowed formats: MP4, AVI, MOV, WMV, MKV, WEBM')
+                    _('Unsupported file format. Allowed formats: %(formats)s.'),
+                    params={'formats': _format_names(extensions)},
                 )
 
             # MIME type validation - verify file content matches video format
@@ -125,8 +152,6 @@ class VideoForm(forms.ModelForm):
                     'video/avi',              # .avi variant
                     'video/x-matroska',       # .mkv
                     'video/webm',             # .webm
-                    'video/x-ms-wmv',         # .wmv
-                    'video/x-ms-asf',         # .wmv variant
                 ]
 
                 if detected_mime not in allowed_mimes:
@@ -135,8 +160,9 @@ class VideoForm(forms.ModelForm):
                         f"for file: {video_file.name}"
                     )
                     raise ValidationError(
-                        _(f'Invalid video file. Detected file type: {detected_mime}. '
-                          f'Please upload a valid video file (MP4, AVI, MOV, WMV, MKV, WEBM).')
+                        _('This is not a valid video file (detected type: %(type)s). '
+                          'Allowed formats: %(formats)s.'),
+                        params={'type': detected_mime, 'formats': _format_names(extensions)},
                     )
 
                 logger.info(
@@ -147,6 +173,8 @@ class VideoForm(forms.ModelForm):
             except ImportError:
                 logger.error("python-magic library not installed. MIME type validation skipped.")
                 # Continue without MIME validation if library not available
+            except ValidationError:
+                raise
             except Exception as e:
                 logger.error(f"Error during MIME type validation: {str(e)}")
                 raise ValidationError(
@@ -199,6 +227,25 @@ class VideoForm(forms.ModelForm):
             # Sanitize HTML to prevent XSS while allowing safe formatting
             description = sanitize_html(description, strip=True)
         return description
+
+    def is_duplicate(self):
+        """True if another video has the same patient, title and recording time."""
+        # Django admin has a patient field; the app sets the patient on the instance
+        patient = self.cleaned_data.get('patient')
+        patient_id = patient.pk if patient else self.instance.patient_id
+        title = self.cleaned_data.get('title')
+        recorded_on = self.cleaned_data.get('recorded_on')
+        if not (patient_id and title and recorded_on):
+            return False
+        return Video.objects.filter(
+            patient_id=patient_id, title=title, recorded_on=recorded_on,
+        ).exclude(pk=self.instance.pk).exists()
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if self.is_duplicate():
+            self.add_error('title', DUPLICATE_VIDEO_MESSAGE)
+        return cleaned_data
 
     def save(self, commit=True):
         instance = super().save(commit=False)

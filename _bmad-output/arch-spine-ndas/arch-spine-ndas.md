@@ -380,7 +380,7 @@ No epic owns these yet. The owner is the maintainer.
 |---|---|---|
 | Task queue | `reports/tasks.py` is unused Celery code | Jobs need retries, or run on more than one host |
 | Virus scanning of attachments | No scanner. Files stay `pending`, shown as "Not Scanned", and open with a notice. Nothing sets `infected`, but it is enforced if set | Before anyone relies on `scan_result` |
-| Team and department attachment access | `can_be_accessed_by` treats both as open | Departments become a real concept |
+| Team and department attachment access | Not enforced and no longer shown. The `access_level` column stays in the database, unused. Everyone in the institution can open an attachment | Departments become a real concept |
 | Object storage for media | Media moves and backups assume a local filesystem | Video outgrows the host disk |
 | Public or mobile API | None | A client other than the browser is needed |
 | Video transcoding | Helper paths and quality choices exist; nothing transcodes | Playback problems with `avi` or `mkv` uploads |
@@ -429,3 +429,4 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 | 2026-12-26 | `f18c9ae` | Assessment pages after the code review (CR-04): incomplete state for developmental results, no preselected GMA conclusion, no assessment before birth, shared list search and page links |
 | 2026-12-26 | `0219ea7` | Accounts, login and audit after the code review (CR-05): rights follow role, institution and authorship instead of `is_staff`, one login page also for `/admin/`, login audit from signals, email verification mail on creation and on address change, daily activity purge, logout by POST |
 | 2026-12-26 | `580032a` | Referrals and notifications after the code review (CR-07): complete snapshot (schema 2), thread as a full page, institution admins see all threads, no new referrals during `GRACE`, closure outcome, read-only referrals in Django admin. Sessions end after an hour without user activity, although pages poll |
+| 2026-12-26 | `6ca73e4` | Video, attachments and record admin after the code review (CR-08): length is read from the file or left empty, never guessed; `processing_status` is set by the metadata job; only the uploader or a superuser replaces a file; Django admin follows institution and authorship and never deletes videos or attachments |
