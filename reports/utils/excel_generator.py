@@ -9,8 +9,9 @@ import logging
 import re
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, time
 
+from django.db.models import Count, Q
 from django.utils import timezone
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill
@@ -22,6 +23,7 @@ from patients.models import (
     Patient, GMAssessment, HINEAssessment,
     DevelopmentalAssessment, CDICRecord, GeneralPaediatricAssessment
 )
+from reports.utils.dates import age_in_days
 from reports.utils.storage import get_reports_dir
 
 logger = logging.getLogger(__name__)
@@ -63,7 +65,8 @@ class ExcelReportGenerator:
     @staticmethod
     def anonymize_value(value, field_name, patient_id):
         """
-        Anonymize patient identifier fields for research compliance
+        Replace names and hospital numbers with a code (form option "Remove names
+        and hospital numbers"). This does not make the export anonymous.
 
         Args:
             value: Original field value
@@ -71,7 +74,7 @@ class ExcelReportGenerator:
             patient_id: Patient ID for generating consistent anonymous IDs
 
         Returns:
-            Anonymized value or original value if field doesn't need anonymization
+            The code, or the original value if the field is not an identifier
         """
         # Fields that should be anonymized
         anonymizable_fields = ['baby_name', 'mother_name', 'bht', 'nnc_no', 'ptc_no', 'pc_no', 'pin', 'disk_no']
@@ -96,7 +99,7 @@ class ExcelReportGenerator:
 
     def unique_sheet_name(self, name):
         """Excel-safe, unique sheet title: no []:*?/\\, at most 31 characters."""
-        cleaned = re.sub(r'[\[\]:*?/\\]', ' ', str(name or '')).strip().strip("'") or 'Institution'
+        cleaned = re.sub(r'[\[\]:*?/\\\x00-\x1f]', ' ', str(name or '')).strip().strip("'") or 'Institution'
         base = cleaned[:31]
         candidate, n = base, 2
         existing = {title.lower() for title in self.workbook.sheetnames}
@@ -136,14 +139,21 @@ class ExcelReportGenerator:
             'updated_at': 'Updated At',
         }
 
+    @staticmethod
+    def age_cells(assessment):
+        """[weeks, days] from birth to the assessment, blank if it cannot be calculated."""
+        days = age_in_days(assessment.patient.dob_tob, assessment.date_of_assessment)
+        return ['', ''] if days is None or days < 0 else [days // 7, days % 7]
+
     def apply_advanced_filters(self, queryset, filters, model_type='patient'):
         """
-        Apply advanced filters to queryset
+        Apply the filters that concern the queryset's own model. generate()
+        combines them into one patient group for all sheets.
 
         Args:
             queryset: Django queryset to filter
             filters: Dict of filter parameters
-            model_type: Type of model ('patient', 'gm', 'hine', etc.)
+            model_type: Type of model ('patient', 'gm', 'hine')
 
         Returns:
             Filtered queryset
@@ -151,7 +161,6 @@ class ExcelReportGenerator:
         if not filters:
             return queryset
 
-        # Apply patient-level filters
         if model_type == 'patient':
             # Gestational age filter
             if 'pog_min' in filters:
@@ -183,51 +192,15 @@ class ExcelReportGenerator:
                 if resus_values:
                     queryset = queryset.filter(resuscitated__in=resus_values)
 
-        # Apply GM assessment filters
         elif model_type == 'gm':
             if 'gm_diagnosis' in filters:
                 queryset = queryset.filter(diagnosis_conclusion__in=filters['gm_diagnosis'])
 
-            # Also filter by patient criteria if specified
-            patient_filters = {}
-            if 'pog_min' in filters:
-                patient_filters['patient__pog_wks__gte'] = filters['pog_min']
-            if 'pog_max' in filters:
-                patient_filters['patient__pog_wks__lte'] = filters['pog_max']
-            if 'gender' in filters:
-                patient_filters['patient__gender__in'] = filters['gender']
-            if patient_filters:
-                queryset = queryset.filter(**patient_filters)
-
-        # Apply HINE assessment filters
         elif model_type == 'hine':
             if 'hine_score_min' in filters:
                 queryset = queryset.filter(score__gte=filters['hine_score_min'])
             if 'hine_score_max' in filters:
                 queryset = queryset.filter(score__lte=filters['hine_score_max'])
-
-            # Also filter by patient criteria if specified
-            patient_filters = {}
-            if 'pog_min' in filters:
-                patient_filters['patient__pog_wks__gte'] = filters['pog_min']
-            if 'pog_max' in filters:
-                patient_filters['patient__pog_wks__lte'] = filters['pog_max']
-            if 'gender' in filters:
-                patient_filters['patient__gender__in'] = filters['gender']
-            if patient_filters:
-                queryset = queryset.filter(**patient_filters)
-
-        # Apply filters to other assessment types (filter by patient criteria)
-        elif model_type in ['developmental', 'cdic', 'gpa']:
-            patient_filters = {}
-            if 'pog_min' in filters:
-                patient_filters['patient__pog_wks__gte'] = filters['pog_min']
-            if 'pog_max' in filters:
-                patient_filters['patient__pog_wks__lte'] = filters['pog_max']
-            if 'gender' in filters:
-                patient_filters['patient__gender__in'] = filters['gender']
-            if patient_filters:
-                queryset = queryset.filter(**patient_filters)
 
         return queryset
 
@@ -238,88 +211,54 @@ class ExcelReportGenerator:
         if 'Sheet' in self.workbook.sheetnames:
             del self.workbook['Sheet']
 
-    def calculate_quality_metrics(self, start_date=None, end_date=None, institution=None):
+    def calculate_quality_metrics(self, querysets):
         """
-        Calculate data quality metrics for the export
+        Calculate data quality metrics from the rows of the workbook
+
+        Args:
+            querysets: Dict of sheet name -> exported queryset
 
         Returns:
             dict: Quality metrics with status and notes
         """
-        from django.db.models import Count, Q
-        from datetime import datetime, time
-
         metrics = {}
 
-        # Scope all queries to institution (None = all institutions, Phase 1 safe)
-        _pts = Patient.objects.for_institution(institution)
+        def add(name, count, total, good, warning, notes):
+            percentage = count / total * 100
+            metrics[name] = {
+                'value': f'{percentage:.1f}%',
+                'status': 'Good' if percentage >= good else 'Warning' if percentage >= warning else 'Critical',
+                'notes': f'{count}/{total} {notes}',
+            }
 
-        # Convert date objects to timezone-aware datetime for filtering
-        start_datetime = None
-        end_datetime = None
-        if start_date:
-            # Make timezone-aware datetime at start of day
-            start_datetime = timezone.make_aware(datetime.combine(start_date, time.min))
-        if end_date:
-            # Make timezone-aware datetime at end of day
-            end_datetime = timezone.make_aware(datetime.combine(end_date, time.max))
-
-        # Calculate patient data completeness
-        patient_filter = Q()
-        if start_datetime:
-            patient_filter &= Q(created_at__gte=start_datetime)
-        if end_datetime:
-            patient_filter &= Q(created_at__lte=end_datetime)
-
-        total_patients = _pts.filter(patient_filter).count()
-        if total_patients > 0:
-            # Check for patients with complete birth data (using actual fields)
-            complete_birth_data = _pts.filter(
-                patient_filter,
+        patients = querysets.get('Patients')
+        total_patients = patients.count() if patients is not None else 0
+        if total_patients:
+            complete_birth_data = patients.filter(
                 pog_wks__isnull=False,
                 apgar_1__isnull=False,
                 apgar_5__isnull=False,
                 dob_tob__isnull=False
             ).count()
+            add('Patient Birth Data Completeness', complete_birth_data, total_patients, 80, 50,
+                'patients have complete birth data')
 
-            completeness_pct = (complete_birth_data / total_patients * 100)
-            metrics['Patient Birth Data Completeness'] = {
-                'value': f'{completeness_pct:.1f}%',
-                'status': 'Good' if completeness_pct >= 80 else 'Warning' if completeness_pct >= 50 else 'Critical',
-                'notes': f'{complete_birth_data}/{total_patients} patients have complete birth data'
-            }
+            assessments = [qs for name, qs in querysets.items() if name != 'Patients']
+            if assessments:
+                has_assessment = Q()
+                for queryset in assessments:
+                    has_assessment |= Q(pk__in=queryset.order_by().values('patient_id'))
+                add('Patient Assessment Coverage', patients.filter(has_assessment).count(), total_patients,
+                    60, 30, 'patients have an assessment in this workbook')
 
-            # Check for patients with assessments
-            patients_with_assessments = _pts.filter(
-                patient_filter
-            ).filter(
-                Q(gm_assessments__isnull=False) |
-                Q(hine_assessments__isnull=False) |
-                Q(developmental_assessments__isnull=False) |
-                Q(cdic_records__isnull=False) |
-                Q(gpa_assessments__isnull=False)
-            ).distinct().count()
-
-            assessment_coverage = (patients_with_assessments / total_patients * 100) if total_patients > 0 else 0
-            metrics['Patient Assessment Coverage'] = {
-                'value': f'{assessment_coverage:.1f}%',
-                'status': 'Good' if assessment_coverage >= 60 else 'Warning' if assessment_coverage >= 30 else 'Critical',
-                'notes': f'{patients_with_assessments}/{total_patients} patients have at least one assessment'
-            }
-
-        # Assessment data quality
-        gm_total = GMAssessment.objects.filter(patient__in=_pts).count()
-        if gm_total > 0:
-            gm_complete = GMAssessment.objects.filter(
-                patient__in=_pts,
-                diagnosis_conclusion__isnull=False,
-                date_of_assessment__isnull=False
+        gm_assessments = querysets.get('GM Assessments')
+        gm_total = gm_assessments.count() if gm_assessments is not None else 0
+        if gm_total:
+            planned = gm_assessments.exclude(
+                Q(management_plan__isnull=True) | Q(management_plan='')
             ).count()
-            gm_quality = (gm_complete / gm_total * 100)
-            metrics['GM Assessment Data Quality'] = {
-                'value': f'{gm_quality:.1f}%',
-                'status': 'Good' if gm_quality >= 90 else 'Warning',
-                'notes': f'{gm_complete}/{gm_total} GM assessments have complete data'
-            }
+            add('GM Assessments With a Management Plan', planned, gm_total, 90, 0,
+                'GM assessments have a management plan recorded')
 
         return metrics
 
@@ -371,7 +310,11 @@ class ExcelReportGenerator:
             workbook: Openpyxl workbook object
             queryset: Patient queryset
             selected_fields: List of field names to include (None = all fields)
-            anonymize: Boolean, whether to anonymize patient identifiers
+            anonymize: Boolean, whether to replace names and hospital numbers
+
+        Raises:
+            ValueError: if selected_fields names no known field. Exporting every
+                field instead would include the names nobody asked for.
         """
         ws = workbook.create_sheet("Patients")
 
@@ -383,15 +326,15 @@ class ExcelReportGenerator:
         # export data the anonymizer never sees (ADV-30, EDGE-34).
         # The report builder form posts the model field name `mo_delivery`.
         field_aliases = {'mo_delivery': 'mode_of_delivery'}
+        if selected_fields is None:
+            selected_fields = field_header_map
         selected_fields = list(dict.fromkeys(
-            field_aliases.get(field, field) for field in (selected_fields or [])
+            field_aliases.get(field, field) for field in selected_fields
             if isinstance(field, str)
             and field_aliases.get(field, field) in field_header_map
         ))
-
-        # Default to all fields if none (valid) selected
         if not selected_fields:
-            selected_fields = list(field_header_map.keys())
+            raise ValueError('No known patient field selected')
 
         # Build headers based on selected fields
         headers = [field_header_map[field] for field in selected_fields]
@@ -481,9 +424,8 @@ class ExcelReportGenerator:
                 self.patient_identifier(assessment.patient, 'bht', anonymize),
                 self.patient_identifier(assessment.patient, 'baby_name', anonymize),
                 self.make_naive(assessment.date_of_assessment),
-                getattr(assessment, 'age_at_assessment_weeks', ''),
-                getattr(assessment, 'age_at_assessment_days', ''),
-                getattr(assessment, 'diagnosis_conclusion', ''),
+                *self.age_cells(assessment),
+                assessment.diagnosis_conclusion,
                 self.make_naive(assessment.created_at),
             ]
             ws.append(self.sanitize_row(row))
@@ -513,8 +455,7 @@ class ExcelReportGenerator:
                 self.patient_identifier(assessment.patient, 'bht', anonymize),
                 self.patient_identifier(assessment.patient, 'baby_name', anonymize),
                 self.make_naive(assessment.date_of_assessment),
-                getattr(assessment, 'age_at_assessment_weeks', ''),
-                getattr(assessment, 'age_at_assessment_days', ''),
+                *self.age_cells(assessment),
                 assessment.score,
                 self.make_naive(assessment.created_at),
             ]
@@ -552,12 +493,12 @@ class ExcelReportGenerator:
                 assessment.fmv_age_from,
                 assessment.fmv_age_to,
                 assessment.fmv_details or '',
-                assessment.language_age_from if hasattr(assessment, 'language_age_from') else '',
-                assessment.language_age_to if hasattr(assessment, 'language_age_to') else '',
-                assessment.language_details if hasattr(assessment, 'language_details') else '',
-                assessment.social_age_from if hasattr(assessment, 'social_age_from') else '',
-                assessment.social_age_to if hasattr(assessment, 'social_age_to') else '',
-                assessment.social_details if hasattr(assessment, 'social_details') else '',
+                assessment.hsl_age_from,
+                assessment.hsl_age_to,
+                assessment.hsl_details or '',
+                assessment.seb_age_from,
+                assessment.seb_age_to,
+                assessment.seb_details or '',
                 self.make_naive(assessment.created_at),
                 assessment.added_by.username if assessment.added_by else '',
             ]
@@ -574,7 +515,7 @@ class ExcelReportGenerator:
             'ID', 'Patient BHT', 'Patient Name', 'Assessment Date',
             'Assessment Done By', 'Assessment', 'Today Interventions',
             'Next Appointment Date', 'Next Appointment Plan',
-            'Is Discharged', 'Discharge Date', 'Discharged By',
+            'Is Discharged', 'Discharge Date', 'Discharged By', 'Discharge Plan',
             'Created At', 'Added By'
         ]
         ws.append(headers)
@@ -595,6 +536,7 @@ class ExcelReportGenerator:
                 record.is_discharged,
                 self.make_naive(record.discharge_date) if record.discharge_date else '',
                 record.discharged_by or '',
+                record.discharge_plan or '',
                 self.make_naive(record.created_at),
                 record.added_by.username if record.added_by else '',
             ]
@@ -611,13 +553,14 @@ class ExcelReportGenerator:
             'ID', 'Patient BHT', 'Patient Name', 'Assessment Date',
             'Healthcare Provider', 'Current Problems', 'Physical Examination',
             'Investigation Summary', 'Prescribed Medications', 'Next Plan',
-            'Next Assessment Date', 'Created At', 'Added By'
+            'Next Assessment Date', 'Is Discharged', 'Discharge Authorized By', 'Discharge Plan',
+            'Created At', 'Added By'
         ]
         ws.append(headers)
         self.style_header_row(ws)
 
         # Data rows
-        for assessment in queryset.select_related('patient', 'added_by'):
+        for assessment in queryset.select_related('patient', 'added_by', 'discharged_authorized_by'):
             row = [
                 assessment.id,
                 self.patient_identifier(assessment.patient, 'bht', anonymize),
@@ -630,6 +573,9 @@ class ExcelReportGenerator:
                 assessment.prescribed_medications or '',
                 assessment.next_plan or '',
                 self.make_naive(assessment.next_assessment_date),
+                assessment.is_discharged,
+                assessment.discharged_authorized_by.username if assessment.discharged_authorized_by else '',
+                assessment.discharge_plan or '',
                 self.make_naive(assessment.created_at),
                 assessment.added_by.username if assessment.added_by else '',
             ]
@@ -662,7 +608,7 @@ class ExcelReportGenerator:
 
         # Generation info
         ws['A3'] = 'Generated:'
-        ws['B3'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        ws['B3'] = timezone.localtime().strftime('%Y-%m-%d %H:%M:%S')
         ws['A4'] = 'Date Range:'
         ws['B4'] = f"{metadata.get('start_date', 'All')} to {metadata.get('end_date', 'All')}"
 
@@ -742,7 +688,13 @@ class ExcelReportGenerator:
         row += 1
         ws[f'A{row}'] = '• For research use, verify data completeness before analysis'
         row += 1
-        ws[f'A{row}'] = '• Patient identifiers (BHT, NNC, etc.) may be anonymized per protocol'
+        if metadata.get('names_removed'):
+            ws[f'A{row}'] = (
+                '• Names and hospital numbers were replaced with codes. This export is NOT anonymous: '
+                'record IDs, birth dates, notes and staff names can still identify patients'
+            )
+        else:
+            ws[f'A{row}'] = '• Names and hospital numbers were not removed from this export'
         row += 1
         ws[f'A{row}'] = '• Data quality metrics assess completeness and consistency'
 
@@ -783,141 +735,87 @@ class ExcelReportGenerator:
         # Create workbook
         self.create_workbook()
 
-        # Convert date objects to timezone-aware datetime for filtering
-        from datetime import datetime, time
-        start_datetime = None
-        end_datetime = None
-        if start_date:
-            start_datetime = timezone.make_aware(datetime.combine(start_date, time.min))
-        if end_date:
-            end_datetime = timezone.make_aware(datetime.combine(end_date, time.max))
+        # Whole local days
+        start_datetime = timezone.make_aware(datetime.combine(start_date, time.min)) if start_date else None
+        end_datetime = timezone.make_aware(datetime.combine(end_date, time.max)) if end_date else None
 
-        # Calculate data quality metrics
-        quality_metrics = self.calculate_quality_metrics(start_date, end_date, institution=institution)
+        def in_range(queryset, field, start, end):
+            if start:
+                queryset = queryset.filter(**{f'{field}__gte': start})
+            if end:
+                queryset = queryset.filter(**{f'{field}__lte': end})
+            return queryset
+
+        filters = parameters.get('filters') or {}
+
+        # Applies to every sheet that shows patient identifiers
+        anonymize = parameters.get('anonymize_data', False)
+
+        # One patient group for all sheets: patients who meet the patient filters
+        # and, if asked for, have a matching GM and a matching HINE in the range.
+        # institution=None -> all institutions (Phase 1 safe, deliberate)
+        group = self.apply_advanced_filters(
+            Patient.objects.for_institution(institution), filters, 'patient',
+        )
+        gm = self.apply_advanced_filters(
+            in_range(GMAssessment.objects.all(), 'date_of_assessment', start_datetime, end_datetime),
+            filters, 'gm',
+        )
+        hine = self.apply_advanced_filters(
+            in_range(HINEAssessment.objects.all(), 'date_of_assessment', start_datetime, end_datetime),
+            filters, 'hine',
+        )
+        if 'gm_diagnosis' in filters:
+            group = group.filter(pk__in=gm.order_by().values('patient_id'))
+        if 'hine_score_min' in filters or 'hine_score_max' in filters:
+            group = group.filter(pk__in=hine.order_by().values('patient_id'))
+        group_ids = group.order_by().values('pk')
+
+        # Parameter -> sheet name, rows, method that adds the sheet
+        sheets = {
+            'patients': (
+                'Patients', in_range(group, 'created_at', start_datetime, end_datetime),
+                lambda workbook, queryset, anonymize: self.add_patients_sheet(
+                    workbook, queryset, parameters.get('patient_fields'), anonymize),
+            ),
+            'gm_assessments': ('GM Assessments', gm, self.add_gm_assessments_sheet),
+            'hine_assessments': ('HINE Assessments', hine, self.add_hine_assessments_sheet),
+            'developmental_assessments': (
+                'Developmental Assessments',
+                in_range(DevelopmentalAssessment.objects.all(), 'date_of_assessment', start_datetime, end_datetime),
+                self.add_developmental_assessments_sheet,
+            ),
+            # The CDIC assessment date has no time
+            'cdic_records': (
+                'CDIC Records',
+                in_range(CDICRecord.objects.all(), 'assessment_date', start_date, end_date),
+                self.add_cdic_records_sheet,
+            ),
+            'gpa_assessments': (
+                'GPA Assessments',
+                in_range(GeneralPaediatricAssessment.objects.all(), 'assessment_date', start_datetime, end_datetime),
+                self.add_gpa_assessments_sheet,
+            ),
+        }
 
         metadata = {
             'sheets': {},
             'total_records': 0,
             'start_date': start_date.strftime('%Y-%m-%d') if start_date else 'All',
             'end_date': end_date.strftime('%Y-%m-%d') if end_date else 'All',
-            'quality_metrics': quality_metrics
+            'names_removed': anonymize,
         }
-
-        # Get advanced filters
-        filters = parameters.get('filters', {})
-
-        # Applies to every sheet that shows patient identifiers
-        anonymize = parameters.get('anonymize_data', False)
-
-        # Add sheets based on parameters (optimized queries)
-        if parameters.get('patients', False):
-            # institution=None -> unfiltered across all institutions (Phase 1 safe, deliberate)
-            queryset = Patient.objects.for_institution(institution).select_related('added_by', 'last_edit_by')
-            if start_datetime:
-                queryset = queryset.filter(created_at__gte=start_datetime)
-            if end_datetime:
-                queryset = queryset.filter(created_at__lte=end_datetime)
-
-            # Apply advanced filters
-            queryset = self.apply_advanced_filters(queryset, filters, 'patient')
-
-            # Get field selection and anonymization settings
-            selected_fields = parameters.get('patient_fields', None)
-
-            self.add_patients_sheet(self.workbook, queryset, selected_fields, anonymize)
-            count = queryset.count()
-            metadata['sheets']['Patients'] = count
-            metadata['total_records'] += count
-
-        if parameters.get('gm_assessments', False):
-            queryset = GMAssessment.objects.select_related('patient', 'added_by').all()
-            if start_datetime:
-                queryset = queryset.filter(date_of_assessment__gte=start_datetime)
-            if end_datetime:
-                queryset = queryset.filter(date_of_assessment__lte=end_datetime)
-
-            if institution:
-                queryset = queryset.filter(patient__institution=institution)
-
-            # Apply advanced filters
-            queryset = self.apply_advanced_filters(queryset, filters, 'gm')
-
-            self.add_gm_assessments_sheet(self.workbook, queryset, anonymize)
-            count = queryset.count()
-            metadata['sheets']['GM Assessments'] = count
-            metadata['total_records'] += count
-
-        if parameters.get('hine_assessments', False):
-            queryset = HINEAssessment.objects.select_related('patient', 'added_by').all()
-            if start_datetime:
-                queryset = queryset.filter(date_of_assessment__gte=start_datetime)
-            if end_datetime:
-                queryset = queryset.filter(date_of_assessment__lte=end_datetime)
-
-            if institution:
-                queryset = queryset.filter(patient__institution=institution)
-
-            # Apply advanced filters
-            queryset = self.apply_advanced_filters(queryset, filters, 'hine')
-
-            self.add_hine_assessments_sheet(self.workbook, queryset, anonymize)
-            count = queryset.count()
-            metadata['sheets']['HINE Assessments'] = count
-            metadata['total_records'] += count
-
-        if parameters.get('developmental_assessments', False):
-            queryset = DevelopmentalAssessment.objects.select_related('patient', 'added_by').all()
-            if start_datetime:
-                queryset = queryset.filter(date_of_assessment__gte=start_datetime)
-            if end_datetime:
-                queryset = queryset.filter(date_of_assessment__lte=end_datetime)
-
-            if institution:
-                queryset = queryset.filter(patient__institution=institution)
-
-            # Apply advanced filters
-            queryset = self.apply_advanced_filters(queryset, filters, 'developmental')
-
-            self.add_developmental_assessments_sheet(self.workbook, queryset, anonymize)
-            count = queryset.count()
-            metadata['sheets']['Developmental Assessments'] = count
-            metadata['total_records'] += count
-
-        if parameters.get('cdic_records', False):
-            queryset = CDICRecord.objects.select_related('patient', 'added_by').all()
-            if start_datetime:
-                queryset = queryset.filter(assessment_date__gte=start_datetime)
-            if end_datetime:
-                queryset = queryset.filter(assessment_date__lte=end_datetime)
-
-            if institution:
-                queryset = queryset.filter(patient__institution=institution)
-
-            # Apply advanced filters
-            queryset = self.apply_advanced_filters(queryset, filters, 'cdic')
-
-            self.add_cdic_records_sheet(self.workbook, queryset, anonymize)
-            count = queryset.count()
-            metadata['sheets']['CDIC Records'] = count
-            metadata['total_records'] += count
-
-        if parameters.get('gpa_assessments', False):
-            queryset = GeneralPaediatricAssessment.objects.select_related('patient', 'added_by').all()
-            if start_datetime:
-                queryset = queryset.filter(assessment_date__gte=start_datetime)
-            if end_datetime:
-                queryset = queryset.filter(assessment_date__lte=end_datetime)
-
-            if institution:
-                queryset = queryset.filter(patient__institution=institution)
-
-            # Apply advanced filters
-            queryset = self.apply_advanced_filters(queryset, filters, 'gpa')
-
-            self.add_gpa_assessments_sheet(self.workbook, queryset, anonymize)
-            count = queryset.count()
-            metadata['sheets']['GPA Assessments'] = count
-            metadata['total_records'] += count
+        exported = {}
+        for parameter, (name, queryset, add_sheet) in sheets.items():
+            if not parameters.get(parameter, False):
+                continue
+            if parameter != 'patients':
+                queryset = queryset.filter(patient__in=group_ids)
+            add_sheet(self.workbook, queryset, anonymize=anonymize)
+            exported[name] = queryset
+            metadata['sheets'][name] = queryset.count()
+        metadata['total_records'] = sum(metadata['sheets'].values())
+        metadata['quality_metrics'] = self.calculate_quality_metrics(exported)
 
         # Add summary statistics sheet (first sheet)
         self.add_summary_statistics_sheet(self.workbook, metadata)
@@ -964,7 +862,7 @@ class ExcelReportGenerator:
                 patient.bht,
                 patient.nnc_no,
                 patient.gender,
-                str(patient.dob_tob) if patient.dob_tob else None,
+                self.make_naive(patient.dob_tob),
                 patient.pog_wks,
                 self.make_naive(patient.created_at),
             ]))
@@ -994,9 +892,9 @@ class ExcelReportGenerator:
         # ── Summary sheet (first) ─────────────────────────────────────────
         ws_summary = self.workbook.create_sheet("Summary", 0)
         ws_summary.cell(row=1, column=1, value="Per-Institution Report").font = Font(bold=True, size=14)
-        ws_summary.cell(row=2, column=1, value=f"Institution: {institution.name}")
+        ws_summary.cell(row=2, column=1, value=escape_excel_formula(f"Institution: {institution.name}"))
         ws_summary.cell(row=3, column=1, value=f"Slug: {institution.slug}")
-        ws_summary.cell(row=4, column=1, value=f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        ws_summary.cell(row=4, column=1, value=f"Generated: {timezone.localtime().strftime('%Y-%m-%d %H:%M:%S')}")
         ws_summary.cell(row=6, column=1, value="Total Patients").font = Font(bold=True)
         ws_summary.cell(row=6, column=2, value=patients_qs.count())
 
@@ -1020,7 +918,6 @@ class ExcelReportGenerator:
             (output_path, metadata) tuple
         """
         from institution.models import Institution as InstitutionModel
-        from django.db.models import Count
 
         self.workbook = Workbook()
         if 'Sheet' in self.workbook.sheetnames:
@@ -1037,18 +934,22 @@ class ExcelReportGenerator:
             cell = ws.cell(row=1, column=col_num, value=header)
             cell.font = Font(bold=True)
 
-        # Institution-level counts (related_name='users' and 'patients')
-        # One query: every count is annotated once and reused by both the
-        # summary row and the per-institution sheet below.
-        institutions = list(InstitutionModel.objects.annotate(
-            patient_count=Count('patients', distinct=True),
-            user_count=Count('users', distinct=True),
-            gma_count=Count('patients__gm_assessments', distinct=True),
-            hine_count=Count('patients__hine_assessments', distinct=True),
-            cdic_count=Count('patients__cdic_records', distinct=True),
-            gpa_count=Count('patients__gpa_assessments', distinct=True),
-            da_count=Count('patients__developmental_assessments', distinct=True),
-        ).order_by('name'))
+        # Each model is counted by itself: joined in one query, the rows multiply.
+        institutions = list(InstitutionModel.objects.order_by('name'))
+        for attribute, model, path in (
+            ('patient_count', Patient, 'institution'),
+            ('user_count', InstitutionModel._meta.get_field('users').related_model, 'institution'),
+            ('gma_count', GMAssessment, 'patient__institution'),
+            ('hine_count', HINEAssessment, 'patient__institution'),
+            ('cdic_count', CDICRecord, 'patient__institution'),
+            ('gpa_count', GeneralPaediatricAssessment, 'patient__institution'),
+            ('da_count', DevelopmentalAssessment, 'patient__institution'),
+        ):
+            counts = dict(
+                model.objects.order_by().values_list(path).annotate(rows=Count('pk'))
+            )
+            for inst in institutions:
+                setattr(inst, attribute, counts.get(inst.pk, 0))
 
         for inst in institutions:
             gma, hine, cdic = inst.gma_count, inst.hine_count, inst.cdic_count
@@ -1070,14 +971,14 @@ class ExcelReportGenerator:
         ws.cell(row=totals_row, column=1, value='NETWORK TOTAL').font = Font(bold=True)
         ws.cell(row=totals_row, column=2, value='').font = Font(bold=True)
         ws.cell(row=totals_row, column=3, value='').font = Font(bold=True)
-        # Sum columns 4-11 from data rows (row 2 to last_data_row)
-        for col_idx in range(4, 12):
+        # Sum the count columns 5-11 (column 4 is "Is Active") from row 2 to last_data_row
+        for col_idx in range(5, 12):
             col_letter = ws.cell(row=2, column=col_idx).column_letter
             ws.cell(row=totals_row, column=col_idx,
                     value=f'=SUM({col_letter}2:{col_letter}{last_data_row})').font = Font(bold=True)
 
         ws.cell(row=totals_row + 2, column=1, value="Report Generated").font = Font(bold=True)
-        ws.cell(row=totals_row + 2, column=2, value=datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+        ws.cell(row=totals_row + 2, column=2, value=timezone.localtime().strftime('%Y-%m-%d %H:%M:%S'))
 
         # ── AC #2: Per-institution breakdown sheets (Sheets 2..N) ────────────
         for inst in institutions:

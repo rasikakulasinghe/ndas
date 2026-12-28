@@ -33,6 +33,8 @@ BACKGROUND_VIEWS = {
     'referral:notification-count',
     'backup:backup-status',
     'backup:restore-status-fragment',
+    'reports:export-status',
+    'institution:superadmin-export-status',
 }
 # Time of the last request a person made, in the session.
 LAST_ACTIVITY_KEY = 'last_user_activity'

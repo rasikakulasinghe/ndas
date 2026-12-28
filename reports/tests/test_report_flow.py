@@ -65,6 +65,7 @@ class ReportBuilderToDownloadTest(ReportFlowBase):
         client.force_login(self.staff_a)
         response = client.post(reverse('reports:generate'), {
             'format': 'excel', 'patients': 'on',
+            'patient_fields': ['id', 'bht'],
         })
         download = fetch_export(self, client, response)
         self.assertEqual(download.status_code, 200)
@@ -102,14 +103,14 @@ class ExportJobTest(ReportFlowBase):
         client = Client()
         client.force_login(self.staff_a)
         with patch('reports.utils.export_jobs.launch') as launch:
-            response = client.post(reverse('reports:generate'), {'patients': 'on'})
+            response = client.post(reverse('reports:generate'), {'patients': 'on', 'patient_fields': ['id', 'bht']})
         self.assertEqual(response.status_code, 302)
         launch.assert_called_once()
         job_id = launch.call_args.args[0]
         data = client.get(response['Location'], {'json': 1}).json()
         self.assertEqual(data['state'], 'pending')
         self.assertNotIn('download_url', data)
-        self.assertEqual(client.get(reverse('reports:export-download', args=[job_id])).status_code, 403)
+        self.assertEqual(client.get(reverse('reports:export-download', args=[job_id])).status_code, 404)
 
     def test_failed_export_shows_generic_message(self):
         from unittest.mock import patch
@@ -118,7 +119,7 @@ class ExportJobTest(ReportFlowBase):
         client.force_login(self.staff_a)
         with patch('reports.management.commands.run_report_export.ExcelReportGenerator.generate',
                    side_effect=Exception('zq7leak C:/secret/path')):
-            response = client.post(reverse('reports:generate'), {'patients': 'on'})
+            response = client.post(reverse('reports:generate'), {'patients': 'on', 'patient_fields': ['id', 'bht']})
         data = client.get(response['Location'], {'json': 1}).json()
         self.assertEqual(data['state'], 'failed')
         self.assertNotIn('zq7leak', data['message'])
@@ -131,7 +132,7 @@ class ExportJobTest(ReportFlowBase):
         client = Client()
         client.force_login(self.staff_a)
         with patch('reports.utils.export_jobs.launch'):
-            response = client.post(reverse('reports:generate'), {'patients': 'on'})
+            response = client.post(reverse('reports:generate'), {'patients': 'on', 'patient_fields': ['id', 'bht']})
         job_id = response['Location'].rstrip('/').rsplit('/', 1)[1]
         path = export_jobs._path(job_id, '.status.json')
         old = time.time() - export_jobs.STALE_AFTER_SECONDS - 60
@@ -149,6 +150,6 @@ class ExportJobTest(ReportFlowBase):
         client = Client()
         client.force_login(self.staff_a)
         with patch('ndas.custom_codes.detached.subprocess.Popen', side_effect=OSError('nope')):
-            response = client.post(reverse('reports:generate'), {'patients': 'on'})
+            response = client.post(reverse('reports:generate'), {'patients': 'on', 'patient_fields': ['id', 'bht']})
         self.assertEqual(response.status_code, 200)
         self.assertIn('Error generating report', response.content.decode())

@@ -99,9 +99,9 @@ A clinician sees their own threads; an institution `ADMIN` sees, answers and (on
 
 ### reports
 
-- **PDF:** ReportLab. `BasePDFGenerator` holds header, footer and institution branding; subclasses exist for the patient and each assessment type. Assessment PDFs are generated inside the request.
-- **Excel:** `ExcelReportGenerator` builds one sheet per record type, with filters, optional anonymization and a statistics sheet. Always run as a detached job.
-- `reports/tasks.py` is dead Celery code.
+- **PDF:** ReportLab. `BasePDFGenerator` holds header, footer and institution branding; subclasses exist for the patient and each assessment type. PDFs are generated inside the request. Text goes through `text_paragraph()`, which picks a Noto font from `reports/fonts/` per word; `uharfbuzz` joins Sinhala and Tamil letters.
+- **Excel:** `ExcelReportGenerator` builds one sheet per record type, with filters, optional removal of names and hospital numbers (not anonymous) and a statistics sheet. The filters select one patient group for all sheets. Always run as a detached job.
+- **History:** lists the exports of the current session from the job files; the user can delete one early.
 
 ### institution
 
@@ -211,7 +211,7 @@ sequenceDiagram
 1. The view writes `<job_id>.json` under `private_reports/jobs/` and starts `run_report_export`.
 2. The status page checks `<job_id>.status.json`. Only the same user in the same session may see it.
 3. The command writes the workbook and marks the job `done`.
-4. The download view requires the ownership cache key.
+4. The download view makes the same check of user and session against the job file.
 5. `purge_report_files` deletes everything after 24 hours. A job still active after one hour is reported as failed.
 
 ### Backup

@@ -7,7 +7,7 @@ process (the pattern `backup` uses) and sends the user to a status page that
 polls. Job state lives in small JSON files under PRIVATE_REPORTS_ROOT/jobs:
 no migration, and `purge_report_files` removes them with the rest.
 
-`<job_id>.json`         the request: kind, owning user and session, parameters
+`<job_id>.json`         the request: kind, owning user, hash of the session key, parameters
 `<job_id>.status.json`  pending | running | done | failed, plus the output file
 
 Files hold only request parameters and the output's path, never patient data.
@@ -20,6 +20,7 @@ import time
 import uuid
 
 from django.conf import settings
+from django.utils.crypto import constant_time_compare, salted_hmac
 
 from ndas.custom_codes.detached import launch_manage_command
 from reports.utils.storage import get_reports_dir
@@ -29,7 +30,12 @@ logger = logging.getLogger(__name__)
 KIND_BUILDER = 'builder'
 KIND_PER_INSTITUTION = 'per_institution'
 KIND_CROSS_INSTITUTION = 'cross_institution'
-KINDS = (KIND_BUILDER, KIND_PER_INSTITUTION, KIND_CROSS_INSTITUTION)
+KIND_LABELS = {
+    KIND_BUILDER: 'Research export',
+    KIND_PER_INSTITUTION: 'Institution report',
+    KIND_CROSS_INSTITUTION: 'Network report',
+}
+KINDS = tuple(KIND_LABELS)
 
 PENDING, RUNNING, DONE, FAILED = 'pending', 'running', 'done', 'failed'
 ACTIVE = (PENDING, RUNNING)
@@ -64,12 +70,18 @@ def _read_json(path):
         return None
 
 
+def _session_hash(session_key):
+    """The key itself would let a reader of the job files take over the session."""
+    return salted_hmac('reports.export_jobs', session_key, algorithm='sha256').hexdigest()
+
+
 def create_job(kind, user_id, session_key, params):
     if kind not in KINDS:
         raise ValueError(f'unknown export kind {kind!r}')
     job_id = uuid.uuid4().hex
     _write_json(_path(job_id, '.json'), {
-        'kind': kind, 'user_id': user_id, 'session_key': session_key, 'params': params,
+        'kind': kind, 'user_id': user_id,
+        'session': _session_hash(session_key), 'params': params,
     })
     write_status(job_id, PENDING)
     return job_id
@@ -77,6 +89,45 @@ def create_job(kind, user_id, session_key, params):
 
 def read_spec(job_id):
     return _read_json(_path(job_id, '.json')) if is_valid_job_id(job_id) else None
+
+
+def is_owner(spec, user_id, session_key):
+    """Whether this user started the job in this session."""
+    return bool(
+        spec and session_key and spec.get('user_id') == user_id
+        and constant_time_compare(spec.get('session') or '', _session_hash(session_key))
+    )
+
+
+def list_jobs(user_id, session_key):
+    """[(job id, spec, status, creation time)] of this user and session, newest first."""
+    jobs = []
+    for name in os.listdir(get_reports_dir('jobs')):
+        job_id, extension = os.path.splitext(name)
+        if extension != '.json' or not is_valid_job_id(job_id):
+            continue
+        spec, status = read_spec(job_id), read_status(job_id)
+        if status is None or not is_owner(spec, user_id, session_key):
+            continue
+        try:
+            created = os.path.getmtime(_path(job_id, '.json'))
+        except OSError:
+            continue  # purged a moment ago
+        jobs.append((job_id, spec, status, created))
+    return sorted(jobs, key=lambda job: job[3], reverse=True)
+
+
+def delete_job(job_id):
+    """Remove a job that has ended, its workbook first. Raises OSError if the
+    workbook cannot be removed; the job is then still listed."""
+    path = output_path(read_status(job_id))
+    if path:
+        os.remove(path)
+    for suffix in ('.status.json', '.log', '.json'):
+        try:
+            os.remove(_path(job_id, suffix))
+        except OSError:
+            pass  # holds no patient data; purge_report_files removes it
 
 
 def write_status(job_id, state, **extra):

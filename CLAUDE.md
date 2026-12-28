@@ -2,7 +2,7 @@
 
 Guidance for Claude Code (claude.ai/code) working in this repository.
 
-**Last Updated:** 2026-12-26
+**Last Updated:** 2026-12-28
 
 @AGENTS.md
 
@@ -142,7 +142,7 @@ patient.apgar_5          # NOT apgar_5_min
 - **Backup Integrity**: `backup:backup-download` re-verifies the archive's SHA-256 against `BackupJob.archive_checksum` before streaming, refusing a corrupted archive rather than serving it
 - **HTTP Methods**: `@require_GET`, `@require_http_methods(["GET", "POST"])`
 - **Session**: ends after 1 hour without user activity (page polls do not count), browser-close expiry
-- **Excel/Formula Injection**: any Excel export must call `escape_excel_row()` (or `escape_excel_formula()` per cell) from `ndas/custom_codes/custom_methods.py` on user-controlled free text before `ws.append(row)` — openpyxl/Excel treats a leading `=`, `+`, `-`, `@`, tab, or CR as a live formula
+- **Excel/Formula Injection**: any Excel export must call `escape_excel_row()` (or `escape_excel_formula()` per cell) from `ndas/custom_codes/custom_methods.py` on user-controlled free text before `ws.append(row)` — openpyxl/Excel treats a leading `=`, `+`, `-`, `@`, tab, or CR as a live formula. It also removes control characters, which make openpyxl fail
 
 ### File Upload Limits
 
@@ -183,7 +183,7 @@ patient.apgar_5          # NOT apgar_5_min
 ## Reports Module
 
 **PDF** (`reports/utils/pdf_generator.py`): `BasePDFGenerator`, `PatientPDFGenerator`, assessment-specific generators
-**Excel** (`reports/utils/excel_generator.py`): `ExcelReportGenerator` with anonymization, filtering, multi-sheet support
+**Excel** (`reports/utils/excel_generator.py`): `ExcelReportGenerator` with filtering, multi-sheet support and optional removal of names and hospital numbers (the result is not anonymous)
 
 ## Delete System
 

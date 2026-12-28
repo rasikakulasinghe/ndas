@@ -5,8 +5,6 @@
 
 {% block main_content %}
 <div class="container-fluid">
-    {% csrf_token %}
-
     <div class="card">
         <div class="card-header">
             <h3 class="card-title"><i class="fas fa-history"></i> Report History</h3>
@@ -19,7 +17,7 @@
             <div class="row mb-3">
                 <div class="col-md-8">
                     <div class="alert alert-info mb-0">
-                        <i class="fas fa-info-circle"></i> <strong>Retention Policy:</strong> Reports are retained for 24 hours after generation, then automatically deleted.
+                        <i class="fas fa-info-circle"></i> <strong>Retention Policy:</strong> Exports are kept for {{ retention_hours }} hours, then automatically deleted. This page lists the exports of your current session; after you sign out they can no longer be downloaded.
                     </div>
                 </div>
                 <div class="col-md-4 text-right">
@@ -34,11 +32,10 @@
                 <table class="table table-hover table-striped">
                     <thead>
                         <tr>
-                            <th><i class="fas fa-file"></i> Type</th>
-                            <th><i class="fas fa-signature"></i> Filename</th>
-                            <th><i class="fas fa-hdd"></i> Size</th>
+                            <th><i class="fas fa-file-excel"></i> Export</th>
                             <th><i class="fas fa-clock"></i> Created</th>
-                            <th><i class="fas fa-hourglass-half"></i> Age</th>
+                            <th><i class="fas fa-info-circle"></i> Status</th>
+                            <th><i class="fas fa-hdd"></i> Size</th>
                             <th><i class="fas fa-stopwatch"></i> Expires In</th>
                             <th class="text-center"><i class="fas fa-cog"></i> Actions</th>
                         </tr>
@@ -46,64 +43,33 @@
                     <tbody>
                         {% for report in reports %}
                         <tr>
+                            <td>{{ report.name }}</td>
+                            <td>{{ report.created|date:"Y-m-d H:i" }}</td>
                             <td>
-                                {% if report.type == 'Excel' %}
-                                <span class="badge badge-success">
-                                    <i class="fas fa-file-excel"></i> Excel
-                                </span>
+                                {% if report.active %}
+                                <a href="{{ report.status_url }}" class="badge badge-info">In progress</a>
+                                {% elif report.download_url %}
+                                <span class="badge badge-success">Ready</span>
                                 {% else %}
-                                <span class="badge badge-danger">
-                                    <i class="fas fa-file-pdf"></i> PDF
-                                </span>
+                                <a href="{{ report.status_url }}" class="badge badge-danger">Failed</a>
                                 {% endif %}
                             </td>
-                            <td>
-                                <code>{{ report.filename }}</code>
-                            </td>
-                            <td>
-                                {% if report.size_mb < 0.01 %}
-                                {{ report.size|filesizeformat }}
-                                {% else %}
-                                {{ report.size_mb }} MB
-                                {% endif %}
-                            </td>
-                            <td>
-                                {{ report.created|date:"Y-m-d H:i" }}
-                            </td>
-                            <td>
-                                {% if report.hours_old < 1 %}
-                                <span class="badge badge-success">{{ report.hours_old|floatformat:1 }}h ago</span>
-                                {% elif report.hours_old < 12 %}
-                                <span class="badge badge-info">{{ report.hours_old|floatformat:1 }}h ago</span>
-                                {% else %}
-                                <span class="badge badge-warning">{{ report.hours_old|floatformat:1 }}h ago</span>
-                                {% endif %}
-                            </td>
-                            <td>
-                                {% if report.expires_in < 1 %}
-                                <span class="badge badge-danger">
-                                    <i class="fas fa-exclamation-triangle"></i> Expiring soon
-                                </span>
-                                {% elif report.expires_in < 6 %}
-                                <span class="badge badge-warning">{{ report.expires_in|floatformat:1 }}h</span>
-                                {% else %}
-                                <span class="badge badge-success">{{ report.expires_in|floatformat:1 }}h</span>
-                                {% endif %}
-                            </td>
+                            <td>{% if report.size is not None %}{{ report.size|filesizeformat }}{% else %}-{% endif %}</td>
+                            <td>{% if report.expires_in < 1 %}Less than 1 h{% else %}{{ report.expires_in|floatformat:0 }} h{% endif %}</td>
                             <td class="text-center">
-                                <div class="btn-group btn-group-sm">
-                                    <a href="{% url 'reports:download' file_id=report.file_id %}"
-                                       class="btn btn-primary"
-                                       title="Download Report">
-                                        <i class="fas fa-download"></i> Download
-                                    </a>
-                                    <button type="button"
-                                            class="btn btn-danger"
-                                            data-report-id="{{ report.file_id }}"
-                                            title="Delete Report">
+                                {% if report.download_url %}
+                                <a href="{{ report.download_url }}" class="btn btn-primary btn-sm">
+                                    <i class="fas fa-download"></i> Download
+                                </a>
+                                {% endif %}
+                                {% if not report.active %}
+                                <form method="post" action="{% url 'reports:export-delete' report.job_id %}" class="d-inline delete-export">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-danger btn-sm" title="Delete export" aria-label="Delete export">
                                         <i class="fas fa-trash"></i>
                                     </button>
-                                </div>
+                                </form>
+                                {% endif %}
                             </td>
                         </tr>
                         {% endfor %}
@@ -121,7 +87,7 @@
                 <i class="fas fa-folder-open fa-5x text-muted mb-3"></i>
                 <h4 class="text-muted">No Reports Found</h4>
                 <p class="text-muted">
-                    You haven't generated any reports yet, or all previous reports have expired.
+                    There are no exports in this session, or they have expired.
                 </p>
                 <a href="{% url 'reports:builder' %}" class="btn btn-primary mt-3">
                     <i class="fas fa-chart-bar"></i> Generate Your First Report
@@ -133,31 +99,9 @@
 </div>
 
 <script nonce="{{ request.csp_nonce }}">
-function deleteReport(fileId) {
-    if (confirm('Are you sure you want to delete this report? This action cannot be undone.')) {
-        fetch(`/reports/delete/${fileId}/`, {
-            method: 'POST',
-            headers: {
-                'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value,
-            },
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                location.reload();
-            } else {
-                alert('Error deleting report: ' + data.error);
-            }
-        })
-        .catch(error => {
-            alert('Error deleting report: ' + error);
-        });
-    }
-}
-
-document.querySelectorAll('[data-report-id]').forEach(function (button) {
-    button.addEventListener('click', function () {
-        deleteReport(button.dataset.reportId);
+document.querySelectorAll('.delete-export').forEach(function (form) {
+    form.addEventListener('submit', function (event) {
+        if (!confirm('Delete this export? This cannot be undone.')) { event.preventDefault(); }
     });
 });
 </script>

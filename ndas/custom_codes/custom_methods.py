@@ -3,7 +3,7 @@ from django.db.models.functions import TruncMonth
 from django.db.models import Count, Q, Exists, OuterRef
 from dateutil.relativedelta import relativedelta
 import ipaddress
-import os, math
+import os, math, re
 from django.utils.timezone import localtime, now
 from django.utils import timezone
 from django.utils.text import slugify
@@ -417,11 +417,15 @@ def getCountZeroIfNone(var_value):
 
 
 _FORMULA_TRIGGER_CHARS = ('=', '+', '-', '@', '\t', '\r')
+# Control characters that an .xlsx file cannot hold (openpyxl raises
+# IllegalCharacterError). Text pasted from Word can contain them.
+_EXCEL_ILLEGAL_RE = re.compile('[\x00-\x08\x0b\x0c\x0e-\x1f]')
 
 
 def escape_excel_formula(value):
     """
-    Neutralize spreadsheet formula injection in a single cell value.
+    Neutralize spreadsheet formula injection in a single cell value, and remove
+    the control characters that would make the export fail.
 
     openpyxl (and Excel/LibreOffice on open) treats any string cell whose
     first character is =, +, -, or @ as a live formula. Free-text fields
@@ -436,8 +440,10 @@ def escape_excel_formula(value):
     Non-string values (numbers, dates, None, bool) can't carry a formula and
     are returned unchanged.
     """
-    if isinstance(value, str) and value[:1] in _FORMULA_TRIGGER_CHARS:
-        return "'" + value
+    if isinstance(value, str):
+        value = _EXCEL_ILLEGAL_RE.sub('', value)
+        if value[:1] in _FORMULA_TRIGGER_CHARS:
+            return "'" + value
     return value
 
 

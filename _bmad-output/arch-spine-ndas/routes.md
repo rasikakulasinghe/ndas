@@ -142,15 +142,15 @@ How to read it:
 
 | URL | Name | View | Auth | Methods | Rate limits |
 |---|---|---|---|---|---|
-| `/institution/superadmin/reports/export/<str:job_id>/` | `institution:superadmin-export-status` | `export_status` | login | any | user 300/h |
+| `/institution/superadmin/reports/export/<str:job_id>/` | `institution:superadmin-export-status` | `export_status` | login | any | user 1200/h |
 | `/institution/superadmin/reports/export/<str:job_id>/download/` | `institution:superadmin-export-download` | `export_download` | login | any | user 100/h |
 | `/reports/` | `reports:builder` | `report_builder` | login | any | user 10/h |
 | `/reports/generate/` | `reports:generate` | `report_builder` | login | any | user 10/h |
 | `/reports/history/` | `reports:history` | `report_history` | login | any | - |
-| `/reports/download/<str:file_id>/` | `reports:download` | `download_report` | login | any | user 100/h |
-| `/reports/delete/<str:file_id>/` | `reports:delete` | `delete_report` | login | any | user 50/h |
-| `/reports/export/<str:job_id>/` | `reports:export-status` | `export_status` | login | any | user 300/h |
+| `/reports/export/<str:job_id>/` | `reports:export-status` | `export_status` | login | any | user 1200/h |
 | `/reports/export/<str:job_id>/download/` | `reports:export-download` | `export_download` | login | any | user 100/h |
+| `/reports/export/<str:job_id>/delete/` | `reports:export-delete` | `export_delete` | login | any | user 50/h |
+| `/reports/pdf/patient/<int:patient_id>/` | `reports:pdf-patient` | `download_patient_pdf` | login | any | user 100/h |
 | `/reports/pdf/gm/<int:assessment_id>/` | `reports:pdf-gm` | `download_gm_assessment_pdf` | login | any | user 100/h |
 | `/reports/pdf/hine/<int:assessment_id>/` | `reports:pdf-hine` | `download_hine_assessment_pdf` | login | any | user 100/h |
 | `/reports/pdf/da/<int:assessment_id>/` | `reports:pdf-da` | `download_da_assessment_pdf` | login | any | user 100/h |

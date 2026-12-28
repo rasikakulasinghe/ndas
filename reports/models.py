@@ -74,7 +74,7 @@ class ReportConfig(TimeStampedModel, UserTrackingMixin):
         max_length=100,
         unique=True,
         db_index=True,
-        help_text="Configuration key (e.g., 'temp_file_retention_hours', 'pdf_page_size')"
+        help_text="Configuration key (only 'pdf_page_size' is used)"
     )
     value = models.TextField(
         help_text="Configuration value (stored as string, deserialized based on value_type)"

@@ -177,12 +177,12 @@ All entries are `[ADOPTED]`: the code already follows them, except where [Open q
 ### AD-105 — Files with patient data that are not media live outside MEDIA_ROOT
 - **Binds:** `reports`, `backup`, future exports
 - **Prevents:** generated reports or archives reachable by URL.
-- **Rule:** Write to `private_reports/`, `backups/` or `restore_uploads/` and serve only through a view that checks ownership. Report downloads require the `report_owner_{file_id}_{session_key}` cache key.
+- **Rule:** Write to `private_reports/`, `backups/` or `restore_uploads/` and serve only through a view that checks ownership. Report exports are checked against the user and the session hash in the job file (`_owned_job()`), not against the cache, which each worker may have for itself. Job files never hold the session key.
 
 ### AD-106 — Long work runs in a detached management command
 - **Binds:** any work that can outlast a request
 - **Prevents:** worker timeouts, and features that depend on a queue that does not exist.
-- **Rule:** The view records the job, starts it with `launch_manage_command` and returns. The command writes its own final state. A status page polls. Every job type needs a rule for dead processes. Do not use `reports/tasks.py`: Celery is not installed.
+- **Rule:** The view records the job, starts it with `launch_manage_command` and returns. The command writes its own final state. A status page polls. Every job type needs a rule for dead processes. There is no task queue: Celery is not installed.
 - **Trade-off:** No retry and no concurrency limit, in exchange for no broker on shared hosting.
 
 ### AD-107 — Record authorship is explicit
@@ -378,7 +378,7 @@ No epic owns these yet. The owner is the maintainer.
 
 | Deferred | State in code | Revisit when |
 |---|---|---|
-| Task queue | `reports/tasks.py` is unused Celery code | Jobs need retries, or run on more than one host |
+| Task queue | None; detached commands (AD-106) | Jobs need retries, or run on more than one host |
 | Virus scanning of attachments | No scanner. Files stay `pending`, shown as "Not Scanned", and open with a notice. Nothing sets `infected`, but it is enforced if set | Before anyone relies on `scan_result` |
 | Team and department attachment access | Not enforced and no longer shown. The `access_level` column stays in the database, unused. Everyone in the institution can open an attachment | Departments become a real concept |
 | Object storage for media | Media moves and backups assume a local filesystem | Video outgrows the host disk |

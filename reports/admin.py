@@ -1,9 +1,10 @@
 from django.contrib import admin
+from ndas.custom_codes.admin_mixins import UserTrackingAdmin
 from .models import ReportTemplate, ReportConfig
 
 
 @admin.register(ReportTemplate)
-class ReportTemplateAdmin(admin.ModelAdmin):
+class ReportTemplateAdmin(UserTrackingAdmin):
     """Admin interface for Report Templates"""
 
     list_display = ['name', 'is_active', 'is_default', 'created_at', 'added_by']
@@ -30,8 +31,8 @@ class ReportTemplateAdmin(admin.ModelAdmin):
 
 
 @admin.register(ReportConfig)
-class ReportConfigAdmin(admin.ModelAdmin):
-    """Admin interface for Report Configuration"""
+class ReportConfigAdmin(UserTrackingAdmin):
+    """Admin interface for Report Configuration. Only `pdf_page_size` is read."""
 
     list_display = ['key', 'value', 'value_type', 'updated_at']
     list_filter = ['value_type', 'created_at']

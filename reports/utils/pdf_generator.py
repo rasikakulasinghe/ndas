@@ -3,41 +3,82 @@ PDF Report Generation Utilities
 
 This module contains PDF generator classes for creating professional medical reports
 using reportlab. All generators inherit from BasePDFGenerator for consistent styling.
+
+Print stored text with text_paragraph() or info_table() only: they escape it,
+choose a font that has its letters and let it run over several pages.
 """
 
 import os
 import uuid
 from datetime import datetime
-from io import BytesIO
-from xml.sax.saxutils import escape
 
-from reportlab.lib.pagesizes import A4, letter
-from reportlab.lib.units import inch, cm
+from django.utils import timezone
+from django.utils.html import strip_tags
 from reportlab.lib import colors
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from reportlab.platypus import (
-    SimpleDocTemplate, Table, TableStyle, Paragraph,
-    Spacer, PageBreak, Image as RLImage
-)
-from reportlab.pdfgen import canvas
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4, letter
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import inch
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from reports.models import ReportTemplate, ReportConfig
-from reports.utils.storage import get_reports_dir
 from patients.models import (
     Patient, GMAssessment, HINEAssessment,
     DevelopmentalAssessment, CDICRecord, GeneralPaediatricAssessment
 )
+from reports.models import ReportTemplate, ReportConfig
+from reports.utils.dates import age_in_days
+from reports.utils.fonts import BASE, BASE_BOLD, markup, register_fonts
+from reports.utils.storage import get_reports_dir
+
+GREY = colors.HexColor('#ecf0f1')
+BLUE = colors.HexColor('#e3f2fd')
+GREEN = colors.HexColor('#e8f5e9')
+
+register_fonts()
+_CELL_STYLE = ParagraphStyle('PdfCell', fontName=BASE, fontSize=10, leading=14)
+_LABEL_STYLE = ParagraphStyle('PdfLabel', parent=_CELL_STYLE, fontName=BASE_BOLD)
 
 
-_CELL_STYLE = ParagraphStyle('PdfCell', fontName='Helvetica', fontSize=10, leading=12)
+def text_paragraph(text, style):
+    """A Paragraph that prints `text` as stored: no markup, any supported script."""
+    content, shaping = markup(text, bold=style.fontName == BASE_BOLD)
+    if shaping:
+        style = ParagraphStyle(f'{style.name}Shaped', parent=style, shaping=1)
+    return Paragraph(content, style)
 
 
 def wrap_cell(value, default='N/A'):
-    """Wrap free text in a Paragraph so it breaks across lines instead of
-    overflowing the table cell. Markup characters are escaped."""
-    text = str(value) if value not in (None, '') else default
-    return Paragraph(escape(text).replace('\n', '<br/>'), _CELL_STYLE)
+    """Free text for a table cell; it breaks across lines."""
+    return text_paragraph(value if value not in (None, '') else default, _CELL_STYLE)
+
+
+def format_date(value):
+    """Local date of a date or datetime, or N/A."""
+    if not value:
+        return 'N/A'
+    if isinstance(value, datetime):
+        value = timezone.localtime(value)
+    return value.strftime('%Y-%m-%d')
+
+
+def format_datetime(value):
+    """Local date and time of a datetime, or N/A."""
+    return timezone.localtime(value).strftime('%Y-%m-%d %H:%M') if value else 'N/A'
+
+
+def format_age_range(age_from, age_to):
+    """'0-3 months'. Zero is an age; None is not recorded."""
+    if age_from is None and age_to is None:
+        return 'N/A'
+    if age_to is None:
+        return f'From {age_from} months'
+    if age_from is None:
+        return f'Up to {age_to} months'
+    return f'{age_from}-{age_to} months'
+
+
+def yes_no(value):
+    return 'Yes' if value else 'No'
 
 
 class BasePDFGenerator:
@@ -58,13 +99,7 @@ class BasePDFGenerator:
 
     def get_template(self):
         """Load active default template"""
-        try:
-            return ReportTemplate.objects.filter(
-                is_active=True,
-                is_default=True
-            ).first()
-        except ReportTemplate.DoesNotExist:
-            return None
+        return ReportTemplate.objects.filter(is_active=True, is_default=True).first()
 
     def get_page_size(self):
         """Get configured page size"""
@@ -78,12 +113,15 @@ class BasePDFGenerator:
     def get_styles(self):
         """Configure paragraph and text styles"""
         styles = getSampleStyleSheet()
+        styles['Normal'].fontName = BASE
 
         # Custom title style
         styles.add(ParagraphStyle(
             name='CustomTitle',
             parent=styles['Heading1'],
+            fontName=BASE_BOLD,
             fontSize=18,
+            leading=25,
             textColor=colors.HexColor('#2c3e50'),
             spaceAfter=12,
             alignment=TA_CENTER
@@ -93,7 +131,9 @@ class BasePDFGenerator:
         styles.add(ParagraphStyle(
             name='CustomHeading',
             parent=styles['Heading2'],
+            fontName=BASE_BOLD,
             fontSize=14,
+            leading=20,
             textColor=colors.HexColor('#34495e'),
             spaceAfter=10,
             spaceBefore=12
@@ -103,83 +143,71 @@ class BasePDFGenerator:
         styles.add(ParagraphStyle(
             name='CustomSubHeading',
             parent=styles['Heading3'],
+            fontName=BASE_BOLD,
             fontSize=12,
+            leading=17,
             textColor=colors.HexColor('#7f8c8d'),
             spaceAfter=8,
             spaceBefore=10
         ))
 
+        for name, font_name, size in (('PageHeader', BASE_BOLD, 10), ('PageFooter', BASE, 8)):
+            styles.add(ParagraphStyle(
+                name=name, fontName=font_name, fontSize=size, leading=size * 1.4,
+                alignment=TA_CENTER,
+            ))
+
         return styles
+
+    def _draw_centred(self, canvas_obj, doc, text, style_name, y, margin=0):
+        """Draw centred text whose bottom line sits at `y`; longer text grows upwards."""
+        paragraph = text_paragraph(text, self.styles[style_name])
+        width = doc.width - 2 * margin
+        paragraph.wrap(width, doc.topMargin)
+        paragraph.drawOn(canvas_obj, doc.leftMargin + margin, y)
+
+    def _draw_logo(self, canvas_obj, doc, logo):
+        """Draw the logo in the page header; a missing or broken file is left out."""
+        if not logo:
+            return
+        try:
+            if os.path.exists(logo.path):
+                canvas_obj.drawImage(
+                    logo.path,
+                    doc.leftMargin,
+                    doc.height + doc.topMargin + 0.3 * inch,
+                    width=1.5 * inch,
+                    height=0.5 * inch,
+                    preserveAspectRatio=True
+                )
+        except Exception:
+            pass  # AC #2: no broken placeholder — graceful skip
 
     def create_header_footer(self, canvas_obj, doc):
         """Draw header and footer on each page"""
         canvas_obj.saveState()
 
-        # Draw header — institution branding takes priority over template (FR59)
+        # Institution branding takes priority over the template (FR59)
+        header_text, logo = '', None
         if self.institution:
-            # Institution name as centred header text
-            canvas_obj.setFont('Helvetica-Bold', 10)
-            canvas_obj.drawCentredString(
-                doc.width / 2 + doc.leftMargin,
-                doc.height + doc.topMargin + 0.5 * inch,
-                str(self.institution.name)[:100]
+            header_text, logo = str(self.institution.name), self.institution.logo
+        elif self.template:
+            header_text, logo = strip_tags(self.template.header_text or ''), self.template.logo
+        if header_text:
+            self._draw_centred(
+                canvas_obj, doc, header_text[:100], 'PageHeader',
+                doc.height + doc.topMargin + 0.45 * inch, margin=1.6 * inch if logo else 0,
             )
-            # Institution logo if available (AC #2: omit gracefully when absent)
-            if self.institution.logo:
-                try:
-                    logo_path = self.institution.logo.path
-                    if os.path.exists(logo_path):
-                        canvas_obj.drawImage(
-                            logo_path,
-                            doc.leftMargin,
-                            doc.height + doc.topMargin + 0.3 * inch,
-                            width=1.5 * inch,
-                            height=0.5 * inch,
-                            preserveAspectRatio=True
-                        )
-                except Exception:
-                    pass  # AC #2: no broken placeholder — graceful skip
-        else:
-            # Fall back to template-based header when no institution context
-            if self.template and self.template.header_text:
-                from django.utils.html import strip_tags
-                header_text = strip_tags(self.template.header_text)
-                canvas_obj.setFont('Helvetica-Bold', 10)
-                canvas_obj.drawCentredString(
-                    doc.width / 2 + doc.leftMargin,
-                    doc.height + doc.topMargin + 0.5 * inch,
-                    header_text[:100]
-                )
+        self._draw_logo(canvas_obj, doc, logo)
 
-            # Draw template logo if available
-            if self.template and self.template.logo:
-                try:
-                    logo_path = self.template.logo.path
-                    if os.path.exists(logo_path):
-                        canvas_obj.drawImage(
-                            logo_path,
-                            doc.leftMargin,
-                            doc.height + doc.topMargin + 0.3 * inch,
-                            width=1.5 * inch,
-                            height=0.5 * inch,
-                            preserveAspectRatio=True
-                        )
-                except Exception:
-                    pass  # Skip logo if error
-
-        # Draw footer
+        # Above the line with the time and page number
         if self.template and self.template.footer_text:
-            from django.utils.html import strip_tags
-            footer_text = strip_tags(self.template.footer_text)
-            canvas_obj.setFont('Helvetica', 8)
-            canvas_obj.drawCentredString(
-                doc.width / 2 + doc.leftMargin,
-                0.5 * inch,
-                footer_text[:150]
+            self._draw_centred(
+                canvas_obj, doc, strip_tags(self.template.footer_text)[:150], 'PageFooter', 0.68 * inch,
             )
 
         # Page number
-        canvas_obj.setFont('Helvetica', 9)
+        canvas_obj.setFont(BASE, 9)
         canvas_obj.drawRightString(
             doc.width + doc.leftMargin,
             0.5 * inch,
@@ -187,11 +215,11 @@ class BasePDFGenerator:
         )
 
         # Generation timestamp
-        canvas_obj.setFont('Helvetica', 8)
+        canvas_obj.setFont(BASE, 8)
         canvas_obj.drawString(
             doc.leftMargin,
             0.5 * inch,
-            f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')}"
+            f"Generated: {format_datetime(timezone.now())}"
         )
 
         canvas_obj.restoreState()
@@ -203,45 +231,42 @@ class BasePDFGenerator:
 
         return os.path.join(get_reports_dir('temp'), filename)
 
+    # Building blocks of the reports
 
-class PatientPDFGenerator(BasePDFGenerator):
-    """Generate comprehensive patient report PDF"""
+    def heading(self, text, style='CustomHeading'):
+        return text_paragraph(text, self.styles[style])
 
-    def generate(self, patient_id, start_date=None, end_date=None, output_path=None):
-        """
-        Generate comprehensive patient report
+    def info_table(self, rows, label_width=2.5 * inch, color=GREY):
+        """Two columns: label and value. A value longer than a page is split."""
+        table = Table(
+            [[text_paragraph(label, _LABEL_STYLE), wrap_cell(value)] for label, value in rows],
+            colWidths=[label_width, 6 * inch - label_width],
+            splitInRow=1,
+        )
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (0, -1), color),
+            ('GRID', (0, 0), (-1, -1), 1, colors.grey),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ]))
+        return table
 
-        Args:
-            patient_id: Patient ID
-            start_date: Optional start date for filtering assessments
-            end_date: Optional end date for filtering assessments
-            output_path: Optional output file path (auto-generated if None)
+    def title_and_patient(self, title, patient):
+        """The start of every assessment report."""
+        return [
+            self.heading(title, 'CustomTitle'),
+            Spacer(1, 0.2 * inch),
+            text_paragraph(f"Patient: {patient.baby_name or 'N/A'}", self.styles['Normal']),
+            text_paragraph(f"BHT: {patient.bht or 'N/A'}", self.styles['Normal']),
+            Spacer(1, 0.2 * inch),
+        ]
 
-        Returns:
-            str: Path to generated PDF file
-        """
-        # Load patient data with optimized query (prefetch all related assessments)
-        try:
-            patient = Patient.objects.select_related(
-                'added_by', 'last_edit_by'
-            ).prefetch_related(
-                'gm_assessments',
-                'hine_assessments',
-                'developmental_assessments',
-                'cdic_records',
-                'gpa_assessments',
-                'videos',
-                'attachments'
-            ).get(id=patient_id)
-        except Patient.DoesNotExist:
-            raise ValueError(f"Patient with ID {patient_id} not found")
+    def section(self, title, rows, **table_options):
+        return [self.heading(title), self.info_table(rows, **table_options), Spacer(1, 0.2 * inch)]
 
-        # Generate output path
+    def build(self, story, output_path, prefix):
+        """Write the PDF and return its path."""
         if output_path is None:
-            filename = f"patient_{patient_id}_{uuid.uuid4()}.pdf"
-            output_path = self.get_temp_path(filename)
-
-        # Create PDF document
+            output_path = self.get_temp_path(f"{prefix}_{uuid.uuid4()}.pdf")
         doc = SimpleDocTemplate(
             output_path,
             pagesize=self.page_size,
@@ -250,69 +275,77 @@ class PatientPDFGenerator(BasePDFGenerator):
             topMargin=100,
             bottomMargin=72
         )
-
-        # Build content
-        story = []
-
-        # Title
-        story.append(Paragraph(
-            f"Patient Report: {escape(patient.baby_name or 'N/A')}",
-            self.styles['CustomTitle']
-        ))
-        story.append(Spacer(1, 0.2 * inch))
-
-        # Patient Demographics
-        story.append(Paragraph("Patient Information", self.styles['CustomHeading']))
-        demo_data = [
-            ['Patient Name:', patient.baby_name or 'N/A'],
-            ['Gender:', patient.gender or 'N/A'],
-            ['Date of Birth:', patient.dob_tob.strftime('%Y-%m-%d') if patient.dob_tob else 'N/A'],
-            ['BHT Number:', patient.bht or 'N/A'],
-            ['NNC Number:', patient.nnc_no or 'N/A'],
-        ]
-
-        demo_table = Table(demo_data, colWidths=[2.5 * inch, 3.5 * inch])
-        demo_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#ecf0f1')),
-            ('TEXTCOLOR', (0, 0), (-1, -1), colors.black),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-            ('FONTNAME', (1, 0), (1, -1), 'Helvetica'),
-            ('FONTSIZE', (0, 0), (-1, -1), 10),
-            ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ]))
-        story.append(demo_table)
-        story.append(Spacer(1, 0.3 * inch))
-
-        # Birth Data
-        story.append(Paragraph("Birth Information", self.styles['CustomHeading']))
-        birth_data = [
-            ['Gestational Age:', f"{patient.pog_wks} weeks {patient.pog_days or 0} days" if patient.pog_wks else 'N/A'],
-            ['Birth Weight:', f"{patient.birth_weight} g" if patient.birth_weight else 'N/A'],
-            ['APGAR 1 min:', str(patient.apgar_1) if patient.apgar_1 is not None else 'N/A'],
-            ['APGAR 5 min:', str(patient.apgar_5) if patient.apgar_5 is not None else 'N/A'],
-            ['Mode of Delivery:', patient.mo_delivery or 'N/A'],
-        ]
-
-        birth_table = Table(birth_data, colWidths=[2.5 * inch, 3.5 * inch])
-        birth_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#ecf0f1')),
-            ('TEXTCOLOR', (0, 0), (-1, -1), colors.black),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-            ('FONTNAME', (1, 0), (1, -1), 'Helvetica'),
-            ('FONTSIZE', (0, 0), (-1, -1), 10),
-            ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ]))
-        story.append(birth_table)
-        story.append(Spacer(1, 0.3 * inch))
-
-        # Build PDF
         doc.build(story, onFirstPage=self.create_header_footer, onLaterPages=self.create_header_footer)
-
         return output_path
+
+
+class PatientPDFGenerator(BasePDFGenerator):
+    """Patient details with a list of all assessments"""
+
+    def generate(self, patient_id, output_path=None):
+        """
+        Generate the patient report
+
+        Args:
+            patient_id: Patient ID
+            output_path: Optional output file path (auto-generated if None)
+
+        Returns:
+            str: Path to generated PDF file
+        """
+        try:
+            patient = Patient.objects.get(id=patient_id)
+        except Patient.DoesNotExist:
+            raise ValueError(f"Patient with ID {patient_id} not found")
+
+        def score(value):
+            return 'N/A' if value is None else value
+
+        story = [
+            self.heading(f"Patient Report: {patient.baby_name or 'N/A'}", 'CustomTitle'),
+            Spacer(1, 0.2 * inch),
+        ]
+        story += self.section("Patient Information", [
+            ('Patient Name:', patient.baby_name),
+            ("Mother's Name:", patient.mother_name),
+            ('Gender:', patient.gender),
+            ('Date of Birth:', format_datetime(patient.dob_tob)),
+            ('BHT Number:', patient.bht),
+            ('NNC Number:', patient.nnc_no),
+        ])
+        story += self.section("Birth Information", [
+            ('Gestational Age:',
+             f"{patient.pog_wks} weeks {patient.pog_days or 0} days" if patient.pog_wks else None),
+            ('Birth Weight:', f"{patient.birth_weight} g" if patient.birth_weight else None),
+            ('APGAR 1 min:', score(patient.apgar_1)),
+            ('APGAR 5 min:', score(patient.apgar_5)),
+            ('APGAR 10 min:', score(patient.apgar_10)),
+            ('Mode of Delivery:', patient.mo_delivery),
+        ])
+
+        assessments = [
+            (f'GM Assessment, {format_date(a.date_of_assessment)}', a.get_diagnosis_conclusion_display())
+            for a in patient.gm_assessments.order_by('date_of_assessment')
+        ] + [
+            (f'HINE, {format_date(a.date_of_assessment)}', f'Score {score(a.score)}')
+            for a in patient.hine_assessments.order_by('date_of_assessment')
+        ] + [
+            (f'Developmental, {format_date(a.date_of_assessment)}', a.result_label)
+            for a in patient.developmental_assessments.order_by('date_of_assessment')
+        ] + [
+            (f'CDIC Record, {format_date(a.assessment_date)}', a.assessment)
+            for a in patient.cdic_records.order_by('assessment_date')
+        ] + [
+            (f'General Paediatric, {format_date(a.assessment_date)}', a.current_problems)
+            for a in patient.gpa_assessments.order_by('assessment_date')
+        ]
+        if assessments:
+            story += self.section("Assessments", assessments)
+        else:
+            story += [self.heading("Assessments"),
+                      text_paragraph("No assessments recorded.", self.styles['Normal'])]
+
+        return self.build(story, output_path, f'patient_{patient_id}')
 
 
 class GMAssessmentPDFGenerator(BasePDFGenerator):
@@ -329,109 +362,46 @@ class GMAssessmentPDFGenerator(BasePDFGenerator):
         Returns:
             str: Path to generated PDF file
         """
-        # Load assessment with patient data
         try:
             assessment = GMAssessment.objects.select_related('patient').prefetch_related('diagnosis').get(id=assessment_id)
         except GMAssessment.DoesNotExist:
             raise ValueError(f"GM Assessment with ID {assessment_id} not found")
 
-        # Generate output path
-        if output_path is None:
-            filename = f"gm_assessment_{assessment_id}_{uuid.uuid4()}.pdf"
-            output_path = self.get_temp_path(filename)
-
-        # Create PDF document
-        doc = SimpleDocTemplate(
-            output_path,
-            pagesize=self.page_size,
-            rightMargin=72,
-            leftMargin=72,
-            topMargin=100,
-            bottomMargin=72
-        )
-
-        # Build content
-        story = []
-
-        # Title
-        story.append(Paragraph(
-            "GM Assessment Report",
-            self.styles['CustomTitle']
-        ))
-        story.append(Spacer(1, 0.2 * inch))
-
-        # Patient Info
         patient = assessment.patient
-        story.append(Paragraph(f"Patient: {escape(patient.baby_name or 'N/A')}", self.styles['Normal']))
-        story.append(Paragraph(f"BHT: {escape(patient.bht or 'N/A')}", self.styles['Normal']))
-        story.append(Spacer(1, 0.2 * inch))
+        days = age_in_days(patient.dob_tob, assessment.date_of_assessment)
+        if days is None:
+            age = 'N/A'
+        elif days < 0:
+            age = 'Invalid dates'
+        else:
+            age = f"{days // 7} weeks {days % 7} days"
 
-        # Assessment Details
-        story.append(Paragraph("Assessment Details", self.styles['CustomHeading']))
-
-        # Calculate age at assessment
-        age_at_assessment = 'N/A'
-        if patient.dob_tob and assessment.date_of_assessment:
-            age_delta = assessment.date_of_assessment.date() - patient.dob_tob.date()
-            if age_delta.days < 0:
-                age_at_assessment = 'Invalid dates'
-            else:
-                age_weeks = age_delta.days // 7
-                age_days = age_delta.days % 7
-                age_at_assessment = f"{age_weeks} weeks {age_days} days"
-
-        assessment_data = [
-            ['Assessment Date:', assessment.date_of_assessment.strftime('%Y-%m-%d %H:%M') if assessment.date_of_assessment else 'N/A'],
-            ['Age at Assessment:', age_at_assessment],
-            ['Diagnosis Conclusion:', assessment.get_diagnosis_conclusion_display() if assessment.diagnosis_conclusion else 'N/A'],
-            ['Management Plan:', wrap_cell(assessment.management_plan)],
-        ]
-
-        assessment_table = Table(assessment_data, colWidths=[2.5 * inch, 3.5 * inch])
-        assessment_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#ecf0f1')),
-            ('TEXTCOLOR', (0, 0), (-1, -1), colors.black),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 10),
-            ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-        ]))
-        story.append(assessment_table)
-        story.append(Spacer(1, 0.2 * inch))
+        story = self.title_and_patient("GM Assessment Report", patient)
+        story += self.section("Assessment Details", [
+            ('Assessment Date:', format_datetime(assessment.date_of_assessment)),
+            ('Age at Assessment:', age),
+            ('Diagnosis Conclusion:', assessment.get_diagnosis_conclusion_display()),
+            ('Management Plan:', assessment.management_plan),
+        ])
 
         # Diagnosis details if available
         diagnosis_list = assessment.diagnosis.all()
         if diagnosis_list or assessment.diagnosis_other:
-            story.append(Paragraph("Diagnosis Details", self.styles['CustomHeading']))
-            if diagnosis_list:
-                for dx in diagnosis_list:
-                    story.append(Paragraph(f"• {escape(dx.title)}", self.styles['Normal']))
+            story.append(self.heading("Diagnosis Details"))
+            for dx in diagnosis_list:
+                story.append(text_paragraph(f"• {dx.title}", self.styles['Normal']))
             if assessment.diagnosis_other:
-                story.append(Paragraph(f"Other: {escape(assessment.diagnosis_other)}", self.styles['Normal']))
+                story.append(text_paragraph(f"Other: {assessment.diagnosis_other}", self.styles['Normal']))
             story.append(Spacer(1, 0.2 * inch))
 
         # Follow-up information
         if assessment.next_assessment_date:
-            story.append(Paragraph("Follow-up Planning", self.styles['CustomHeading']))
-            followup_data = [
-                ['Next Assessment Date:', assessment.next_assessment_date.strftime('%Y-%m-%d')],
-                ['Parent Informed:', 'Yes' if assessment.parent_informed else 'No'],
-            ]
-            followup_table = Table(followup_data, colWidths=[2.5 * inch, 3.5 * inch])
-            followup_table.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#e3f2fd')),
-                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-                ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-                ('FONTSIZE', (0, 0), (-1, -1), 10),
-                ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-            ]))
-            story.append(followup_table)
+            story += self.section("Follow-up Planning", [
+                ('Next Assessment Date:', format_date(assessment.next_assessment_date)),
+                ('Parent Informed:', yes_no(assessment.parent_informed)),
+            ], color=BLUE)
 
-        # Build PDF
-        doc.build(story, onFirstPage=self.create_header_footer, onLaterPages=self.create_header_footer)
-
-        return output_path
+        return self.build(story, output_path, f'gm_assessment_{assessment_id}')
 
 
 class HINEAssessmentPDFGenerator(BasePDFGenerator):
@@ -444,54 +414,14 @@ class HINEAssessmentPDFGenerator(BasePDFGenerator):
         except HINEAssessment.DoesNotExist:
             raise ValueError(f"HINE Assessment with ID {assessment_id} not found")
 
-        if output_path is None:
-            filename = f"hine_assessment_{assessment_id}_{uuid.uuid4()}.pdf"
-            output_path = self.get_temp_path(filename)
-
-        doc = SimpleDocTemplate(
-            output_path,
-            pagesize=self.page_size,
-            rightMargin=72,
-            leftMargin=72,
-            topMargin=100,
-            bottomMargin=72
-        )
-
-        story = []
-
-        # Title
-        story.append(Paragraph("HINE Assessment Report", self.styles['CustomTitle']))
-        story.append(Spacer(1, 0.2 * inch))
-
-        # Patient Info
-        patient = assessment.patient
-        story.append(Paragraph(f"Patient: {escape(patient.baby_name or 'N/A')}", self.styles['Normal']))
-        story.append(Paragraph(f"BHT: {escape(patient.bht or 'N/A')}", self.styles['Normal']))
-        story.append(Spacer(1, 0.2 * inch))
-
-        # Assessment Details
-        story.append(Paragraph("Assessment Details", self.styles['CustomHeading']))
-        assessment_data = [
-            ['Assessment Date:', assessment.date_of_assessment.strftime('%Y-%m-%d %H:%M') if assessment.date_of_assessment else 'N/A'],
-            ['HINE Score:', str(assessment.score) if assessment.score is not None else 'N/A'],
-            ['Assessed By:', wrap_cell(assessment.assessment_done_by)],
-            ['Comments:', wrap_cell(assessment.comment)],
-        ]
-
-        assessment_table = Table(assessment_data, colWidths=[2.5 * inch, 3.5 * inch])
-        assessment_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#ecf0f1')),
-            ('TEXTCOLOR', (0, 0), (-1, -1), colors.black),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 10),
-            ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-        ]))
-        story.append(assessment_table)
-
-        doc.build(story, onFirstPage=self.create_header_footer, onLaterPages=self.create_header_footer)
-        return output_path
+        story = self.title_and_patient("HINE Assessment Report", assessment.patient)
+        story += self.section("Assessment Details", [
+            ('Assessment Date:', format_datetime(assessment.date_of_assessment)),
+            ('HINE Score:', assessment.score),
+            ('Assessed By:', assessment.assessment_done_by),
+            ('Comments:', assessment.comment),
+        ])
+        return self.build(story, output_path, f'hine_assessment_{assessment_id}')
 
 
 class DAAssessmentPDFGenerator(BasePDFGenerator):
@@ -504,73 +434,23 @@ class DAAssessmentPDFGenerator(BasePDFGenerator):
         except DevelopmentalAssessment.DoesNotExist:
             raise ValueError(f"Developmental Assessment with ID {assessment_id} not found")
 
-        if output_path is None:
-            filename = f"da_assessment_{assessment_id}_{uuid.uuid4()}.pdf"
-            output_path = self.get_temp_path(filename)
-
-        doc = SimpleDocTemplate(
-            output_path,
-            pagesize=self.page_size,
-            rightMargin=72,
-            leftMargin=72,
-            topMargin=100,
-            bottomMargin=72
-        )
-
-        story = []
-
-        # Title
-        story.append(Paragraph("Developmental Assessment Report", self.styles['CustomTitle']))
-        story.append(Spacer(1, 0.2 * inch))
-
-        # Patient Info
-        patient = assessment.patient
-        story.append(Paragraph(f"Patient: {escape(patient.baby_name or 'N/A')}", self.styles['Normal']))
-        story.append(Paragraph(f"BHT: {escape(patient.bht or 'N/A')}", self.styles['Normal']))
-        story.append(Spacer(1, 0.2 * inch))
-
-        # Assessment Details
-        story.append(Paragraph("Assessment Details", self.styles['CustomHeading']))
-        story.append(Paragraph(f"Assessment Date: {assessment.date_of_assessment.strftime('%Y-%m-%d %H:%M') if assessment.date_of_assessment else 'N/A'}", self.styles['Normal']))
-        story.append(Spacer(1, 0.1 * inch))
-
-        # Gross Motor Domain
-        story.append(Paragraph("Gross Motor Development", self.styles['CustomSubHeading']))
-        gm_data = [
-            ['Age Range:', f"{assessment.gm_age_from}-{assessment.gm_age_to} months" if assessment.gm_age_from else 'N/A'],
-            ['Details:', wrap_cell(assessment.gm_details)],
-        ]
-        gm_table = Table(gm_data, colWidths=[2 * inch, 4 * inch])
-        gm_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#ecf0f1')),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 10),
-            ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-        ]))
-        story.append(gm_table)
-        story.append(Spacer(1, 0.2 * inch))
-
-        # Fine Motor & Vision Domain
-        story.append(Paragraph("Fine Motor & Vision Development", self.styles['CustomSubHeading']))
-        fmv_data = [
-            ['Age Range:', f"{assessment.fmv_age_from}-{assessment.fmv_age_to} months" if assessment.fmv_age_from else 'N/A'],
-            ['Details:', wrap_cell(assessment.fmv_details)],
-        ]
-        fmv_table = Table(fmv_data, colWidths=[2 * inch, 4 * inch])
-        fmv_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#ecf0f1')),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 10),
-            ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-        ]))
-        story.append(fmv_table)
-
-        doc.build(story, onFirstPage=self.create_header_footer, onLaterPages=self.create_header_footer)
-        return output_path
+        story = self.title_and_patient("Developmental Assessment Report", assessment.patient)
+        story += self.section("Assessment Details", [
+            ('Assessment Date:', format_datetime(assessment.date_of_assessment)),
+            ('Assessed By:', assessment.assessment_done_by),
+            ('Conclusion:', assessment.result_label),
+            ('Comments:', assessment.comment),
+        ])
+        for domain in assessment.domain_details:
+            story += [
+                self.heading(domain['name'], 'CustomSubHeading'),
+                self.info_table([
+                    ('Age Range:', format_age_range(domain['age_from'], domain['age_to'])),
+                    ('Details:', domain['details']),
+                ], label_width=2 * inch),
+                Spacer(1, 0.2 * inch),
+            ]
+        return self.build(story, output_path, f'da_assessment_{assessment_id}')
 
 
 class CDICAssessmentPDFGenerator(BasePDFGenerator):
@@ -583,91 +463,31 @@ class CDICAssessmentPDFGenerator(BasePDFGenerator):
         except CDICRecord.DoesNotExist:
             raise ValueError(f"CDIC Record with ID {assessment_id} not found")
 
-        if output_path is None:
-            filename = f"cdic_record_{assessment_id}_{uuid.uuid4()}.pdf"
-            output_path = self.get_temp_path(filename)
-
-        doc = SimpleDocTemplate(
-            output_path,
-            pagesize=self.page_size,
-            rightMargin=72,
-            leftMargin=72,
-            topMargin=100,
-            bottomMargin=72
-        )
-
-        story = []
-
-        # Title
-        story.append(Paragraph("CDIC Record", self.styles['CustomTitle']))
-        story.append(Spacer(1, 0.2 * inch))
-
-        # Patient Info
-        patient = assessment.patient
-        story.append(Paragraph(f"Patient: {escape(patient.baby_name or 'N/A')}", self.styles['Normal']))
-        story.append(Paragraph(f"BHT: {escape(patient.bht or 'N/A')}", self.styles['Normal']))
-        story.append(Spacer(1, 0.2 * inch))
-
-        # Assessment Details
-        story.append(Paragraph("Assessment Details", self.styles['CustomHeading']))
-        assessment_data = [
-            ['Assessment Date:', assessment.assessment_date.strftime('%Y-%m-%d') if assessment.assessment_date else 'N/A'],
-            ['Assessed By:', wrap_cell(assessment.assessment_done_by)],
-            ['Assessment:', wrap_cell(assessment.assessment)],
-            ['Today\'s Interventions:', wrap_cell(assessment.today_interventions)],
-        ]
-
-        assessment_table = Table(assessment_data, colWidths=[2.5 * inch, 3.5 * inch])
-        assessment_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#ecf0f1')),
-            ('TEXTCOLOR', (0, 0), (-1, -1), colors.black),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 10),
-            ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-        ]))
-        story.append(assessment_table)
-        story.append(Spacer(1, 0.2 * inch))
+        story = self.title_and_patient("CDIC Record", assessment.patient)
+        story += self.section("Assessment Details", [
+            ('Assessment Date:', format_date(assessment.assessment_date)),
+            ('Assessed By:', assessment.assessment_done_by),
+            ('Assessment:', assessment.assessment),
+            ("Today's Interventions:", assessment.today_interventions),
+        ])
 
         # Follow-up Planning
         if assessment.next_appointment_date or assessment.next_appointment_plan:
-            story.append(Paragraph("Follow-up Planning", self.styles['CustomHeading']))
-            followup_data = [
-                ['Next Appointment:', assessment.next_appointment_date.strftime('%Y-%m-%d %H:%M') if assessment.next_appointment_date else 'N/A'],
-                ['Plan:', wrap_cell(assessment.next_appointment_plan)],
-            ]
-            followup_table = Table(followup_data, colWidths=[2.5 * inch, 3.5 * inch])
-            followup_table.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#ecf0f1')),
-                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-                ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-                ('FONTSIZE', (0, 0), (-1, -1), 10),
-                ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-                ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-            ]))
-            story.append(followup_table)
-            story.append(Spacer(1, 0.2 * inch))
+            story += self.section("Follow-up Planning", [
+                ('Next Appointment:', format_datetime(assessment.next_appointment_date)),
+                ('Plan:', assessment.next_appointment_plan),
+            ])
 
         # Discharge Status
-        if assessment.is_discharged:
-            story.append(Paragraph("Discharge Information", self.styles['CustomHeading']))
-            discharge_data = [
-                ['Discharge Date:', assessment.discharge_date.strftime('%Y-%m-%d') if assessment.discharge_date else 'N/A'],
-                ['Discharged By:', wrap_cell(assessment.discharged_by)],
-            ]
-            discharge_table = Table(discharge_data, colWidths=[2.5 * inch, 3.5 * inch])
-            discharge_table.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#e8f5e9')),
-                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-                ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-                ('FONTSIZE', (0, 0), (-1, -1), 10),
-                ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-            ]))
-            story.append(discharge_table)
+        if assessment.is_discharged or assessment.discharge_plan:
+            story += self.section("Discharge Information", [
+                ('Discharged:', yes_no(assessment.is_discharged)),
+                ('Discharge Date:', format_date(assessment.discharge_date)),
+                ('Discharged By:', assessment.discharged_by),
+                ('Discharge Plan:', assessment.discharge_plan),
+            ], color=GREEN)
 
-        doc.build(story, onFirstPage=self.create_header_footer, onLaterPages=self.create_header_footer)
-        return output_path
+        return self.build(story, output_path, f'cdic_record_{assessment_id}')
 
 
 class GPAAssessmentPDFGenerator(BasePDFGenerator):
@@ -676,88 +496,37 @@ class GPAAssessmentPDFGenerator(BasePDFGenerator):
     def generate(self, assessment_id, output_path=None):
         """Generate General Paediatric Assessment PDF"""
         try:
-            assessment = GeneralPaediatricAssessment.objects.select_related('patient').get(id=assessment_id)
+            assessment = GeneralPaediatricAssessment.objects.select_related(
+                'patient', 'discharged_authorized_by',
+            ).get(id=assessment_id)
         except GeneralPaediatricAssessment.DoesNotExist:
             raise ValueError(f"GPA Assessment with ID {assessment_id} not found")
 
-        if output_path is None:
-            filename = f"gpa_assessment_{assessment_id}_{uuid.uuid4()}.pdf"
-            output_path = self.get_temp_path(filename)
-
-        doc = SimpleDocTemplate(
-            output_path,
-            pagesize=self.page_size,
-            rightMargin=72,
-            leftMargin=72,
-            topMargin=100,
-            bottomMargin=72
-        )
-
-        story = []
-
-        # Title
-        story.append(Paragraph("General Paediatric Assessment", self.styles['CustomTitle']))
-        story.append(Spacer(1, 0.2 * inch))
-
-        # Patient Info
-        patient = assessment.patient
-        story.append(Paragraph(f"Patient: {escape(patient.baby_name or 'N/A')}", self.styles['Normal']))
-        story.append(Paragraph(f"BHT: {escape(patient.bht or 'N/A')}", self.styles['Normal']))
-        story.append(Spacer(1, 0.2 * inch))
-
-        # Assessment Header
-        story.append(Paragraph("Assessment Information", self.styles['CustomHeading']))
-        header_data = [
-            ['Assessment Date:', assessment.assessment_date.strftime('%Y-%m-%d %H:%M') if assessment.assessment_date else 'N/A'],
-            ['Healthcare Provider:', wrap_cell(assessment.healthcare_provider)],
-        ]
-        header_table = Table(header_data, colWidths=[2.5 * inch, 3.5 * inch])
-        header_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#ecf0f1')),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 10),
-            ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-        ]))
-        story.append(header_table)
-        story.append(Spacer(1, 0.2 * inch))
-
-        # Clinical Assessment
-        story.append(Paragraph("Clinical Assessment", self.styles['CustomHeading']))
-        clinical_data = [
-            ['Current Problems:', wrap_cell(assessment.current_problems)],
-            ['Physical Examination:', wrap_cell(assessment.physical_examination)],
-            ['Investigation Summary:', wrap_cell(assessment.investigation_summary)],
-            ['Prescribed Medications:', wrap_cell(assessment.prescribed_medications)],
-            ['Next Plan/Goals:', wrap_cell(assessment.next_plan)],
-        ]
-        clinical_table = Table(clinical_data, colWidths=[2.5 * inch, 3.5 * inch])
-        clinical_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#ecf0f1')),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 10),
-            ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-        ]))
-        story.append(clinical_table)
-        story.append(Spacer(1, 0.2 * inch))
+        story = self.title_and_patient("General Paediatric Assessment", assessment.patient)
+        story += self.section("Assessment Information", [
+            ('Assessment Date:', format_datetime(assessment.assessment_date)),
+            ('Healthcare Provider:', assessment.healthcare_provider),
+        ])
+        story += self.section("Clinical Assessment", [
+            ('Current Problems:', assessment.current_problems),
+            ('Physical Examination:', assessment.physical_examination),
+            ('Investigation Summary:', assessment.investigation_summary),
+            ('Prescribed Medications:', assessment.prescribed_medications),
+            ('Next Plan/Goals:', assessment.next_plan),
+        ])
 
         # Follow-up
         if assessment.next_assessment_date:
-            story.append(Paragraph("Follow-up Planning", self.styles['CustomHeading']))
-            followup_data = [
-                ['Next Assessment Date:', assessment.next_assessment_date.strftime('%Y-%m-%d %H:%M')],
-            ]
-            followup_table = Table(followup_data, colWidths=[2.5 * inch, 3.5 * inch])
-            followup_table.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#e3f2fd')),
-                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-                ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-                ('FONTSIZE', (0, 0), (-1, -1), 10),
-                ('GRID', (0, 0), (-1, -1), 1, colors.grey),
-            ]))
-            story.append(followup_table)
+            story += self.section("Follow-up Planning", [
+                ('Next Assessment Date:', format_datetime(assessment.next_assessment_date)),
+            ], color=BLUE)
 
-        doc.build(story, onFirstPage=self.create_header_footer, onLaterPages=self.create_header_footer)
-        return output_path
+        if assessment.is_discharged or assessment.discharge_plan:
+            authorized_by = assessment.discharged_authorized_by
+            story += self.section("Discharge Information", [
+                ('Discharged:', yes_no(assessment.is_discharged)),
+                ('Authorized By:', authorized_by and (authorized_by.get_full_name() or authorized_by.username)),
+                ('Discharge Plan:', assessment.discharge_plan),
+            ], color=GREEN)
+
+        return self.build(story, output_path, f'gpa_assessment_{assessment_id}')

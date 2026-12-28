@@ -44,6 +44,7 @@
 - source_plan: none
   summary: Fix story CR-09 (Reports and exports) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-006, F-016, F-017, F-018, F-019, F-020. Fix: F-062, F-063, F-064, F-065, F-066, F-067, F-068, F-153, F-154, F-155, F-156, F-157, F-158, F-203.
+  status: done 2026-12-28, see `_bmad-output/cr-09-reports-exports-result.md`
 - source_plan: none
   summary: Fix story CR-10 (Shared code: text cleaning, errors, logging) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-069, F-159, F-160, F-161, F-162, F-163, F-164, F-165, F-166, F-204, F-205.

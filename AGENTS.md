@@ -2,7 +2,7 @@
 
 Workflow guidance for AI agents. For project patterns and architecture, see `CLAUDE.md`.
 
-**Last Updated:** 2026-12-25
+**Last Updated:** 2026-12-28
 
 <!-- Verified 2026-12-25 against 9f30147. -->
 
@@ -52,8 +52,9 @@ Django medical system for patient records, video-based neurodevelopmental assess
 - A view that a page polls must be listed in `BACKGROUND_VIEWS` (`users/middleware.py`), or its polls keep an unattended session signed in past the one-hour timeout.
 - `user-logout` logs out on POST only; link to it with a form and `{% csrf_token %}` (the CSRF cookie is HttpOnly, so scripts cannot read it).
 - `InstitutionScopedManager.for_institution(None)` returns ALL records — intentional Phase 1-compatibility fallback, not a bug. Don't "fix" it; call sites that must treat `None` as "nothing" use `for_institution_or_none(institution)` instead (`institution/managers.py`).
-- Any new report-download endpoint must verify the `report_owner_{file_id}_{session_key}` cache key set by `report_builder` before serving the file — a UUID/file_id alone is not access control.
+- Any new report-download endpoint must get the job through `_owned_job()` (`reports/views.py`), which checks the user and session in the job file — a job ID alone is not access control. Do not keep ownership in the cache: without Redis each worker process has its own.
+- Print stored text in a PDF with `text_paragraph()` or `info_table()` (`reports/utils/pdf_generator.py`), never a bare `Paragraph` or table string: they escape it, choose a font that has Sinhala and Tamil letters, and split rows longer than a page (ReportLab otherwise raises `LayoutError`). Format dates with `format_date()`/`format_datetime()`; `strftime` on a stored datetime prints UTC.
 - Any view that changes a user's own password must call `update_session_auth_hash(request, user)` right after `form.save()` — Django invalidates the session's auth hash on password change, so skipping this silently logs the user out on their very next request (`userChangePassword` shipped without it once).
 - Superuser bypass checks use `request.user.is_superuser` everywhere except `InstitutionContextMiddleware._resolve_institution_context` (`institution/middleware.py`), which keys off `user_type == UserType.SUPERADMIN` (the access check beside it honors both). `User.save()` forces `is_superuser` → `SUPERADMIN`, and removing superuser status turns SUPERADMIN into USER; `QuerySet.update()` bypasses both — an `is_superuser` account without SUPERADMIN gets `request.institution = user.institution` (possibly `None`); promote and demote superusers through `.save()`.
-- `reports/tasks.py` holds Celery tasks, but nothing imports it and `celery` isn't in `requirements.txt` (only its deps `amqp`, `billiard`, `kombu`, `vine`) — there is no working task queue; don't route work through it. For work outside the request, start a detached `manage.py` command with `launch_manage_command` (`ndas/custom_codes/detached.py`), as `reports/utils/export_jobs.py` (`run_report_export`) and `video/metadata_jobs.py` do.
+- There is no task queue: `celery` isn't in `requirements.txt` (only its deps `amqp`, `billiard`, `kombu`, `vine`). For work outside the request, start a detached `manage.py` command with `launch_manage_command` (`ndas/custom_codes/detached.py`), as `reports/utils/export_jobs.py` (`run_report_export`) and `video/metadata_jobs.py` do.
 - No `psycopg`/`psycopg2` or `redis`/`django-redis` driver is pinned in `requirements.txt`, despite `settings.py` having full Postgres and Redis branches — pin the driver explicitly before a VPS or Redis-enabled deploy; it isn't already covered.

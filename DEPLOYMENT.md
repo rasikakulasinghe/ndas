@@ -617,7 +617,10 @@ them: they can only be fetched through the app's own download views.
 
 - Never put this folder under `MEDIA_ROOT` or `public_html`, and never add a
   web server alias for it.
-- Most files here are not deleted automatically, so watch the disk usage.
+- The app does not delete these files by itself. The hourly `purge_report_files`
+  cron job does, for shared hosting in [1.8](#18-configure-cron-jobs) and
+  for a VPS in [2.8](#28-setup-automated-backups). Without it, patient data
+  stays on the disk.
 
 **Upgrading from an older version:** earlier releases wrote these files to
 `media/reports/temp/` and `media/exports/` under `MEDIA_ROOT`. The app no
@@ -946,6 +949,9 @@ Add to crontab (`sudo crontab -e`):
 
 # Delete login/activity logs older than 90 days and mark timed-out sessions inactive - Daily
 30 5 * * * /opt/ndas/venv/bin/python /opt/ndas/manage.py purge_user_activity
+
+# Delete generated reports and exports (patient data) older than REPORT_FILE_RETENTION_HOURS (default 24) - Hourly
+0 * * * * cd /opt/ndas && /opt/ndas/venv/bin/python manage.py purge_report_files
 ```
 
 ---

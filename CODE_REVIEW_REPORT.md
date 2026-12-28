@@ -66,7 +66,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 - [x] [Review][Decision] **F-005** Any user can replace, and so destroy, a colleague's attachment — Only the institution is checked. The old file is deleted with no password and no log. Options: (a) only the uploader or a superuser may replace the file; (b) keep old versions. Recommended: (a), and log it. Decide whether colleagues may still edit the title and description.
   - Location: `patients/views.py:2182-2227`
   - Severity: high. Story: CR-08. Source: 01.9.
-- [ ] [Review][Decision] **F-006** "Anonymized" exports still identify patients — The code name contains the database id. Birth time, free text and staff names are unchanged. Options: (a) random code per export, age in place of birth date, no staff names, no free text; (b) rename the option to "names removed" and warn. Recommended: (a), because the page promises research ethics compliance.
+- [x] [Review][Decision] **F-006** "Anonymized" exports still identify patients — The code name contains the database id. Birth time, free text and staff names are unchanged. Options: (a) random code per export, age in place of birth date, no staff names, no free text; (b) rename the option to "names removed" and warn. Recommended: (a), because the page promises research ethics compliance.
   - Location: `reports/utils/excel_generator.py:62-94,409-448,550-561,589-598,625-633`
   - Severity: high. Story: CR-09. Source: 11.8.
 - [ ] [Review][Decision] **F-007** Abnormal HINE alone never triggers the referral message — The rule needs an abnormal GMA and an abnormal HINE together. `isScreeningPositive` in the same file uses OR. Options: (a) either one abnormal; (b) keep both. Recommended: (a), confirmed by a clinician, because a current test expects silence for abnormal GMA with normal HINE.
@@ -99,19 +99,19 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 - [x] [Review][Decision] **F-015** The attachment access level is shown but not enforced — A "Restricted" file opens for everyone in the institution. Options: (a) enforce it in the views and `/media/`; (b) remove the label. Recommended: (b), unless the hospital needs the levels.
   - Location: `patients/models.py:1907-1931`; `patients/views.py:1826-1943`
   - Severity: medium. Story: CR-08. Source: 01.10, 02.29.
-- [ ] [Review][Decision] **F-016** Sinhala and Tamil text cannot be printed in PDFs — Only Helvetica is used, so names print as boxes. Options: (a) bundle a Unicode font; (b) make PDFs with a browser engine. Recommended: (a), then check the letter shapes by eye.
+- [x] [Review][Decision] **F-016** Sinhala and Tamil text cannot be printed in PDFs — Only Helvetica is used, so names print as boxes. Options: (a) bundle a Unicode font; (b) make PDFs with a browser engine. Recommended: (a), then check the letter shapes by eye.
   - Location: `reports/utils/pdf_generator.py:33`
   - Severity: medium. Story: CR-09. Source: 11.6.
-- [ ] [Review][Decision] **F-017** Downloads can be refused when several workers run without Redis — The owner check is in a per-process cache. The job file already checks the owner. Options: (a) rely on `_owned_job()` and update the AGENTS.md rule; (b) require a shared cache. Recommended: (a).
+- [x] [Review][Decision] **F-017** Downloads can be refused when several workers run without Redis — The owner check is in a per-process cache. The job file already checks the owner. Options: (a) rely on `_owned_job()` and update the AGENTS.md rule; (b) require a shared cache. Recommended: (a).
   - Location: `reports/views.py:397,419-421`
   - Severity: medium. Story: CR-09. Source: 11.13.
-- [ ] [Review][Decision] **F-018** Report History is always empty — It looks for file names, but exports are stored by job id. Options: (a) list this session's jobs; (b) remove the page. Recommended: (a).
+- [x] [Review][Decision] **F-018** Report History is always empty — It looks for file names, but exports are stored by job id. Options: (a) list this session's jobs; (b) remove the page. Recommended: (a).
   - Location: `reports/views.py:212-355`; `reports/templates/reports/history.html`
   - Severity: medium. Story: CR-09. Source: 11.14.
-- [ ] [Review][Decision] **F-019** "Generate Report" on a patient page exports all patients — `?patient=` is never read, and the patient PDF class has no caller. Options: (a) add a patient PDF view; (b) remove the button. Recommended: (a).
+- [x] [Review][Decision] **F-019** "Generate Report" on a patient page exports all patients — `?patient=` is never read, and the patient PDF class has no caller. Options: (a) add a patient PDF view; (b) remove the button. Recommended: (a).
   - Location: `templates/patients/partials/patient_identification_details.html:10`; `reports/views.py:200-209`
   - Severity: medium. Story: CR-09. Source: 11.15.
-- [ ] [Review][Decision] **F-020** Report settings in Django admin have no effect — The purge reads the environment and not these rows. Edits record no author. Options: (a) read the settings; (b) delete the unused rows. Recommended: (b), and set the author fields.
+- [x] [Review][Decision] **F-020** Report settings in Django admin have no effect — The purge reads the environment and not these rows. Edits record no author. Options: (a) read the settings; (b) delete the unused rows. Recommended: (b), and set the author fields.
   - Location: `reports/migrations/0002_populate_defaults.py:22-46`; `reports/admin.py:6-49`
   - Severity: medium. Story: CR-09. Source: 11.21.
 - [ ] [Review][Decision] **F-021** Corrected age becomes negative before term and is applied at every age — A 28-week baby four weeks after birth shows about "-1 Months -26 Days". Show postmenstrual age before term. Options for the end: (a) stop at 24 months; (b) never stop. Recommended: (a), confirmed by a clinician.
@@ -317,37 +317,37 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: Any HTML answer counts as saved, including an error redirect or the login page.
   - Fix: Accept only JSON with `success: true`.
   - Severity: high. Story: CR-08. Source: 13.2.
-- [ ] [Review][Patch] **F-062** Developmental exports leave language and social data blank [reports/utils/excel_generator.py:554-559]
+- [x] [Review][Patch] **F-062** Developmental exports leave language and social data blank [reports/utils/excel_generator.py:554-559]
   - Location: `reports/utils/excel_generator.py:554-559`
   - Problem: The code looks for `language_*` and `social_*`; the model uses `hsl_*` and `seb_*`. The sheet says blank means not assessed.
   - Fix: Read the real fields; assert the cell values.
   - Severity: high. Story: CR-09. Source: 11.1.
-- [ ] [Review][Patch] **F-063** Age at assessment is always blank in GM and HINE exports [reports/utils/excel_generator.py:483-484,515-516]
+- [x] [Review][Patch] **F-063** Age at assessment is always blank in GM and HINE exports [reports/utils/excel_generator.py:483-484,515-516]
   - Location: `reports/utils/excel_generator.py:483-484,515-516`
   - Problem: The fields it reads do not exist.
   - Fix: Calculate the age in one shared helper.
   - Severity: high. Story: CR-09. Source: 11.2.
-- [ ] [Review][Patch] **F-064** The developmental PDF leaves out half of the assessment [reports/utils/pdf_generator.py:537-572]
+- [x] [Review][Patch] **F-064** The developmental PDF leaves out half of the assessment [reports/utils/pdf_generator.py:537-572]
   - Location: `reports/utils/pdf_generator.py:537-572`
   - Problem: Language, social, assessor, comment and conclusion are missing. An age of 0 prints as N/A.
   - Fix: Add the sections and test with `is not None`. Add the missing discharge fields to CDIC and GPA outputs.
   - Severity: high. Story: CR-09. Source: 11.3.
-- [ ] [Review][Patch] **F-065** PDF dates and times are in UTC [reports/utils/pdf_generator.py:269,375,384,475,534,637,711,750]
+- [x] [Review][Patch] **F-065** PDF dates and times are in UTC [reports/utils/pdf_generator.py:269,375,384,475,534,637,711,750]
   - Location: `reports/utils/pdf_generator.py:269,375,384,475,534,637,711,750`; `reports/utils/excel_generator.py:966`
   - Problem: Times are 5 h 30 min early, and early-morning births show the previous day.
   - Fix: Use local time through one helper.
   - Severity: high. Story: CR-09. Source: 11.4.
-- [ ] [Review][Patch] **F-066** Long notes make a PDF fail with a 500 error [reports/utils/pdf_generator.py:383-390,474-481,541-543,616-620,727-734]
+- [x] [Review][Patch] **F-066** Long notes make a PDF fail with a 500 error [reports/utils/pdf_generator.py:383-390,474-481,541-543,616-620,727-734]
   - Location: `reports/utils/pdf_generator.py:383-390,474-481,541-543,616-620,727-734`
   - Problem: A table row cannot be longer than a page. I reproduced the failure at 4,000 characters; 2,500 worked.
   - Fix: Use `splitInRow=1` or print long text outside tables.
   - Severity: high. Story: CR-09. Source: 11.5.
-- [ ] [Review][Patch] **F-067** A date error can turn an anonymized export into an identifiable one [reports/views.py:67-94,193-198]
+- [x] [Review][Patch] **F-067** A date error can turn an anonymized export into an identifiable one [reports/views.py:67-94,193-198]
   - Location: `reports/views.py:67-94,193-198`; `reports/templates/reports/builder.html:274-275`; `reports/utils/excel_generator.py:391-393`
   - Problem: The page comes back with the anonymize box clear. An empty field list exports every field, with names.
   - Fix: Keep the submitted values; refuse an empty field list.
   - Severity: high. Story: CR-09. Source: 11.9.
-- [ ] [Review][Patch] **F-068** Clinical filters apply only to the Patients sheet [reports/utils/excel_generator.py:154-229]
+- [x] [Review][Patch] **F-068** Clinical filters apply only to the Patients sheet [reports/utils/excel_generator.py:154-229]
   - Location: `reports/utils/excel_generator.py:154-229`; `reports/templates/reports/builder.html:257-263`
   - Problem: Other sheets still hold everyone, so one workbook mixes two groups.
   - Fix: Build one patient set and use it for every sheet.
@@ -775,32 +775,32 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: The attachment page fails on a missing field. A GMA is saved as Normal with no way to see it. Patients get no institution. No author is saved.
   - Fix: Use `attachment`; add the two fields; add a shared `save_model`.
   - Severity: medium. Story: CR-08. Source: 02.23, 02.24, 02.25, 02.26.
-- [ ] [Review][Patch] **F-153** One control character breaks an Excel export [ndas/custom_codes/custom_methods.py (escape_excel_formula)]
+- [x] [Review][Patch] **F-153** One control character breaks an Excel export [ndas/custom_codes/custom_methods.py (escape_excel_formula)]
   - Location: `ndas/custom_codes/custom_methods.py (escape_excel_formula)`; `reports/utils/excel_generator.py:55-60`; `problemlist/views.py:705-720`
   - Problem: Text pasted from Word can hold `\x0b`. I reproduced `IllegalCharacterError`.
   - Fix: Remove illegal characters in the shared escape function.
   - Severity: medium. Story: CR-09. Source: 11.7, 12.P7.
-- [ ] [Review][Patch] **F-154** Summary quality figures describe other data than the workbook [reports/utils/excel_generator.py:240-323,795]
+- [x] [Review][Patch] **F-154** Summary quality figures describe other data than the workbook [reports/utils/excel_generator.py:240-323,795]
   - Location: `reports/utils/excel_generator.py:240-323,795`
   - Problem: Dates and filters are ignored.
   - Fix: Calculate from the exported rows.
   - Severity: medium. Story: CR-09. Source: 11.11.
-- [ ] [Review][Patch] **F-155** The export status page stops after 15 minutes [reports/views.py:389]
+- [x] [Review][Patch] **F-155** The export status page stops after 15 minutes [reports/views.py:389]
   - Location: `reports/views.py:389`; `reports/templates/reports/export_status.html:42-51`
   - Problem: It polls 1,200 times an hour against a limit of 300 and ignores the error.
   - Fix: Slow the polling or raise the limit; show failures.
   - Severity: medium. Story: CR-09. Source: 11.12.
-- [ ] [Review][Patch] **F-156** The VPS guide never schedules the report purge [DEPLOYMENT.md:763-782]
+- [x] [Review][Patch] **F-156** The VPS guide never schedules the report purge [DEPLOYMENT.md:763-782]
   - Location: `DEPLOYMENT.md:763-782`
   - Problem: Patient exports stay on disk although the page promises 24 hours.
   - Fix: Add the hourly job.
   - Severity: medium. Story: CR-09. Source: 11.16.
-- [ ] [Review][Patch] **F-157** Live session keys are written into job files [reports/utils/export_jobs.py:71-73]
+- [x] [Review][Patch] **F-157** Live session keys are written into job files [reports/utils/export_jobs.py:71-73]
   - Location: `reports/utils/export_jobs.py:71-73`
   - Problem: A reader of that folder can take over the session.
   - Fix: Store a keyed hash.
   - Severity: medium. Story: CR-09. Source: 11.17.
-- [ ] [Review][Patch] **F-158** The network export joins seven tables at once [reports/utils/excel_generator.py:1042-1050]
+- [x] [Review][Patch] **F-158** The network export joins seven tables at once [reports/utils/excel_generator.py:1042-1050]
   - Location: `reports/utils/excel_generator.py:1042-1050`
   - Problem: Row counts multiply and can reach millions.
   - Fix: Count each model separately.
@@ -1028,7 +1028,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: The user can see raw error text.
   - Fix: Remove the copies in the view.
   - Severity: low. Story: CR-08. Source: 13.12.
-- [ ] [Review][Patch] **F-203** Smaller report faults [reports/views.py:174-198]
+- [x] [Review][Patch] **F-203** Smaller report faults [reports/views.py:174-198]
   - Location: `reports/views.py:174-198`; `reports/utils/excel_generator.py:1072-1076`; `reports/tasks.py`
   - Problem: A permission error becomes a general error; the total row sums "Is Active"; `tasks.py` is dead code that would export every institution.
   - Fix: Resolve the institution before the `try`; start at column 5; delete the file and update AGENTS.md.

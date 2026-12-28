@@ -11,6 +11,7 @@
              data-poll-url="{{ poll_url }}" data-state="{{ status.state }}">
             <div id="export-working" {% if status.state != 'pending' and status.state != 'running' %}style="display:none"{% endif %}>
                 <p><i class="fas fa-spinner fa-spin"></i> Your export is being prepared. This page updates by itself.</p>
+                <p id="export-poll-error" class="text-warning" style="display:none"><i class="fas fa-exclamation-triangle"></i> <span></span></p>
             </div>
             <div id="export-done" {% if status.state != 'done' %}style="display:none"{% endif %}>
                 <p class="text-success"><i class="fas fa-check-circle"></i> Your export is ready.</p>
@@ -25,13 +26,23 @@
         </div>
         <div class="card-footer">
             <a href="{{ back_url }}" class="btn btn-default"><i class="fas fa-arrow-left"></i> Back</a>
+            <a href="{% url 'reports:history' %}" class="btn btn-default"><i class="fas fa-history"></i> Report History</a>
         </div>
     </div>
 </div>
 <script nonce="{{ request.csp_nonce }}">
 (function () {
     var box = document.getElementById('export-status');
-    var timer = null;
+    var started = Date.now();
+    var warning = document.getElementById('export-poll-error');
+    // Every 3 seconds in the first minute, then every 10 (the server limits requests)
+    function pollLater() {
+        setTimeout(poll, Date.now() - started < 60000 ? 3000 : 10000);
+    }
+    function warn(text) {
+        warning.style.display = text ? '' : 'none';
+        warning.querySelector('span').textContent = text;
+    }
     function show(state, data) {
         document.getElementById('export-working').style.display = (state === 'pending' || state === 'running') ? '' : 'none';
         document.getElementById('export-done').style.display = state === 'done' ? '' : 'none';
@@ -41,14 +52,25 @@
     }
     function poll() {
         fetch(box.dataset.pollUrl + '?json=1', {credentials: 'same-origin'})
-            .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
-            .then(function (data) {
-                show(data.state, data);
-                if (data.state === 'done' || data.state === 'failed') { clearInterval(timer); }
+            .then(function (r) {
+                if (r.redirected) { show('failed', {message: 'You are signed out. Sign in and start the export again.'}); return null; }
+                if (r.status === 404) { show('failed', {message: 'This export no longer exists.'}); return null; }
+                return r.ok ? r.json() : Promise.reject(r.status);
             })
-            .catch(function () {});
+            .then(function (data) {
+                if (!data) { return; }
+                warn('');
+                show(data.state, data);
+                if (data.state === 'pending' || data.state === 'running') { pollLater(); }
+            })
+            .catch(function (status) {
+                warn(status === 429
+                    ? 'Too many status checks. This page tries again in a minute.'
+                    : 'The status could not be checked. This page tries again in a minute.');
+                setTimeout(poll, 60000);
+            });
     }
-    if (box.dataset.state === 'pending' || box.dataset.state === 'running') { timer = setInterval(poll, 3000); }
+    if (box.dataset.state === 'pending' || box.dataset.state === 'running') { pollLater(); }
 }());
 </script>
 {% endblock %}
