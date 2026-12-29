@@ -31,19 +31,9 @@
 
                   <p class="text-muted mb-4 lead">
                     We could not find the page you were looking for.
-                    Meanwhile, you may <a href="{% url 'home' %}" class="text-primary">return to dashboard</a>
-                    or try using the search form.
+                    Meanwhile, you may <a href="{% url 'home' %}" class="text-primary">return to dashboard</a>{% if user.is_authenticated %}
+                    or <a href="{% url 'search-start' %}" class="text-primary">search for a record</a>{% endif %}.
                   </p>
-                  
-                  <!-- Search Form -->
-                  <div class="input-group mb-4">
-                    <input type="search" class="form-control form-control-lg" placeholder="Search...">
-                    <div class="input-group-append">
-                      <button type="submit" class="btn btn-primary">
-                        <i class="fas fa-search"></i>
-                      </button>
-                    </div>
-                  </div>
                   
                   <!-- Action Buttons -->
                   <div class="row">
@@ -67,11 +57,13 @@
                       <small>Need help? Contact our support team</small>
                     </p>
                     <div class="btn-group btn-group-sm" role="group">
-                      <a href="#" class="btn btn-outline-info">
+                      {% if user.is_authenticated %}
+                      <a href="{% url 'help-home' %}" class="btn btn-outline-info">
                         <i class="fas fa-question-circle mr-1"></i>
                         Help Center
                       </a>
-                      <a href="#" class="btn btn-outline-info">
+                      {% endif %}
+                      <a href="{% url 'developer-contact' %}" class="btn btn-outline-info">
                         <i class="fas fa-envelope mr-1"></i>
                         Contact Support
                       </a>

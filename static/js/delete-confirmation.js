@@ -133,6 +133,11 @@
                 credentials: 'same-origin'
             })
             .then(response => {
+                // A view that needs a login redirects to the login page
+                if (response.redirected) {
+                    setTimeout(() => window.location.reload(), 2000);
+                    throw new Error('Your session has expired. Please sign in again.');
+                }
                 // Handle HTTP errors
                 if (!response.ok) {
                     return response.json().then(data => {

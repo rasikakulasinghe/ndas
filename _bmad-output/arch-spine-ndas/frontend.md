@@ -21,6 +21,7 @@ flowchart TD
     BP["src/basic_plane.html<br/>head, CSS, scripts, dependency check"]
     BASE["src/base.html<br/>signed-in shell"]
     PUB["Login, password reset,<br/>verification, error pages"]
+    PP["src/public_page.html<br/>pages open to visitors"]
     NAV["src/navbar.html"]
     SIDE["src/main_sidebar_menu.html"]
     MSG["src/messages.html"]
@@ -29,6 +30,7 @@ flowchart TD
     PAGE["Feature pages<br/>manager, add, edit, view"]
     BP --> BASE
     BP --> PUB
+    BP --> PP
     BASE --> PAGE
     BASE -. includes .-> NAV
     BASE -. includes .-> SIDE
@@ -45,7 +47,7 @@ flowchart TD
 | `extra_css`, `extra_js` | `basic_plane.html` | Page-only styles and scripts |
 | `body_class`, `mainbody` | `basic_plane.html` | Public pages replace the whole body |
 | `content_header` | `base.html` | Page heading, normally with `{% page_header %}` |
-| `main_content` | `base.html` | Page body |
+| `main_content` | `base.html`, `public_page.html` | Page body |
 
 ### Template folders
 
@@ -65,8 +67,10 @@ flowchart TD
 | `{% page_header accent= title= %}` | Heading card with a right-hand slot |
 | `{% delete_modal entity %}`, `{% delete_modal_id %}` | Password-confirmed delete dialog |
 | `{% superadmin_overlay %}` | Banner and switcher showing the active institution |
+| `{{ value\|rich_text }}` (`rich_text_tags`) | Shows a stored rich-text field as safe HTML |
 | `src/form_error.html` | Form error list; needs `with form=...` when the form has another name |
 | `src/partials/list_search.html` | Search box of a list; needs `placeholder` and the context of `_list_controls` (`patients/views.py`) |
+| `{% querystring page=n %}` (Django) | Page link that keeps the other URL parameters and encodes them; never write `&search={{ ... }}` by hand |
 | `src/partials/list_pagination.html` | Page links of a list; needs `page_obj`, `label` and `filter_query` |
 
 The context processor `institution_context` gives every page `active_institution`, `user_type` and `is_superadmin`. Use these, not `request.user.institution`, so pages stay correct when a super admin switches institution.
@@ -86,6 +90,8 @@ The context processor `institution_context` gives every page `active_institution
 
 Hiding a menu item is not access control; the view must check too.
 
+`main_sidebar_menu.html` marks the current item and opens its group from `request.resolver_match`; no script does this. When you add a page or an item, extend those conditions (`ndas/tests/test_page_shell.py` opens every item).
+
 ## JavaScript
 
 `basic_plane.html` loads these on every page, in this order.
@@ -100,7 +106,7 @@ Hiding a menu item is not access control; the view must check too.
 | 6 | `logout-modal.js` | Logout confirmation; the dialog holds the form that posts to `user-logout` |
 | 7 | `app-utils.js` (deferred) | `window.NDASUtils`: charts, notifications, form validation, URL helpers |
 | 8 | `video-manager.js` (deferred) | `window.NDASVideoManager`: player setup and disposal |
-| 9 | `main.js` (deferred) | `window.NDASApp`: starts tooltips, Select2, the sidebar and HTMX re-initialization |
+| 9 | `main.js` (deferred) | `window.NDASApp`: starts tooltips, popovers and Select2, also in new HTMX content |
 
 Loaded only where needed: `manager.js` (list pages), `patient-timeline.js` (patient page) and `login.js`.
 
@@ -113,6 +119,7 @@ Buttons declare behaviour with attributes instead of inline handlers:
 | `data-action="toggle-password"` | Show or hide a password |
 | `data-action="logout"` | Logout dialog |
 | `data-confirm="message"` | Confirmation on a link, button or form |
+| `data-fallback-icon="fa-name"` | Icon in place of an image that does not load |
 
 ## Server communication
 
@@ -136,7 +143,7 @@ Buttons declare behaviour with attributes instead of inline handlers:
 Rules for fragments:
 
 - The CSRF cookie is HttpOnly, so scripts cannot read it. Every HTMX POST must sit inside a form that contains `{% csrf_token %}`.
-- `NDASApp` re-initializes Bootstrap and Select2 after `htmx:afterSwap`. Other widgets must do so themselves.
+- `NDASApp` starts tooltips, popovers and Select2 in new content only (`htmx:load`), because the notification poll swaps every minute. Other widgets must do so themselves. Select Select2 boxes with `select.select2`: the element that Select2 adds has the class `select2` too.
 - HTMX would swap the target of a redirect into the fragment. `UserActivityMiddleware` therefore turns every redirect of an HTMX request into `HX-Redirect`, which moves the whole page.
 - Add a polled view to `BACKGROUND_VIEWS` in `users/middleware.py`, or its polls keep an unattended session open. The notification poll reports real use of the page (`X-User-Active`, set in `event-handlers.js`); a script that works for the user for a long time, such as an upload, must dispatch `ndas:activity` on `document`.
 - HTMX cannot hear Bootstrap 4 events such as `show.bs.dropdown`, because jQuery raises them. Use a native event.

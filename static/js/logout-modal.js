@@ -60,16 +60,6 @@
             }
         });
 
-        // Keyboard shortcuts
-        $(document).on('keydown', function(e) {
-            if ($('#logoutModal').hasClass('show')) {
-                if (e.keyCode === 13) { // Enter key
-                    e.preventDefault();
-                    $('.logout-confirm-btn').click();
-                }
-            }
-        });
-
         // Modal lifecycle events
         $('#logoutModal')
             .on('show.bs.modal', function() {

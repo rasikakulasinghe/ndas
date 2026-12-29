@@ -56,6 +56,7 @@
 - source_plan: none
   summary: Fix story CR-12 (Page shell and shared interface) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-071, F-172, F-173, F-174, F-175, F-176, F-177, F-178, F-179, F-207, F-208.
+  status: done 2026-12-29, see `_bmad-output/cr-12-page-shell-result.md`
 - source_plan: none
   summary: Fix story CR-13 (Deployment, settings and documents) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-072, F-073, F-180, F-181, F-182, F-183, F-184, F-209.

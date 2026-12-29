@@ -400,7 +400,7 @@ Manager{% endblock title%}
                         <!-- Previous -->
                         <li class="page-item {% if not patients_page_obj.has_previous %}disabled{% endif %}">
                           {% if patients_page_obj.has_previous %}
-                            <a class="page-link px-2" href="?page={{ patients_page_obj.previous_page_number }}{% if search_query %}&search={{ search_query }}{% endif %}" title="Previous">
+                            <a class="page-link px-2" href="{% querystring page=patients_page_obj.previous_page_number %}" title="Previous">
                               <i class="fas fa-chevron-left"></i>
                             </a>
                           {% else %}
@@ -418,11 +418,11 @@ Manager{% endblock title%}
                             </li>
                           {% elif page_num > patients_page_obj.number|add:'-3' and page_num < patients_page_obj.number|add:'3' %}
                             <li class="page-item">
-                              <a class="page-link px-2" href="?page={{ page_num }}{% if search_query %}&search={{ search_query }}{% endif %}">{{ page_num }}</a>
+                              <a class="page-link px-2" href="{% querystring page=page_num %}">{{ page_num }}</a>
                             </li>
                           {% elif page_num == 1 or page_num == patients_page_obj.paginator.num_pages %}
                             <li class="page-item">
-                              <a class="page-link px-2" href="?page={{ page_num }}{% if search_query %}&search={{ search_query }}{% endif %}">{{ page_num }}</a>
+                              <a class="page-link px-2" href="{% querystring page=page_num %}">{{ page_num }}</a>
                             </li>
                           {% elif page_num == patients_page_obj.number|add:'-4' or page_num == patients_page_obj.number|add:'3' %}
                             <li class="page-item disabled">
@@ -434,7 +434,7 @@ Manager{% endblock title%}
                         <!-- Next -->
                         <li class="page-item {% if not patients_page_obj.has_next %}disabled{% endif %}">
                           {% if patients_page_obj.has_next %}
-                            <a class="page-link px-2" href="?page={{ patients_page_obj.next_page_number }}{% if search_query %}&search={{ search_query }}{% endif %}" title="Next">
+                            <a class="page-link px-2" href="{% querystring page=patients_page_obj.next_page_number %}" title="Next">
                               <i class="fas fa-chevron-right"></i>
                             </a>
                           {% else %}
@@ -485,6 +485,8 @@ Manager{% endblock title%}
   </div>
 </div>
 
+{% endblock main_content %}
+
 {% block extra_js %}
 <script src="{% static 'js/manager.js' %}"></script>
 <script nonce="{{ request.csp_nonce }}">
@@ -502,5 +504,3 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 {% endblock extra_js %}
-
-{% endblock main_content %}

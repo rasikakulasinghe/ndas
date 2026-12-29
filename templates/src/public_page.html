@@ -1,0 +1,9 @@
+{% extends 'src/basic_plane.html' %}
+{# Shell for a page that visitors may open without signing in. It has the same main_content block as base.html. #}
+{% block mainbody %}
+<div class="container py-4">
+  {% include 'src/messages.html' %}
+  {% block main_content %}{% endblock main_content %}
+  <p class="text-center"><a href="{% url 'user-login' %}">Back to sign in</a></p>
+</div>
+{% endblock mainbody %}

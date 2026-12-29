@@ -362,7 +362,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: `'active' in 'resolved,inactive'` is true. Active problems are greyed out and offer "Reactivate".
   - Fix: Compare each value with `==`; add a rendering test.
   - Severity: high. Story: CR-11. Source: 12.P1.
-- [ ] [Review][Patch] **F-071** Every message is shown in blue, including errors [templates/src/messages.html:4-8]
+- [x] [Review][Patch] **F-071** Every message is shown in blue, including errors [templates/src/messages.html:4-8]
   - Location: `templates/src/messages.html:4-8`; `ndas/settings.py:241-247`
   - Problem: The template compares names that the setting has changed.
   - Fix: Use the tag directly as the class; correct the four institution pages; add a test.
@@ -875,37 +875,37 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: It fills a block that its parent does not have.
   - Fix: Rename the block to `mainbody`; make the text general; assert it.
   - Severity: medium. Story: CR-12. Source: 08.2, 09.18.
-- [ ] [Review][Patch] **F-173** "Contact Support" is blank for signed-out users [templates/users/contact-developer.html:1]
+- [x] [Review][Patch] **F-173** "Contact Support" is blank for signed-out users [templates/users/contact-developer.html:1]
   - Location: `templates/users/contact-developer.html:1`; `templates/src/base.html:5`
   - Problem: The base page shows content only to signed-in users.
   - Fix: Use the public base page for visitors.
   - Severity: medium. Story: CR-12. Source: 08.4.
-- [ ] [Review][Patch] **F-174** Enter on Cancel in the logout dialog logs the user out [static/js/logout-modal.js:81-89]
+- [x] [Review][Patch] **F-174** Enter on Cancel in the logout dialog logs the user out [static/js/logout-modal.js:81-89]
   - Location: `static/js/logout-modal.js:81-89`
   - Problem: A page-wide key handler clicks logout, and unsaved work is lost.
   - Fix: Delete the handler.
   - Severity: medium. Story: CR-12. Source: 08.9.
-- [ ] [Review][Patch] **F-175** The notification poll resets lists and the sidebar [static/js/main.js:80-83,94-144]
+- [x] [Review][Patch] **F-175** The notification poll resets lists and the sidebar [static/js/main.js:80-83,94-144]
   - Location: `static/js/main.js:80-83,94-144`
   - Problem: Every minute, each Select2 box is rebuilt with default options. The sidebar also marks the wrong item.
   - Fix: Work only inside the swapped element; use the server's highlight.
   - Severity: medium. Story: CR-12. Source: 08.10, 08.11. **Confirm in a browser.**
-- [ ] [Review][Patch] **F-176** Help articles show HTML codes and no videos [templates/help/article.html:3,20-37]
+- [x] [Review][Patch] **F-176** Help articles show HTML codes and no videos [templates/help/article.html:3,20-37]
   - Location: `templates/help/article.html:3,20-37`
   - Problem: The text is escaped, video places show "video 1", and the author is fixed.
   - Fix: Show it through `sanitize_html()`; add the players and the real author.
   - Severity: medium. Story: CR-12. Source: 08.12.
-- [ ] [Review][Patch] **F-177** The subscription page is wrong about staff [templates/users/subscription_update.html:31]
+- [x] [Review][Patch] **F-177** The subscription page is wrong about staff [templates/users/subscription_update.html:31]
   - Location: `templates/users/subscription_update.html:31`
   - Problem: It says staff are exempt, but only superusers are.
   - Fix: Correct the text.
   - Severity: medium. Story: CR-12. Source: 08.13.
-- [ ] [Review][Patch] **F-178** Page links lose search text with & # or + [templates/patients/manager.html:410-444]
+- [x] [Review][Patch] **F-178** Page links lose search text with & # or + [templates/patients/manager.html:410-444]
   - Location: `templates/patients/manager.html:410-444`; `templates/attachment/manager.html:376`; `templates/bookmark/manager.html:498-540`; `templates/video/manager.html:336-361`; `templates/assessment/manager.html:332-374`; `templates/gpa_record/manager.html:236-270`; `templates/users/admin/user_list.html:181-201`
   - Problem: Page 2 then shows another result set.
   - Fix: Use `urlencode`, or the `querystring` tag.
   - Severity: medium. Story: CR-12. Source: 03.19, 08.24, 13.33.
-- [ ] [Review][Patch] **F-179** The profile page offers actions for the wrong account [templates/users/user_view.html:476-511]
+- [x] [Review][Patch] **F-179** The profile page offers actions for the wrong account [templates/users/user_view.html:476-511]
   - Location: `templates/users/user_view.html:476-511`
   - Problem: On a colleague's page, "Change Password" changes one's own.
   - Fix: Show own actions only on one's own page; use the admin role for admin links.
@@ -1048,12 +1048,12 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: Recent actions are always empty; one delete path writes no log; a non-numeric id gives a 500; one docstring is wrong.
   - Fix: Pass the actions; share the logging; use `<int:pk>`; correct the docstring.
   - Severity: low. Story: CR-11. Source: 12.P8, 12.P9, 12.P10, 12.P12.
-- [ ] [Review][Patch] **F-207** Smaller page faults [templates/users/user_activity.html:31-37]
+- [x] [Review][Patch] **F-207** Smaller page faults [templates/users/user_activity.html:31-37]
   - Location: `templates/users/user_activity.html:31-37`; `templates/users/contact-developer.html:84`; `static/js/event-handlers.js:248-315`; `static/js/delete-confirmation.js:134-152`; `templates/users/user_edit.html:146-153`; `templates/src/main_sidebar_menu.html:79`; `templates/404.html:39-76`; `templates/users/admin/activity_logs.html:78`
   - Problem: "Export Data" opens JSON; a made-up phone number is shown; image fallbacks never run; an expired session shows a parser error; extra closing tags; dead 404 controls; the suspicious-IP warning never appears.
   - Fix: Correct each one as described in the evidence file.
   - Severity: low. Story: CR-12. Source: 08.18, 08.19, 08.20, 08.23, 08.26, 08.27, 08.28.
-- [ ] [Review][Patch] **F-208** manager.js loads twice on three lists [templates/patients/manager.html:495-513]
+- [x] [Review][Patch] **F-208** manager.js loads twice on three lists [templates/patients/manager.html:495-513]
   - Location: `templates/patients/manager.html:495-513`; `templates/bookmark/manager.html:571-590`; `templates/hine/manager.html:354-359`
   - Problem: One block is nested in another.
   - Fix: Close `main_content` first.

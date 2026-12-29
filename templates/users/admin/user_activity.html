@@ -114,9 +114,6 @@
                                     </td>
                                     <td>
                                         {{ activity.ip_address|default:"N/A" }}
-                                        {% if activity.is_suspicious_ip %}
-                                            <i class="fas fa-exclamation-triangle text-warning" title="Suspicious IP"></i>
-                                        {% endif %}
                                     </td>
                                     <td>{{ activity.device_type|default:"N/A" }}</td>
                                     <td>{{ activity.browser_name|default:"N/A" }}</td>

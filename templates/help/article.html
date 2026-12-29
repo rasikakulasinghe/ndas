@@ -1,6 +1,6 @@
 {% extends 'src/base.html' %}
-{% load static %}
-{% block title %}Videos (Documents) - Add{% endblock %}
+{% load rich_text_tags %}
+{% block title %}Help - {{ article.title }}{% endblock %}
 {% block main_content %}
 
 </br>
@@ -18,23 +18,18 @@
     </div>
     <!-- /.card-header -->
     <div class="card-body">
-        {{article.description}}
-    </br>
+        {{ article.description|rich_text }}
 
-    {% if article.video_1 %}
-    video 1
-    {% endif %}
-</br>
-
-{% if article.video_2 %}
-video 2
-{% endif %}
-</br>
-
+        {% if article.video_1 %}
+        <video class="w-100 mt-3" controls preload="metadata" src="{{ article.video_1.url }}"></video>
+        {% endif %}
+        {% if article.video_2 %}
+        <video class="w-100 mt-3" controls preload="metadata" src="{{ article.video_2.url }}"></video>
+        {% endif %}
     </div>
     <!-- /.card-body -->
     <div class="card-footer">
-      Created by : rasikakulasinghe
+      {% if article.added_by %}Created by: {{ article.added_by.get_full_name|default:article.added_by.username }}{% endif %}
     </div>
     <!-- /.card-footer -->
   </div>

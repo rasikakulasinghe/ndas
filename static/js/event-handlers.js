@@ -12,7 +12,7 @@
  * - Confirmations: data-confirm dialogs
  * - Password Toggle: show/hide password fields
  * - Logout: integrate with logout-modal.js
- * - Error Handling: CDN/image fallbacks
+ * - Error Handling: image fallbacks
  */
 (function() {
     'use strict';
@@ -269,73 +269,34 @@
         },
 
         /**
-         * Error Handlers for CDN Fallbacks and Image Loading
-         * Handles: data-fallback-url on <link> and <img> tags
+         * Replace a broken image with an icon
+         * Handles: data-fallback-icon="fa-name" on <img>, with an optional
+         * data-fallback-class for the element that holds the icon
          */
         initErrorHandlers: function() {
-            // CDN CSS fallback handler
-            $(document).on('error', 'link[rel="stylesheet"][data-fallback-url]', function() {
-                var link = $(this);
-                var fallbackUrl = link.data('fallback-url');
+            var selector = 'img[data-fallback-icon]';
 
-                if (!fallbackUrl) {
-                    console.error('NDASEventHandlers: No fallback URL specified for CSS');
-                    return;
+            function showIcon(img) {
+                var box = document.createElement('div');
+                var icon = document.createElement('i');
+                box.className = img.dataset.fallbackClass || '';
+                icon.className = 'fas ' + img.dataset.fallbackIcon;
+                box.appendChild(icon);
+                img.replaceWith(box);
+            }
+
+            // "error" does not bubble, so listen in the capture phase
+            document.addEventListener('error', function(e) {
+                if (e.target instanceof Element && e.target.matches(selector)) {
+                    showIcon(e.target);
                 }
+            }, true);
 
-                // Prevent infinite loop
-                if (link.data('fallback-attempted')) {
-                    console.error('NDASEventHandlers: CDN fallback failed, both primary and fallback URLs unavailable');
-                    return;
+            // Images that failed before this script ran
+            document.querySelectorAll(selector).forEach(function(img) {
+                if (img.complete && img.naturalWidth === 0) {
+                    showIcon(img);
                 }
-
-                console.warn('NDASEventHandlers: Primary CDN failed, switching to fallback:', fallbackUrl);
-                link.data('fallback-attempted', true);
-                link.attr('href', fallbackUrl);
-            });
-
-            // Image fallback handler
-            $(document).on('error', 'img[data-fallback-html]', function() {
-                var img = $(this);
-                var fallbackHtml = img.data('fallback-html');
-
-                if (!fallbackHtml) {
-                    console.error('NDASEventHandlers: No fallback HTML specified for image');
-                    return;
-                }
-
-                // Prevent infinite loop
-                if (img.data('fallback-attempted')) {
-                    return;
-                }
-
-                console.warn('NDASEventHandlers: Image load failed, using fallback HTML');
-                img.data('fallback-attempted', true);
-
-                // Hide image and insert fallback HTML
-                img.hide();
-                img.parent().html(fallbackHtml);
-            });
-
-            // Image fallback with alternative URL
-            $(document).on('error', 'img[data-fallback-url]', function() {
-                var img = $(this);
-                var fallbackUrl = img.data('fallback-url');
-
-                if (!fallbackUrl) {
-                    console.error('NDASEventHandlers: No fallback URL specified for image');
-                    return;
-                }
-
-                // Prevent infinite loop
-                if (img.data('fallback-attempted')) {
-                    console.error('NDASEventHandlers: Image fallback failed');
-                    return;
-                }
-
-                console.warn('NDASEventHandlers: Image load failed, using fallback:', fallbackUrl);
-                img.data('fallback-attempted', true);
-                img.attr('src', fallbackUrl);
             });
         },
 

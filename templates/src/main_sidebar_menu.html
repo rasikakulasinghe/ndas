@@ -76,8 +76,6 @@
           >{{user.get_full_name|default:user.username}}</a
         >
         <small class="text-muted">({{user.get_position_display}} - {{user.get_user_type_display|default:"User"}})</small>
-        >
-
       </div>
     </div>
 
@@ -114,7 +112,7 @@
         <li class="nav-item">
           <a
             href="{% url 'search-start' %}"
-            class="nav-link {% if request.resolver_match.url_name == 'search-start' %}active{% endif %}"
+            class="nav-link {% if request.resolver_match.url_name in 'search-start search-results' %}active{% endif %}"
           >
             <i class="nav-icon fas fa-search"></i>
             <p>Search</p>
@@ -124,7 +122,7 @@
         <li class="nav-item">
           <a
             href="{% url 'manage-patients' %}"
-            class="nav-link {% if request.resolver_match.url_name == 'manage-patients' %}active{% endif %}"
+            class="nav-link {% if 'manage-patients' in request.resolver_match.url_name %}active{% endif %}"
           >
             <i class="nav-icon fas fa-users"></i>
             <p>Patient Manager</p>
@@ -143,11 +141,11 @@
 
         <!-- Assessments -->
         <li
-          class="nav-item {% if 'assessment' in request.resolver_match.url_name %}menu-open{% endif %}"
+          class="nav-item {% if 'assessment' in request.resolver_match.url_name or 'gpa' in request.resolver_match.url_name %}menu-open{% endif %}"
         >
           <a
             href="#"
-            class="nav-link {% if 'assessment' in request.resolver_match.url_name %}active{% endif %}"
+            class="nav-link {% if 'assessment' in request.resolver_match.url_name or 'gpa' in request.resolver_match.url_name %}active{% endif %}"
           >
             <i class="nav-icon fas fa-clipboard-list"></i>
             <p>
@@ -159,7 +157,7 @@
             <li class="nav-item">
               <a
                 href="{% url 'assessment-manager' %}"
-                class="nav-link {% if 'gm' in request.resolver_match.url_name and 'assessment' in request.resolver_match.url_name %}active{% endif %}"
+                class="nav-link {% if request.resolver_match.url_name|slice:':11' == 'assessment-' %}active{% endif %}"
               >
                 <i class="far fa-circle nav-icon"></i>
                 <p>GM Assessment</p>
@@ -205,11 +203,11 @@
         </li>
 
         <li
-          class="nav-item {% if 'video' in request.resolver_match.url_name or 'attachment' in request.resolver_match.url_name or 'bookmark' in request.resolver_match.url_name %}menu-open{% endif %}"
+          class="nav-item {% if request.resolver_match.namespace == 'video' or 'attachment' in request.resolver_match.url_name or 'bookmark' in request.resolver_match.url_name %}menu-open{% endif %}"
         >
           <a
             href="#"
-            class="nav-link {% if 'video' in request.resolver_match.url_name or 'attachment' in request.resolver_match.url_name or 'bookmark' in request.resolver_match.url_name %}active{% endif %}"
+            class="nav-link {% if request.resolver_match.namespace == 'video' or 'attachment' in request.resolver_match.url_name or 'bookmark' in request.resolver_match.url_name %}active{% endif %}"
           >
             <i class="nav-icon fas fa-folder"></i>
             <p>
@@ -221,7 +219,7 @@
             <li class="nav-item">
               <a
                 href="{% url 'video:manager' %}"
-                class="nav-link {% if 'video' in request.resolver_match.url_name %}active{% endif %}"
+                class="nav-link {% if request.resolver_match.namespace == 'video' %}active{% endif %}"
               >
                 <i class="far fa-circle nav-icon"></i>
                 <p>Videos</p>
@@ -334,9 +332,9 @@
         {% endif %}
 
         {% if user_type == 'ADMIN' or is_superadmin %}
-        <li class="nav-item {% if 'admin' in request.resolver_match.url_name or request.resolver_match.namespace == 'institution' %}menu-open{% endif %}">
+        <li class="nav-item {% if 'admin' in request.resolver_match.url_name or request.resolver_match.namespace == 'institution' or request.resolver_match.url_name == 'subscription-update' %}menu-open{% endif %}">
           <a href="#"
-             class="nav-link {% if 'admin' in request.resolver_match.url_name or request.resolver_match.namespace == 'institution' %}active{% endif %}">
+             class="nav-link {% if 'admin' in request.resolver_match.url_name or request.resolver_match.namespace == 'institution' or request.resolver_match.url_name == 'subscription-update' %}active{% endif %}">
             <i class="nav-icon fas fa-shield-alt"></i>
             <p>
               Administration
@@ -354,7 +352,7 @@
             </li>
             <li class="nav-item">
               <a href="{% url 'admin-user-list' %}"
-                 class="nav-link {% if request.resolver_match.url_name == 'admin-user-list' %}active{% endif %}">
+                 class="nav-link {% if 'admin-user-' in request.resolver_match.url_name and request.resolver_match.url_name != 'admin-user-add' %}active{% endif %}">
                 <i class="far fa-circle nav-icon"></i><p>Users</p>
               </a>
             </li>
@@ -399,7 +397,7 @@
             <li class="nav-header">NETWORK</li>
             <li class="nav-item">
               <a href="{% url 'institution:institution-selector' %}"
-                 class="nav-link {% if request.resolver_match.url_name == 'institution-selector' %}active{% endif %}">
+                 class="nav-link {% if request.resolver_match.url_name in 'institution-selector superadmin-institution-edit' %}active{% endif %}">
                 <i class="far fa-circle nav-icon"></i><p>All Institutions</p>
               </a>
             </li>

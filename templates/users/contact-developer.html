@@ -1,4 +1,4 @@
-{% extends 'src/base.html' %}
+{% extends user.is_authenticated|yesno:'src/base.html,src/public_page.html' %}
 {% load static %}
 {% block title %}Contact Developer{% endblock %}
 
@@ -32,27 +32,37 @@
                         </div>
 
                         <!-- Social Media Card -->
+                        {% if developer.facebook_url or developer.twitter_url or developer.youtube_url or developer.linkedin_url %}
                         <div class="card">
                             <div class="card-header">
                                 <h3 class="card-title">Social Media</h3>
                             </div>
                             <div class="card-body">
                                 <div class="list-group list-group-flush">
-                                    <a href="{{ developer.facebook_url|default:'#' }}" target="_blank" class="list-group-item list-group-item-action">
+                                    {% if developer.facebook_url %}
+                                    <a href="{{ developer.facebook_url }}" target="_blank" rel="noopener" class="list-group-item list-group-item-action">
                                         <i class="fab fa-facebook-f text-primary mr-2"></i> Facebook
                                     </a>
-                                    <a href="{{ developer.twitter_url|default:'#' }}" target="_blank" class="list-group-item list-group-item-action">
+                                    {% endif %}
+                                    {% if developer.twitter_url %}
+                                    <a href="{{ developer.twitter_url }}" target="_blank" rel="noopener" class="list-group-item list-group-item-action">
                                         <i class="fab fa-twitter text-info mr-2"></i> Twitter
                                     </a>
-                                    <a href="{{ developer.youtube_url|default:'#' }}" target="_blank" class="list-group-item list-group-item-action">
+                                    {% endif %}
+                                    {% if developer.youtube_url %}
+                                    <a href="{{ developer.youtube_url }}" target="_blank" rel="noopener" class="list-group-item list-group-item-action">
                                         <i class="fab fa-youtube text-danger mr-2"></i> YouTube
                                     </a>
-                                    <a href="{{ developer.linkedin_url|default:'#' }}" target="_blank" class="list-group-item list-group-item-action">
+                                    {% endif %}
+                                    {% if developer.linkedin_url %}
+                                    <a href="{{ developer.linkedin_url }}" target="_blank" rel="noopener" class="list-group-item list-group-item-action">
                                         <i class="fab fa-linkedin text-primary mr-2"></i> LinkedIn
                                     </a>
+                                    {% endif %}
                                 </div>
                             </div>
                         </div>
+                        {% endif %}
                     </div>
 
                     <!-- Contact Information Card -->
@@ -65,6 +75,7 @@
                             </div>
                             <div class="card-body">
                                 <!-- Email -->
+                                {% if developer.email %}
                                 <div class="info-box mb-3">
                                     <span class="info-box-icon bg-primary elevation-1"><i class="fas fa-envelope"></i></span>
                                     <div class="info-box-content">
@@ -74,17 +85,20 @@
                                         </span>
                                     </div>
                                 </div>
+                                {% endif %}
 
                                 <!-- Mobile -->
+                                {% if developer.mobile_phone %}
                                 <div class="info-box mb-3">
                                     <span class="info-box-icon bg-success elevation-1"><i class="fas fa-mobile-alt"></i></span>
                                     <div class="info-box-content">
                                         <span class="info-box-text">Mobile Phone</span>
                                         <span class="info-box-number">
-                                            <a href="tel:{{ developer.mobile_phone|default:'+1234567890' }}" class="text-dark">{{ developer.mobile_phone|default:'+1 (234) 567-8900' }}</a>
+                                            <a href="tel:{{ developer.mobile_phone }}" class="text-dark">{{ developer.mobile_phone }}</a>
                                         </span>
                                     </div>
                                 </div>
+                                {% endif %}
 
                                 <!-- Landline -->
                                 {% if developer.landline_phone %}
@@ -138,7 +152,6 @@
                         </div>
                     </div>
                 </div>
-            </div>
             </div>
 
 {% endblock main_content %}

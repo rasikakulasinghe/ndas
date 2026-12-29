@@ -449,7 +449,7 @@
               <!-- First Page -->
               {% if bookmark_page_obj.has_previous %}
                 <li class="page-item">
-                  <a class="page-link" href="?{% for key, value in request.GET.items %}{% if key != 'page' %}{{ key }}={{ value }}&{% endif %}{% endfor %}page=1" title="First page">
+                  <a class="page-link" href="{% querystring page=1 %}" title="First page">
                     <i class="fas fa-angle-double-left"></i>
                   </a>
                 </li>
@@ -458,7 +458,7 @@
               <!-- Previous -->
               <li class="page-item {% if not bookmark_page_obj.has_previous %}disabled{% endif %}">
                 {% if bookmark_page_obj.has_previous %}
-                  <a class="page-link" href="?{% for key, value in request.GET.items %}{% if key != 'page' %}{{ key }}={{ value }}&{% endif %}{% endfor %}page={{ bookmark_page_obj.previous_page_number }}" title="Previous page">
+                  <a class="page-link" href="{% querystring page=bookmark_page_obj.previous_page_number %}" title="Previous page">
                     <i class="fas fa-angle-left"></i>
                   </a>
                 {% else %}
@@ -478,7 +478,7 @@
               <!-- Next -->
               <li class="page-item {% if not bookmark_page_obj.has_next %}disabled{% endif %}">
                 {% if bookmark_page_obj.has_next %}
-                  <a class="page-link" href="?{% for key, value in request.GET.items %}{% if key != 'page' %}{{ key }}={{ value }}&{% endif %}{% endfor %}page={{ bookmark_page_obj.next_page_number }}" title="Next page">
+                  <a class="page-link" href="{% querystring page=bookmark_page_obj.next_page_number %}" title="Next page">
                     <i class="fas fa-angle-right"></i>
                   </a>
                 {% else %}
@@ -491,7 +491,7 @@
               <!-- Last Page -->
               {% if bookmark_page_obj.has_next %}
                 <li class="page-item">
-                  <a class="page-link" href="?{% for key, value in request.GET.items %}{% if key != 'page' %}{{ key }}={{ value }}&{% endif %}{% endfor %}page={{ bookmark_page_obj.paginator.num_pages }}" title="Last page">
+                  <a class="page-link" href="{% querystring page=bookmark_page_obj.paginator.num_pages %}" title="Last page">
                     <i class="fas fa-angle-double-right"></i>
                   </a>
                 </li>
@@ -522,6 +522,8 @@
   {% if Bookmark.owner_id == request.user.id or request.user.is_superuser %}{% delete_modal Bookmark %}{% endif %}
 {% endfor %}
 
+{% endblock main_content %}
+
 {% block extra_js %}
 <script src="{% static 'js/manager.js' %}"></script>
 <script nonce="{{ request.csp_nonce }}">
@@ -539,6 +541,3 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 {% endblock extra_js %}
-
-
-{% endblock main_content %}

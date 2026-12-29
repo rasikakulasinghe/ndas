@@ -1,11 +1,7 @@
 {% for message in messages %}
 <div class="container-fluid p-0">
-    <div class="alert 
-        {% if message.tags == 'error' %}alert-danger
-        {% elif message.tags == 'warning' %}alert-warning
-        {% elif message.tags == 'success' %}alert-success
-        {% elif message.tags == 'info' %}alert-info
-        {% else %}alert-info{% endif %} alert-dismissible" role="alert">
+    {# MESSAGE_TAGS in settings turns each level into its alert-* class #}
+    <div class="alert {{ message.tags }} alert-dismissible" role="alert">
         <button type="button" class="close" data-dismiss="alert" aria-label="Close">
             <span aria-hidden="true">&times;</span>
         </button>
