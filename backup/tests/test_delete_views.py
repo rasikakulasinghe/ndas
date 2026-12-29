@@ -478,11 +478,8 @@ class BackupDeleteRateLimitTest(BackupDeleteViewTestBase):
         super().setUp()
 
     def test_sixth_delete_in_a_minute_is_rejected(self):
-        """A rate-limit breach raises `Ratelimited` (a `PermissionDenied`
-        subclass); `handle_view_errors`'s own `except PermissionDenied`
-        branch (not this view's code) turns that into a redirect to 'home'
-        -- the same accepted behavior `patient_delete` already relies on
-        (Code Map patch note), not a JSON refusal.
+        """A rate-limit breach raises `Ratelimited`, which `handle_view_errors`
+        lets through to the 429 page (F-161), not a JSON refusal.
 
         `_get_window` is pinned to one fixed future timestamp so all six
         requests share a single rate-limit window -- otherwise a run that
@@ -495,5 +492,5 @@ class BackupDeleteRateLimitTest(BackupDeleteViewTestBase):
                 response = self._delete(client, job)
                 self.assertEqual(response.status_code, 200, f"request {i + 1}")
             response = self._delete(client, jobs[5])
-        self.assertRedirects(response, reverse('home'), fetch_redirect_response=False)
+        self.assertEqual(response.status_code, 429)
         self.assertTrue(BackupJob.objects.filter(pk=jobs[5].pk).exists())

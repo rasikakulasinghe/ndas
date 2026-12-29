@@ -92,12 +92,11 @@ class PatientMoveAccessTest(TestCase):
         self.assertEqual(response.context['step'], 'preview')
 
     def test_nonexistent_patient_is_denied(self):
-        """Non-existent patient ID — handle_view_errors converts Http404 to a redirect."""
+        """Non-existent patient ID is a 404."""
         self.client.login(username='superadmin', password='testpass123')
         url = reverse('institution:superadmin-patient-move', args=[99999])
         response = self.client.get(url)
-        # handle_view_errors catches Http404 and redirects
-        self.assertIn(response.status_code, [302, 404])
+        self.assertEqual(response.status_code, 404)
 
     def test_non_superadmin_redirected(self):
         """L1: ADMIN must be redirected — 200 would mean a security bypass."""

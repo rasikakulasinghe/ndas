@@ -395,7 +395,7 @@ def patient_view(request, pk):
     warning_list = [
         f"All associated assessments ({gm_assessments_count} GMA, {hine_assessments_count} HINE, {da_assessments_count} Developmental, {cdic_record_count} CDIC, {gpa_assessments_count} GPA) will be deleted",
         f"All video files ({file_video_count}) and attachments ({file_attachment_count}) will be permanently removed",
-        "All bookmarks related to this patient will be deleted",
+        "All bookmarks of this patient and its records will be deleted",
         "This patient record will be permanently deleted from the system"
     ]
 
@@ -404,7 +404,7 @@ def patient_view(request, pk):
         "Mother Name": selected_patient.mother_name,
         "BHT": selected_patient.bht or "Not specified",
         "Gender": selected_patient.gender,
-        "Date of Birth": selected_patient.dob_tob.strftime("%b %d, %Y") if selected_patient.dob_tob else "Not specified"
+        "Date of Birth": timezone.localtime(selected_patient.dob_tob).strftime("%b %d, %Y") if selected_patient.dob_tob else "Not specified"
     }
 
     context = {
@@ -457,6 +457,7 @@ def patient_delete(request, pk):
     Returns: JSON {success: bool, message: str, redirect_url: str}
     """
     from ndas.custom_codes.delete_helpers import (
+        delete_patient,
         has_delete_permission,
         validate_can_delete,
         get_entity_display_name,
@@ -521,7 +522,7 @@ def patient_delete(request, pk):
         patient_name = get_entity_display_name(patient)
 
         # 6. Perform deletion
-        patient.delete()
+        delete_patient(patient)
 
         # 7. Audit log
         logger.info(
@@ -542,6 +543,8 @@ def patient_delete(request, pk):
             "error": "Not found",
             "message": "Patient not found."
         }, status=404)
+    except PermissionDenied:
+        raise
     except Exception as e:
         logger.exception(
             f"Deletion error: user={request.user.username}, "
@@ -979,6 +982,8 @@ def assessment_view(request, pk):
         messages.error(request, 'Assessment not found.')
         return redirect('assessment-manager')
         
+    except PermissionDenied:
+        raise
     except Exception as e:
         logger.error(f"Error viewing assessment {pk}: {str(e)}")
         messages.error(request, 'An error occurred while loading the assessment.')
@@ -1014,6 +1019,8 @@ def assessment_view_by_fileid(request, file_id):
         messages.error(request, 'Assessment not found for this video file.')
         return redirect('video:view', file_id)
         
+    except PermissionDenied:
+        raise
     except Exception as e:
         logger.error(f"Error viewing assessment by file ID {file_id}: {str(e)}")
         messages.error(request, 'An error occurred while loading the assessment.')
@@ -2463,6 +2470,8 @@ def cdic_assessment_manager(request):
         
         return render(request, "cdic_record/manager.html", context)
         
+    except PermissionDenied:
+        raise
     except Exception as e:
         logger.exception("Error loading CDIC assessment records")
         messages.error(request, "Error loading CDIC assessment records. Please try again or contact support.")
@@ -2515,6 +2524,8 @@ def cdic_assessment_manager_by_patients(request, pid):
         
         return render(request, "cdic_record/manager.html", context)
         
+    except PermissionDenied:
+        raise
     except Exception as e:
         logger.exception("Error loading CDIC assessment records for patient")
         messages.error(request, "Error loading CDIC assessment records for patient. Please try again or contact support.")
@@ -2767,6 +2778,8 @@ def hine_assessment_manager(request):
         
         return render(request, "hine/manager.html", context)
         
+    except PermissionDenied:
+        raise
     except Exception as e:
         logger.exception("Error loading HINE assessment records")
         messages.error(request, "Error loading HINE assessment records. Please try again or contact support.")
@@ -2819,6 +2832,8 @@ def hine_assessment_manager_by_patients(request, pid):
         
         return render(request, "hine/manager.html", context)
         
+    except PermissionDenied:
+        raise
     except Exception as e:
         logger.exception("Error loading HINE assessment records for patient")
         messages.error(request, "Error loading HINE assessment records for patient. Please try again or contact support.")
@@ -3094,6 +3109,8 @@ def da_assessment_manager(request):
         
         return render(request, "develop_assemnt/manager.html", context)
         
+    except PermissionDenied:
+        raise
     except Exception as e:
         logger.exception("Error loading developmental assessment records")
         messages.error(request, "Error loading developmental assessment records. Please try again or contact support.")
@@ -3155,6 +3172,8 @@ def da_assessment_manager_by_patients(request, pid):
         
         return render(request, "develop_assemnt/manager.html", context)
         
+    except PermissionDenied:
+        raise
     except Exception as e:
         logger.exception("Error loading developmental assessment records for patient")
         messages.error(request, "Error loading developmental assessment records for patient. Please try again or contact support.")

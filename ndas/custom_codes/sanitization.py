@@ -9,6 +9,8 @@ import re
 import bleach
 from pathlib import Path
 
+from ndas.custom_codes.validators import sanitize_text_input
+
 
 # Allowed HTML tags and attributes for rich text fields
 # Based on common medical/clinical documentation needs
@@ -139,8 +141,9 @@ def sanitize_plain_text(text: str, max_length: int = None) -> str:
     """
     Sanitize plain text by removing HTML tags and normalizing whitespace.
 
-    Suitable for fields that should contain only plain text (names, titles, etc.)
-    without any HTML markup.
+    Suitable for one-line fields that should contain only plain text (names,
+    titles, etc.). The result is not HTML-escaped: templates escape it when they
+    show it, so escaping here as well would show "&amp;" to the user.
 
     Args:
         text (str): Raw text to sanitize
@@ -151,7 +154,7 @@ def sanitize_plain_text(text: str, max_length: int = None) -> str:
 
     Example:
         >>> sanitize_plain_text('John <script>alert("XSS")</script> Doe')
-        'John  Doe'
+        'John Doe'
 
         >>> sanitize_plain_text('  Multiple   spaces  ')
         'Multiple spaces'
@@ -159,11 +162,7 @@ def sanitize_plain_text(text: str, max_length: int = None) -> str:
     if not text:
         return ''
 
-    # Remove all HTML tags
-    cleaned = bleach.clean(text, tags=[], strip=True)
-
-    # Normalize whitespace
-    cleaned = ' '.join(cleaned.split())
+    cleaned = ' '.join(sanitize_text_input(text).split())
 
     # Truncate if max_length specified
     if max_length and len(cleaned) > max_length:

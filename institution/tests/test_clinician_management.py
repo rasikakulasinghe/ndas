@@ -195,7 +195,7 @@ class ClinicianDeactivateTest(ClinicianMgmtTestBase):
         self.assertFalse(self.existing_clinician.is_active)
 
     def test_cannot_toggle_status_of_other_institution_user(self):
-        """AC #4: Admin cannot deactivate users from another institution (Http404 → 302 redirect)."""
+        """AC #4: Admin cannot deactivate users from another institution (404)."""
         other_user = User.objects.create_user(
             username='other_tgt', password='Testpass1!',
             first_name='Other', last_name='Target',
@@ -206,8 +206,7 @@ class ClinicianDeactivateTest(ClinicianMgmtTestBase):
         client.force_login(self.admin)
         url = reverse('institution:institution-clinician-toggle-status', args=[other_user.id])
         response = client.post(url)
-        # @handle_view_errors catches Http404 and redirects — status is 302
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 404)
         # Other institution user must remain unchanged
         other_user.refresh_from_db()
         self.assertTrue(other_user.is_active, "AC #4: Other institution user must not be deactivated")

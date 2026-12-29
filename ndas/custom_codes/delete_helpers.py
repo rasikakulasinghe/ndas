@@ -7,13 +7,26 @@ Centralized helper functions for entity deletion operations across NDAS.
 Provides consistent permission checks, business rule validation, and redirect logic.
 """
 
+import os
 from typing import Dict, Any, Optional
+from django.apps import apps
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.template.defaultfilters import filesizeformat
+from django.utils import timezone
 
 from ndas.custom_codes.choice import BackupJobStatus
 
 User = get_user_model()
+
+# Reverse relations of Patient that hold its assessments.
+PATIENT_ASSESSMENT_RELATIONS = (
+    'gm_assessments',
+    'hine_assessments',
+    'developmental_assessments',
+    'cdic_records',
+    'gpa_assessments',
+)
 
 
 def has_delete_permission(user: User, entity: Any) -> bool:
@@ -100,6 +113,26 @@ def validate_can_delete(entity: Any) -> Dict[str, Any]:
     }
 
 
+def delete_patient(patient: Any) -> None:
+    """
+    Delete a patient together with every bookmark of the patient and its records.
+
+    Bookmarks point to a type and an id, not to a foreign key, so the database
+    does not remove them with the patient.
+    """
+    from patients.models import Bookmark
+
+    with transaction.atomic():
+        for bookmark_type, (app_label, model_name) in Bookmark.MODEL_MAPPING.items():
+            if bookmark_type == 'Patient':
+                ids = [patient.pk]
+            else:
+                model = apps.get_model(app_label, model_name)
+                ids = model._base_manager.filter(patient=patient).values('pk')
+            Bookmark.objects.filter(bookmark_type=bookmark_type, object_id__in=ids).delete()
+        patient.delete()
+
+
 def get_entity_display_name(entity: Any) -> str:
     """
     Get human-readable display name for an entity.
@@ -166,7 +199,7 @@ def get_redirect_url(entity_type: str, patient_id: int = None) -> str:
         'HINEAssessment': '/manager/patient/',
         'CDICRecord': '/manager/patient/',
         'DevelopmentalAssessment': '/manager/patient/',
-        'GPARecord': '/manager/patient/',
+        'GeneralPaediatricAssessment': '/manager/patient/',
         'Attachment': '/manager/patient/',
         'Bookmark': '/manager/patient/',
         'CustomUser': '/users/admin/users/',
@@ -207,7 +240,7 @@ def get_entity_warning_items(entity: Any) -> list:
     if entity_type == 'Patient':
         # Count related records
         video_count = entity.videos.count() if hasattr(entity, 'videos') else 0
-        assessment_count = entity.assessments.count() if hasattr(entity, 'assessments') else 0
+        assessment_count = sum(getattr(entity, name).count() for name in PATIENT_ASSESSMENT_RELATIONS)
         attachment_count = entity.attachments.count() if hasattr(entity, 'attachments') else 0
         problem_count = entity.problem_list.count() if hasattr(entity, 'problem_list') else 0
 
@@ -220,12 +253,13 @@ def get_entity_warning_items(entity: Any) -> list:
             warnings.append(f"{attachment_count} attachment(s) will be deleted")
         if problem_count > 0:
             warnings.append(f"{problem_count} problem record(s) will be deleted")
+        warnings.append("All bookmarks of this patient and its records will be deleted")
 
     elif entity_type == 'Video':
         warnings.append("Video file will be permanently deleted from storage")
         warnings.append("This action cannot be undone")
 
-    elif 'Assessment' in entity_type or entity_type == 'CDICRecord' or entity_type == 'GPARecord':
+    elif 'Assessment' in entity_type or entity_type == 'CDICRecord':
         warnings.append("Assessment data will be permanently lost")
         warnings.append("This will not delete the associated patient or video")
 
@@ -294,17 +328,17 @@ def get_entity_detail_items(entity: Any) -> Dict[str, str]:
         if hasattr(entity, 'patient'):
             details['Patient'] = str(entity.patient)
 
-    elif 'Assessment' in entity_type or entity_type == 'CDICRecord' or entity_type == 'GPARecord':
+    elif 'Assessment' in entity_type or entity_type == 'CDICRecord':
         if hasattr(entity, 'patient'):
             details['Patient'] = str(entity.patient)
         if hasattr(entity, 'created_at'):
-            details['Date'] = entity.created_at.strftime('%Y-%m-%d')
+            details['Date'] = timezone.localtime(entity.created_at).strftime('%Y-%m-%d')
 
     elif entity_type == 'Attachment':
         if hasattr(entity, 'title'):
             details['Title'] = entity.title
-        if hasattr(entity, 'file'):
-            details['File'] = entity.file.name
+        if entity.attachment:
+            details['File'] = os.path.basename(entity.attachment.name)
 
     elif entity_type == 'Bookmark':
         if hasattr(entity, 'patient'):
@@ -355,6 +389,6 @@ def get_entity_detail_items(entity: Any) -> Dict[str, str]:
             elif entity.status == BackupJobStatus.COMPLETED:
                 details['Size'] = 'unavailable'
         if entity.created_at:
-            details['Created'] = entity.created_at.strftime('%Y-%m-%d %H:%M')
+            details['Created'] = timezone.localtime(entity.created_at).strftime('%Y-%m-%d %H:%M')
 
     return details

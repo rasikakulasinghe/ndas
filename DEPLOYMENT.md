@@ -259,6 +259,10 @@ source /home/username/virtualenv/ndas/3.11/bin/activate
 
 # Install requirements
 pip install -r requirements.txt
+
+# Must not report ndas.E001: without the system library libmagic, the content
+# checks of uploads pass every file. If it does, ask the host to install libmagic.
+python manage.py check --deploy
 ```
 
 ### 1.4 Setup Database and Static Files
@@ -635,6 +639,30 @@ rm -rf /home/username/ndas/media/exports
 
 Old media backups may contain copies of them too.
 
+### 1.8.3 Log Rotation
+
+In production the app does not rotate `logs/django.log` and `logs/security.log`
+itself, because several processes write them. Without this step they grow without
+limit. Create `/home/username/logrotate-ndas.conf`, with one block per app root:
+
+```
+/home/username/ndas-demo/logs/*.log {
+    daily
+    missingok
+    rotate 14
+    compress
+    delaycompress
+    notifempty
+    create 0600
+}
+```
+
+Add a cron job. If `/usr/sbin/logrotate` does not exist, ask the host for its path:
+
+```bash
+15 0 * * * /usr/sbin/logrotate -s /home/username/logrotate-ndas.status /home/username/logrotate-ndas.conf
+```
+
 ### 1.9 Caching, Sessions, and Rate Limiting Without Redis
 
 When `REDIS_URL` is unset, `ndas/settings.py` falls back to Django's
@@ -677,7 +705,7 @@ limits above.
 sudo apt update && sudo apt upgrade -y
 
 # 2. Install required packages
-sudo apt install -y python3-pip python3-venv postgresql nginx redis-server ffmpeg git
+sudo apt install -y python3-pip python3-venv postgresql nginx redis-server ffmpeg git libmagic1 logrotate
 
 # 3. Configure firewall
 sudo ufw allow OpenSSH
@@ -991,13 +1019,13 @@ python manage.py shell
     compress
     delaycompress
     notifempty
-    create 0644 www-data www-data
-    sharedscripts
-    postrotate
-        systemctl reload ndas
-    endscript
+    create 0640 www-data www-data
+    su www-data www-data
 }
 ```
+
+   The app never rotates its logs in production, and it opens the new file by
+   itself, so no reload is needed.
 
 ### Monitoring
 

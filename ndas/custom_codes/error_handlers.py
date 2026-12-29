@@ -24,8 +24,10 @@ def handle_view_errors(redirect_url=None, error_message=None, render_template=No
         - ObjectDoesNotExist: 404 errors with user-friendly message
         - ValidationError: Form validation errors
         - IntegrityError: Database constraint violations
-        - PermissionDenied: Authorization errors
         - Generic Exception: Unexpected errors
+
+    Http404, PermissionDenied and Ratelimited are not handled here: the user gets
+    the 404, 403 or 429 page.
 
     Args:
         redirect_url (str, optional): URL name to redirect to on error.
@@ -49,6 +51,12 @@ def handle_view_errors(redirect_url=None, error_message=None, render_template=No
         def wrapped_view(request, *args, **kwargs):
             try:
                 return view_func(request, *args, **kwargs)
+
+            except (Http404, PermissionDenied):
+                # Django answers these with 404 and 403, and RatelimitMiddleware
+                # with 429 (Ratelimited is a PermissionDenied). A redirect would
+                # hide a missing institution context (get_scoped_institution).
+                raise
 
             except ObjectDoesNotExist as e:
                 # Object not found - 404
@@ -100,17 +108,6 @@ def handle_view_errors(redirect_url=None, error_message=None, render_template=No
                     return redirect(redirect_url)
                 if render_template:
                     return render(request, render_template, {'error': error_msg})
-                return redirect('home')
-
-            except PermissionDenied as e:
-                # Authorization error
-                error_msg = error_message or "You don't have permission to perform this action."
-                logger.warning(
-                    f"PermissionDenied in {view_func.__name__}: {e} "
-                    f"[User: {request.user.username if request.user.is_authenticated else 'Anonymous'}, "
-                    f"Path: {request.path}]"
-                )
-                messages.error(request, error_msg)
                 return redirect('home')
 
             except Exception as e:

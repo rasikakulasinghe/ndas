@@ -622,15 +622,10 @@ def backup_download(request, pk):
     scope is the archive's own -- Story 3.1's `_history_jobs_for` scoping,
     narrowed by `_own_archive` and filtered to `status=completed`.
 
-    Deliberately undecorated by `handle_view_errors` at this level (mirrors
-    the restore views' own-upload-lookup pattern, e.g. `restore_status`/
-    `_own_upload_or_404`): `get_object_or_404` raises a plain `Http404` for a
-    wrong-status/out-of-scope/unknown pk, and `handle_view_errors`'s generic
-    `except Exception` clause would otherwise catch that `Http404` and turn
-    it into a redirect -- exactly the information leak AD-7's one-shot 404
-    is meant to avoid. The vanished-archive case is different (the row
-    itself confirms the backup is real and completed) and gets its own
-    friendly refusal below, per Design Notes.
+    A wrong-status, out-of-scope or unknown pk is a plain 404 (AD-7). The
+    vanished-archive case is different (the row itself confirms the backup is
+    real and completed) and gets its own friendly refusal below, per Design
+    Notes.
     """
     user_type = getattr(request.user, 'user_type', None)
     if user_type not in (UserType.ADMIN, UserType.SUPERADMIN):
@@ -790,10 +785,9 @@ def backup_delete(request, pk):
     Mirrors `patient_delete`'s exact contract (decorator stack, `{password}`
     JSON body, `check_password`, JSON response shape, status codes): every
     refusal this view decides for itself is a `JsonResponse`, never a
-    rendered page. Only a rate-limit breach or a genuinely unexpected error
-    reaching `handle_view_errors` is turned into a redirect -- the same
-    accepted behavior `patient_delete` already relies on, not an all-JSON
-    guarantee for every possible outcome.
+    rendered page. A rate-limit breach gets the 429 page, and an unexpected
+    error reaching `handle_view_errors` becomes a redirect, as in
+    `patient_delete` -- not an all-JSON guarantee for every possible outcome.
 
     Scoped via `_deletable_jobs_for` (institution-only -- see its docstring
     for why this isn't `_history_jobs_for` verbatim): an out-of-scope or
@@ -1206,9 +1200,8 @@ def restore_status_fragment(request, pk):
 
 # --- Story 2.2: restore preview, confirmation and cancel ---------------------
 #
-# Each view does the gate and the ownership lookup itself (so a foreign or
-# unknown upload stays a 404: `handle_view_errors` would turn Http404 into a
-# redirect) and hands the rest to a `handle_view_errors`-wrapped body.
+# Each view does the gate and the ownership lookup itself (a foreign or unknown
+# upload is a 404) and hands the rest to a `handle_view_errors`-wrapped body.
 
 
 def _redirect_to_status(upload):

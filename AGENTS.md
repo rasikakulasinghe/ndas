@@ -2,7 +2,7 @@
 
 Workflow guidance for AI agents. For project patterns and architecture, see `CLAUDE.md`.
 
-**Last Updated:** 2026-12-28
+**Last Updated:** 2026-12-29
 
 <!-- Verified 2026-12-25 against 9f30147. -->
 
@@ -50,6 +50,8 @@ Django medical system for patient records, video-based neurodevelopmental assess
 - Register a clinical model in Django admin with a class from `ndas/custom_codes/admin_mixins.py`, never plain `ModelAdmin`: `/admin/` skips `InstitutionContextMiddleware` and the app views, so institution scope, `added_by` and the file rules apply only there. Videos and attachments cannot be deleted in Django admin.
 - Login and failed-login audit rows, `UserSession` rows and `last_login_device` are written by the signal receivers in `users/middleware.py`; a view that logs them too duplicates them. Log admin changes with `UserActivityLog.ADMIN_ACTION`, not `LOGIN_SUCCESS`.
 - A view that a page polls must be listed in `BACKGROUND_VIEWS` (`users/middleware.py`), or its polls keep an unattended session signed in past the one-hour timeout.
+- `@handle_view_errors` lets `Http404`, `PermissionDenied` and `Ratelimited` through (404, 403 and 429 pages). In a view, put `except PermissionDenied: raise` before any broad `except Exception`, or a missing institution looks like an empty list.
+- App loggers write at `LOG_LEVEL` (INFO in production) to `logs/django.log`: log record ids, never names or hospital numbers.
 - `user-logout` logs out on POST only; link to it with a form and `{% csrf_token %}` (the CSRF cookie is HttpOnly, so scripts cannot read it).
 - `InstitutionScopedManager.for_institution(None)` returns ALL records — intentional Phase 1-compatibility fallback, not a bug. Don't "fix" it; call sites that must treat `None` as "nothing" use `for_institution_or_none(institution)` instead (`institution/managers.py`).
 - Any new report-download endpoint must get the job through `_owned_job()` (`reports/views.py`), which checks the user and session in the job file — a job ID alone is not access control. Do not keep ownership in the cache: without Redis each worker process has its own.

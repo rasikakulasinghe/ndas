@@ -1,0 +1,26 @@
+{% extends 'src/basic_plane.html' %}
+
+{% block title %}No Permission{% endblock title %}
+
+{% block mainbody %}
+<div class="container">
+    <div class="row justify-content-center mt-5">
+        <div class="col-md-6">
+            <div class="card card-danger">
+                <div class="card-header">
+                    <h3 class="card-title"><i class="fas fa-lock"></i> No Permission</h3>
+                </div>
+                <div class="card-body">
+                    <p class="lead">You do not have permission to open this page.</p>
+                    <p>If you need access, contact your administrator.</p>
+                    <div class="text-center mt-4">
+                        <a href="{% url 'home' %}" class="btn btn-primary">
+                            <i class="fas fa-home"></i> Go to Dashboard
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock mainbody %}

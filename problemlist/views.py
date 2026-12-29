@@ -304,13 +304,6 @@ def problem_delete(request, pk):
 
             # 5. Store info for logging and response
             problem_name = get_entity_display_name(problem)
-            problem_info = {
-                "id": problem.id,
-                "name": problem.name,
-                "patient_id": patient_id,
-                "deleted_by": request.user.username,
-                "deleted_at": timezone.now().isoformat(),
-            }
 
             # 6. Perform deletion
             problem.delete()
@@ -318,8 +311,7 @@ def problem_delete(request, pk):
             # 7. Audit log
             logger.info(
                 f"Deletion successful: user={request.user.username}, "
-                f"entity=Problem, name={problem_name}, id={pk}, "
-                f"details={problem_info}"
+                f"entity=Problem, id={pk}, patient={patient_id}"
             )
 
             # 8. Return success

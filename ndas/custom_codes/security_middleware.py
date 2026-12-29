@@ -1,16 +1,11 @@
 """
-Security middleware for additional security headers and validation.
+Security middleware for additional security headers.
 
-Provides two middleware classes:
-1. AdditionalSecurityHeadersMiddleware - Adds additional security headers to all responses
-2. SecurityHeadersValidationMiddleware - Validates required security headers are present (production only)
+ndas/tests/test_shared_code_fixes.py checks that a page has all its security headers.
 """
 
-import logging
 from django.conf import settings
 from django.utils.deprecation import MiddlewareMixin
-
-logger = logging.getLogger(__name__)
 
 
 class AdditionalSecurityHeadersMiddleware(MiddlewareMixin):
@@ -21,6 +16,7 @@ class AdditionalSecurityHeadersMiddleware(MiddlewareMixin):
     - Referrer-Policy: Controls referrer information sent with requests
     - Cross-Origin-Opener-Policy: Prevents window.opener access from cross-origin
     - X-Permitted-Cross-Domain-Policies: Restricts Flash/PDF cross-domain policies
+    - Permissions-Policy: Turns off browser features that NDAS does not use
 
     Note: Other security headers are handled by Django's SecurityMiddleware:
     - X-Content-Type-Options (SECURE_CONTENT_TYPE_NOSNIFF)
@@ -74,82 +70,9 @@ class AdditionalSecurityHeadersMiddleware(MiddlewareMixin):
                 'usb=(), '
                 'magnetometer=(), '
                 'gyroscope=(), '
-                'accelerometer=()'
-            )
-
-        return response
-
-
-class SecurityHeadersValidationMiddleware(MiddlewareMixin):
-    """
-    Middleware to validate that required security headers are present on responses.
-
-    This middleware should ONLY be enabled in production (DEBUG=False) to catch
-    configuration issues that could lead to security vulnerabilities.
-
-    Validates the presence of:
-    - X-Content-Type-Options (prevents MIME-sniffing)
-    - X-Frame-Options (prevents clickjacking)
-    - Content-Security-Policy (prevents XSS)
-    - Strict-Transport-Security (HTTPS enforcement - when SSL is enabled)
-
-    Logs warnings when required headers are missing.
-    """
-
-    # Required headers for all responses
-    REQUIRED_HEADERS = [
-        'X-Content-Type-Options',
-        'X-Frame-Options',
-        'Content-Security-Policy',
-    ]
-
-    # Required headers when SSL is enabled
-    SSL_REQUIRED_HEADERS = [
-        'Strict-Transport-Security',
-    ]
-
-    def process_response(self, request, response):
-        """
-        Validate security headers on the response.
-
-        Args:
-            request: HttpRequest object
-            response: HttpResponse object
-
-        Returns:
-            HttpResponse (unchanged - only logs warnings)
-        """
-        # Only validate in production
-        if settings.DEBUG:
-            return response
-
-        # Skip validation for specific paths (static files, media, admin)
-        if any(request.path.startswith(path) for path in ['/static/', '/media/', '/admin/']):
-            return response
-
-        # Skip validation for non-HTML responses
-        content_type = response.get('Content-Type', '')
-        if not content_type.startswith('text/html'):
-            return response
-
-        # Check required headers
-        missing_headers = []
-        for header in self.REQUIRED_HEADERS:
-            if header not in response:
-                missing_headers.append(header)
-
-        # Check SSL-required headers if SSL is enabled
-        if getattr(settings, 'SECURE_SSL_REDIRECT', False):
-            for header in self.SSL_REQUIRED_HEADERS:
-                if header not in response:
-                    missing_headers.append(header)
-
-        # Log warnings for missing headers
-        if missing_headers:
-            logger.warning(
-                f"Security headers missing on {request.path}: {', '.join(missing_headers)}. "
-                f"Request: {request.method} {request.path}, "
-                f"User: {request.user.username if request.user.is_authenticated else 'Anonymous'}"
+                'accelerometer=(), '
+                'display-capture=(), '
+                'fullscreen=(self)'
             )
 
         return response

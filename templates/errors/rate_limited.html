@@ -3,7 +3,7 @@
 
 {% block title %}Rate Limit Exceeded | NDAS{% endblock %}
 
-{% block content %}
+{% block mainbody %}
 <div class="container">
     <div class="row justify-content-center mt-5">
         <div class="col-md-6">
@@ -13,20 +13,20 @@
                 </div>
                 <div class="card-body">
                     <p class="lead">You have made too many requests. Please wait a moment before trying again.</p>
-                    <p>For your security, we limit the number of login attempts to prevent brute force attacks.</p>
+                    <p>To protect patient data, NDAS limits how often some actions can be done.</p>
 
                     <div class="alert alert-info">
                         <strong><i class="fas fa-info-circle"></i> What can I do?</strong>
                         <ul class="mb-0 mt-2">
-                            <li>Wait for a few minutes before attempting again</li>
-                            <li>Make sure you're entering the correct username and password</li>
+                            <li>Wait for a few minutes, then try again</li>
+                            <li>If you were signing in, check your username and password first</li>
                             <li>Contact support if you believe this is an error</li>
                         </ul>
                     </div>
 
                     <div class="text-center mt-4">
-                        <a href="{% url 'user-login' %}" class="btn btn-primary">
-                            <i class="fas fa-arrow-left"></i> Back to Login
+                        <a href="{% url 'home' %}" class="btn btn-primary">
+                            <i class="fas fa-home"></i> Go to Dashboard
                         </a>
                     </div>
                 </div>

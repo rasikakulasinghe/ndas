@@ -13,8 +13,11 @@ def handler404(request, exception):
 def handler500(request):
     """
     Custom 500 error handler for server errors
+
+    Rendered without the request: the context processors need the user and the
+    database, and either may be what failed.
     """
-    return render(request, '500.html', status=500)
+    return render(None, '500.html', status=500)
 
 
 def handler_rate_limited(request, exception=None):

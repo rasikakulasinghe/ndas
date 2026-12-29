@@ -16,7 +16,7 @@ from django.utils import timezone
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.urls import reverse
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 
 from institution.media_move import rehome_if_moved
 from patients.models import Bookmark, Patient
@@ -432,6 +432,8 @@ def video_delete_confirm(request, video_id):
 
         return render(request, "video/delete-confirm.html", context)
 
+    except (Http404, PermissionDenied):
+        raise
     except Exception as e:
         logger.error(f"Error in video_delete_confirm: {str(e)}")
         messages.error(request, "An error occurred while loading the video.")
@@ -454,7 +456,6 @@ def video_delete(request, video_id):
     from ndas.custom_codes.delete_helpers import (
         has_delete_permission,
         validate_can_delete,
-        get_entity_display_name,
         get_redirect_url
     )
 
@@ -513,7 +514,6 @@ def video_delete(request, video_id):
             }, status=400)
 
         # 5. Store info for logging and response
-        video_name = get_entity_display_name(video)
         video_title = video.title or 'Unknown'
 
         # 6. Delete the row first; remove the stored file only after commit,
@@ -538,7 +538,7 @@ def video_delete(request, video_id):
         # 8. Audit log
         logger.info(
             f"Deletion successful: user={request.user.username}, "
-            f"entity=Video, name={video_name}, id={video_id}"
+            f"entity=Video, id={video_id}"
         )
 
         # 9. Return success
@@ -554,6 +554,8 @@ def video_delete(request, video_id):
             "error": "Not found",
             "message": "Video not found."
         }, status=404)
+    except PermissionDenied:
+        raise
     except Exception as e:
         logger.error(
             f"Deletion error: user={request.user.username}, "

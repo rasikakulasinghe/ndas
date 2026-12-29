@@ -9,9 +9,24 @@ from django.core.validators import RegexValidator
 from django.utils import timezone
 
 
+# HTML tags that sanitize_text_input() removes. Only these names, and only when
+# the rest is empty or name=value attributes, so that clinical text between "<"
+# and ">" ("CRP <ULN, WBC >11") is never taken for a tag. Words that a note may
+# hold in angle brackets (<time>, <address>, <output>) are left out on purpose.
+_HTML_TAG_RE = re.compile(
+    r"</?(?:a|b|i|u|s|p|br|hr|em|strong|span|div|h[1-6]|ul|ol|li|table|thead|tbody"
+    r"|tfoot|tr|td|th|img|svg|iframe|script|style|embed|blockquote|pre|font|sub|sup)"
+    r"(?:[\s/]+[^\s=<>\"'/]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s\"'<>]+))*"
+    r"\s*/?>",
+    re.IGNORECASE,
+)
+
+
 def sanitize_text_input(value):
     """
     Sanitize text input to prevent XSS attacks while preserving medical notation.
+
+    The result is plain text, not HTML: templates escape it when they show it.
 
     Security measures:
     - Removes HTML tags and script elements
@@ -29,9 +44,11 @@ def sanitize_text_input(value):
         >>> sanitize_text_input("Temperature > 38°C")
         "Temperature > 38°C"
         >>> sanitize_text_input("<script>alert('xss')</script>Test")
-        "alert('xss')Test"
+        "Test"
         >>> sanitize_text_input("BP < 120/80 mmHg")
         "BP < 120/80 mmHg"
+        >>> sanitize_text_input("CRP <ULN, WBC >11")
+        "CRP <ULN, WBC >11"
     """
     if not value:
         return value
@@ -72,10 +89,11 @@ def sanitize_text_input(value):
     # "data:") is not treated as the "data" protocol, and a `(?=\S)` lookahead so
     # "Data: BP 120/80" / "Investigation data: pending" (colon-then-space, the
     # normal English label pattern) are left untouched — a real dangerous URI
-    # never has whitespace immediately after its scheme's colon.
+    # never has whitespace immediately after its scheme's colon. "data:" must also
+    # start a real data URI (a media type), or "Lab data:pending" loses a word.
     text = re.sub(
         r"\bj\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:(?=\S)"
-        r"|\bd\s*a\s*t\s*a\s*:(?=\S)"
+        r"|\bd\s*a\s*t\s*a\s*:(?=(?:text|image|audio|video|font|application)/|[;,]\S)"
         r"|\bv\s*b\s*s\s*c\s*r\s*i\s*p\s*t\s*:(?=\S)",
         "",
         text,
@@ -83,9 +101,7 @@ def sanitize_text_input(value):
     )
 
     # Remove HTML tags while preserving content
-    # This regex preserves medical notation like "< 5" or "> 38"
-    # by only matching tags that start with < followed by a letter
-    text = re.sub(r"<(/)?([a-zA-Z][a-zA-Z0-9]*)[^>]*>", "", text)
+    text = _HTML_TAG_RE.sub("", text)
 
     # Disarm event handlers (onclick, onload, onerror, etc.) in any tag the strip
     # above left behind: an unclosed one, or one it reassembled ("<<b>img ...>").

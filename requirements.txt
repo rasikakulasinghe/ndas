@@ -24,7 +24,6 @@ decorator==4.4.2
 # compatible) without jumping to 5.3+. Revisit once the host offers 3.12+.
 Django~=5.2.0
 django-cleanup==7.0.0
-django-permissions-policy==4.20.0
 django-ratelimit==4.1.0
 django-richtextfield==1.6.2
 django-user-agents==0.4.0

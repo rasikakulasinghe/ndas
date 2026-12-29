@@ -2,7 +2,7 @@
 
 Guidance for Claude Code (claude.ai/code) working in this repository.
 
-**Last Updated:** 2026-12-28
+**Last Updated:** 2026-12-29
 
 @AGENTS.md
 
@@ -50,7 +50,7 @@ class MyModel(TimeStampedModel, UserTrackingMixin):
 | `Custom_abstract_class.py` | Base models (TimeStampedModel, UserTrackingMixin) |
 | `choice.py` | All TextChoices for dropdowns |
 | `validators.py` | Field validators, `sanitize_text_input()`, `sanitize_filename()` |
-| `sanitization.py` | HTML sanitization with bleach (`sanitize_html()`, `sanitize_plain_text()`) |
+| `sanitization.py` | `sanitize_html()` for rich HTML (bleach), `sanitize_plain_text()` for one-line text |
 | `custom_methods.py` | Utilities: `getCountZeroIfNone()`, `calculate_age_string()`, `extract_video_metadata()` |
 | `ndas_enums.py` | Enumerations (e.g., `PtStatus`) |
 | `admin_mixins.py` | Base classes for Django admin pages of clinical records (author, institution, file rules) |
@@ -132,12 +132,11 @@ patient.apgar_5          # NOT apgar_5_min
 14. InstitutionContextMiddleware (custom - sets `request.institution`)
 15. RestoreWriteGuardMiddleware (custom - refuses clinical writes during a full restore)
 16. RatelimitMiddleware (turns `Ratelimited` into the 429 page)
-17. SecurityHeadersValidationMiddleware (production only)
 
 ### Security Features
 
 - **Rate Limiting**: `@ratelimit` on views across all 8 apps (patients, backup, reports, users, video, referral, problemlist, institution); typical CRUD rates are 10/min create/edit, 5/min delete, with higher limits on read-only/polling endpoints
-- **Input Sanitization**: `sanitize_text_input()` removes XSS, preserves medical notation
+- **Input Sanitization**: `sanitize_text_input()` removes HTML tags and keeps clinical text such as `CRP <ULN, WBC >11`. The result is plain text: let templates escape it, and use `sanitize_html()` only for a field that a page shows as HTML
 - **File Validation**: MIME type checking via python-magic, size limits enforced
 - **Backup Integrity**: `backup:backup-download` re-verifies the archive's SHA-256 against `BackupJob.archive_checksum` before streaming, refusing a corrupted archive rather than serving it
 - **HTTP Methods**: `@require_GET`, `@require_http_methods(["GET", "POST"])`

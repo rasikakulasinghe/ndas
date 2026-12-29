@@ -190,6 +190,9 @@
                         case 404:
                             errorMessage = 'Record not found. It may have already been deleted.';
                             break;
+                        case 429:
+                            errorMessage = 'Too many requests. Please wait a moment and try again.';
+                            break;
                         case 500:
                             errorMessage = 'Server error occurred. Please try again later.';
                             break;

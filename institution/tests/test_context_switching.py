@@ -93,8 +93,7 @@ class ContextSwitchingTest(TestCase):
         url = reverse('institution:institution-switch', args=[inactive.pk])
         self.client.login(username='superadmin', password='testpass123')
         response = self.client.post(url)
-        self.assertEqual(response.status_code, 302,
-            "Switching to inactive institution should redirect (handle_view_errors wraps 404)")
+        self.assertEqual(response.status_code, 404)
         # Critical: session must NOT be updated to an inactive institution
         self.assertNotEqual(
             self.client.session.get('active_institution_id'), inactive.pk,
@@ -118,8 +117,7 @@ class ContextSwitchingTest(TestCase):
         url = reverse('institution:institution-switch', args=[99999])
         self.client.login(username='superadmin', password='testpass123')
         response = self.client.post(url)
-        self.assertEqual(response.status_code, 302,
-            "Non-existent institution should redirect (handle_view_errors wraps 404)")
+        self.assertEqual(response.status_code, 404)
         self.assertIsNone(
             self.client.session.get('active_institution_id'),
             "Session must not be set for a non-existent institution"

@@ -34,7 +34,6 @@ from ndas.custom_codes.choice import (
     DX_CONCLUTION,
 )
 from ndas.custom_codes.sanitization import (
-    sanitize_html,
     sanitize_plain_text,
     sanitize_filename,
 )
@@ -598,12 +597,8 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
         return ofc
 
     def clean_resustn_note(self):
-        """Sanitize resuscitation notes (allows safe HTML)"""
-        resustn_note = self.cleaned_data.get("resustn_note")
-        if resustn_note:
-            # Sanitize HTML to prevent XSS while allowing safe formatting
-            resustn_note = sanitize_html(resustn_note, strip=True)
-        return resustn_note
+        """Plain text: the pages escape it, so `<` and `&` stay as typed"""
+        return sanitize_text_input(self.cleaned_data.get("resustn_note"))
 
     def clean(self):
         """Cross-field validation"""

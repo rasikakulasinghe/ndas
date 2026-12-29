@@ -141,12 +141,11 @@ class VideoAddViewTest(VideoTestBase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
-    def test_add_get_with_invalid_patient_redirects(self):
-        # @handle_view_errors catches Http404 and redirects rather than propagating 404
+    def test_add_get_with_invalid_patient_is_404(self):
         self.client.force_login(self.staff_user)
         url = reverse('video:add', kwargs={'patient_id': 99999})
         response = self.client.get(url)
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 404)
 
     def test_add_redirects_unauthenticated(self):
         url = reverse('video:add', kwargs={'patient_id': self.patient.pk})
@@ -273,12 +272,11 @@ class VideoEditViewTest(VideoTestBase):
         self.assertEqual(self.video.title, 'Updated Title 001')
         self.assertTrue(self.video.video_file.name)  # file reference preserved
 
-    def test_edit_nonexistent_video_redirects(self):
-        # @handle_view_errors catches Http404 and redirects rather than propagating 404
+    def test_edit_nonexistent_video_is_404(self):
         self.client.force_login(self.staff_user)
         url = reverse('video:edit', kwargs={'video_id': 99999})
         response = self.client.get(url)
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 404)
 
     def test_edit_redirects_unauthenticated(self):
         url = reverse('video:edit', kwargs={'video_id': self.video.pk})

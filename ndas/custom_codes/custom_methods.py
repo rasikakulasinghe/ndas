@@ -622,7 +622,9 @@ def calculate_age_string(start_date, end_date, format_type="detailed"):
             return plural(months, "month")
         elif days == 0 and weeks > 0:
             return f"{plural(months, 'month')} and {plural(weeks, 'week')}"
-        return f"{plural(months, 'month')} and {plural(days, 'day')}"
+        elif weeks == 0:
+            return f"{plural(months, 'month')} and {plural(days, 'day')}"
+        return f"{plural(months, 'month')}, {plural(weeks, 'week')} and {plural(days, 'day')}"
 
     # One year or more
     else:

@@ -19,7 +19,7 @@ Middleware runs in this order (`ndas/settings.py`). Do not reorder it.
 | 1 | `SecurityMiddleware` | HTTPS redirect, HSTS, nosniff |
 | 2 | `WhiteNoiseMiddleware` | Static files |
 | 3 | `CSPMiddleware` | Content Security Policy and script nonce; skips `/admin/` |
-| 4 | `AdditionalSecurityHeadersMiddleware` | Referrer, opener, cross-domain and permissions headers |
+| 4 | `AdditionalSecurityHeadersMiddleware` | Referrer, opener, cross-domain and permissions headers (the only source of `Permissions-Policy`) |
 | 5–8 | Session, Common, CSRF, Authentication | Django defaults |
 | 9 | `UserActivityMiddleware` | Ends a session after `SESSION_COOKIE_AGE` without user activity; polls (`BACKGROUND_VIEWS`) do not count. Updates `UserSession.last_activity`, at most once a minute. Turns a redirect of an HTMX request into `HX-Redirect` |
 | 10–12 | Messages, XFrameOptions, UserAgent | Flash messages, `DENY` framing (PDFs from `/media/` set `SAMEORIGIN`), device parsing |
@@ -27,7 +27,6 @@ Middleware runs in this order (`ndas/settings.py`). Do not reorder it.
 | 14 | `InstitutionContextMiddleware` | Sets `request.institution`; enforces access and subscription |
 | 15 | `RestoreWriteGuardMiddleware` | Refuses clinical writes (503) while a full restore of that institution is pending or running |
 | 16 | `RatelimitMiddleware` | Turns a rate-limit refusal into the 429 page |
-| 17 | `SecurityHeadersValidationMiddleware` | Production only; logs missing headers |
 
 ```mermaid
 flowchart TD
@@ -50,7 +49,7 @@ flowchart TD
 
 `GRACE` counts as `EXPIRED` from the day after `grace_period_end`; without a date it does not end. A super admin can change any institution under `/institution/`, so the restore write guard ignores the active institution there. `/media/` is exempt; `protected_media_view` repeats the access check and answers 403 instead of logging the user out.
 
-The order of `@ratelimit` and `@handle_view_errors` changes the result of a refusal. With `@ratelimit` outside, the user gets the 429 page. With `@handle_view_errors` outside, as in adding, editing and deleting patients and videos, the refusal becomes a redirect with an error message.
+A rate-limit refusal gives the 429 page, whatever the order of `@ratelimit` and `@handle_view_errors`: the decorator lets `Http404`, `PermissionDenied` and `Ratelimited` through.
 
 ## Shared code: `ndas/custom_codes/`
 
@@ -60,12 +59,13 @@ The order of `@ratelimit` and `@handle_view_errors` changes the result of a refu
 | `choice.py` | Every choice list and status enum |
 | `custom_methods.py` | `get_scoped_institution`, `institution_scope`, `visible_bookmarks`, `get_ip_address`, `calculate_age_string`, `getPatientList`, dashboard statistics, `escape_excel_row`, video metadata extraction |
 | `validators.py` | Field and file validators, text sanitizing, institution-partitioned upload paths |
-| `sanitization.py` | Bleach-based HTML and plain-text cleaning |
-| `delete_helpers.py` | Delete permission, business rules, modal content, redirect targets |
+| `sanitization.py` | Bleach-based HTML cleaning, one-line plain text |
+| `text_repair.py` | One-time repair of text stored HTML-escaped; used by three migrations |
+| `delete_helpers.py` | Delete permission, business rules, modal content, redirect targets, `delete_patient` (also removes the bookmarks) |
 | `error_handlers.py` | `handle_view_errors`, `log_and_suppress` |
 | `admin_mixins.py` | Base classes for Django admin pages of clinical records: author fields, institution limit, file rules |
 | `detached.py` | `launch_manage_command` |
-| `security_middleware.py` | The two header middlewares |
+| `security_middleware.py` | The header middleware |
 | `ndas_enums.py` | `PtStatus` patient filters |
 
 ## Applications
@@ -137,12 +137,12 @@ Rights depend on role, institution and `added_by`; `is_staff` only opens Django 
 | Stolen or idle session | HttpOnly, SameSite=Lax cookies; one hour without user activity ends it, although pages poll; ends with the browser; user can end sessions |
 | Cross-institution access | AD-102, AD-103, AD-104, with isolation tests in `institution`, `patients`, `reports` and `referral` |
 | Cross-site scripting | Template escaping, input sanitizing, nonce-only scripts |
-| Malicious files | Extension, size and content-type checks. No virus scan; files marked `infected` are refused |
+| Malicious files | Extension, size and content-type checks; `check --deploy` fails without libmagic (`ndas/checks.py`). No virus scan; files marked `infected` are refused |
 | Formula injection | `escape_excel_row` |
 | Request floods | `django-ratelimit`, counted in the default cache |
 | Spoofed client IP | `get_ip_address` trusts only `CLIENT_IP_META_KEY`, then `REMOTE_ADDR` |
 
-Audit trails: `UserActivityLog` (logins, failed logins, logouts and admin actions; deleted after 90 days), `InstitutionSwitchLog`, `PatientMoveLog`, `BackupJob.restore_audit`, and log lines for every deletion. A deletion log line includes the patient's names and BHT, so `logs/` holds patient data and needs the same protection as the database.
+Audit trails: `UserActivityLog` (logins, failed logins, logouts and admin actions; deleted after 90 days), `InstitutionSwitchLog`, `PatientMoveLog`, `BackupJob.restore_audit`, and log lines for every deletion. Log lines hold record ids, but file names and error texts can name a patient, so `logs/` needs the same protection as the database.
 
 ### Upload limits
 

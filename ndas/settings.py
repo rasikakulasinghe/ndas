@@ -50,7 +50,6 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'django_cleanup.apps.CleanupConfig',
     'csp',  # Content Security Policy
-    'django_permissions_policy',
     'django_user_agents',
     'ndas',  # Core NDAS app (for template tags)
     'institution.apps.InstitutionConfig',
@@ -84,10 +83,6 @@ MIDDLEWARE = [
     # (RATELIMIT_VIEW) without changing the order of the security stack above.
     'django_ratelimit.middleware.RatelimitMiddleware',
 ]
-
-if not DEBUG:
-    # Add security headers validation middleware in production only
-    MIDDLEWARE.append('ndas.custom_codes.security_middleware.SecurityHeadersValidationMiddleware')
 
 ROOT_URLCONF = 'ndas.urls'
 
@@ -281,7 +276,19 @@ ADMIN_INDEX_TITLE = "Welcome to NDAs"
 # LOG_LEVEL is independent of DEBUG so a public site (e.g. demo.ndas.lk) can run
 # DEBUG=False (no stack traces/source shown to visitors) while still writing
 # verbose DEBUG-level detail to logs/django.log for troubleshooting.
+# It applies to Django and to the apps below; other packages log from WARNING up.
 LOG_LEVEL = config('LOG_LEVEL', default='DEBUG' if DEBUG else 'INFO').upper()
+
+# In production several processes (web workers, detached manage.py commands) write
+# the same files, so none of them may rotate: logrotate does it (DEPLOYMENT.md),
+# and WatchedFileHandler then opens the new file. Development has one process.
+_LOG_FILE_OPTIONS = {
+    'class': 'logging.handlers.RotatingFileHandler',
+    'maxBytes': 1024*1024*15,  # 15MB
+    'backupCount': 10,
+} if DEBUG else {
+    'class': 'logging.handlers.WatchedFileHandler',
+}
 
 # `runserver`'s autoreloader (StatReloader) re-execs manage.py in a child process
 # (env RUN_MAIN='true') and keeps the original process alive as a file-watcher that
@@ -323,18 +330,14 @@ LOGGING = {
         **({} if _IS_RUNSERVER_RELOADER_WATCHER else {
             'file': {
                 'level': LOG_LEVEL,
-                'class': 'logging.handlers.RotatingFileHandler',
+                **_LOG_FILE_OPTIONS,
                 'filename': BASE_DIR / 'logs' / 'django.log',
-                'maxBytes': 1024*1024*15,  # 15MB
-                'backupCount': 10,
                 'formatter': 'verbose',
             },
             'security_file': {
                 'level': 'INFO',
-                'class': 'logging.handlers.RotatingFileHandler',
+                **_LOG_FILE_OPTIONS,
                 'filename': BASE_DIR / 'logs' / 'security.log',
-                'maxBytes': 1024*1024*15,  # 15MB
-                'backupCount': 10,
                 'formatter': 'verbose',
             },
         }),
@@ -358,8 +361,15 @@ LOGGING = {
                 ['file', 'console'] if DEBUG else ['file']
             ),
             'level': LOG_LEVEL,
-            'propagate': True,
+            # Root has the same handlers: propagating writes every line twice.
+            'propagate': False,
         },
+        # Only a level: the lines propagate to the handlers of root, whose own
+        # WARNING level does not filter them.
+        **{app: {'level': LOG_LEVEL} for app in (
+            'backup', 'institution', 'ndas', 'patients', 'problemlist',
+            'referral', 'reports', 'users', 'video',
+        )},
         # django.security.restore / django.security.backup (see backup/views.py,
         # backup/restore_validation.py) are deliberately left unconfigured here:
         # with no handlers of their own, they propagate to this parent logger's
@@ -441,18 +451,6 @@ else:
     CSP_OBJECT_SRC = ("'none'",)
     CSP_BASE_URI = ("'self'",)
     CSP_FORM_ACTION = ("'self'",)
-
-# Permissions Policy - Control browser features
-PERMISSIONS_POLICY = {
-    "accelerometer": [],
-    "camera": [],
-    "display-capture": [],
-    "fullscreen": ["self"],
-    "geolocation": [],
-    "microphone": [],
-    "payment": [],
-    "usb": [],
-}
 
 # Cookie Security
 SESSION_COOKIE_HTTPONLY = True

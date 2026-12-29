@@ -232,14 +232,11 @@ class PatientEditViewTest(PatientTestBase):
         response = self.client.post(url, data)
         self.assertEqual(response.status_code, 200)
 
-    def test_edit_nonexistent_patient_redirects(self):
-        # @handle_view_errors(redirect_url='manage-patients') catches Http404
-        # and redirects rather than propagating 404 to the client.
+    def test_edit_nonexistent_patient_is_404(self):
         self.client.force_login(self.staff_user)
         url = reverse('edit-patient', kwargs={'pk': 99999})
         response = self.client.get(url)
-        self.assertEqual(response.status_code, 302)
-        self.assertIn('manage', response.url)
+        self.assertEqual(response.status_code, 404)
 
     def test_edit_redirects_unauthenticated(self):
         url = reverse('edit-patient', kwargs={'pk': self.patient.pk})
@@ -325,7 +322,7 @@ class PatientDeleteViewTest(PatientTestBase):
 
     def test_delete_nonexistent_patient_comment_corrected(self):
         # Confirms that the inner except Http404 handler in patient_delete
-        # returns 404 JSON — NOT a redirect from @handle_view_errors.
+        # returns 404 JSON, not the 404 page.
         self.client.force_login(self.superuser)
         self._select_institution()
         url = reverse('delete-patient', kwargs={'pk': 99999})

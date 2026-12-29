@@ -9,10 +9,10 @@ from django.utils import timezone
 import logging
 from .models import Video
 from ndas.custom_codes.sanitization import (
-    sanitize_html,
     sanitize_plain_text,
     sanitize_filename,
 )
+from ndas.custom_codes.validators import sanitize_text_input
 
 logger = logging.getLogger(__name__)
 
@@ -167,7 +167,7 @@ class VideoForm(forms.ModelForm):
 
                 logger.info(
                     f"Video file validated - MIME type: {detected_mime}, "
-                    f"Filename: {video_file.name}, Size: {video_file.size} bytes"
+                    f"Size: {video_file.size} bytes"
                 )
 
             except ImportError:
@@ -221,12 +221,8 @@ class VideoForm(forms.ModelForm):
         return title
 
     def clean_description(self):
-        """Sanitize video description"""
-        description = self.cleaned_data.get('description')
-        if description:
-            # Sanitize HTML to prevent XSS while allowing safe formatting
-            description = sanitize_html(description, strip=True)
-        return description
+        """Plain text: the pages escape it, so `<` and `&` stay as typed"""
+        return sanitize_text_input(self.cleaned_data.get('description'))
 
     def is_duplicate(self):
         """True if another video has the same patient, title and recording time."""

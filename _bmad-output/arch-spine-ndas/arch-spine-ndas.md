@@ -221,7 +221,7 @@ All entries are `[ADOPTED]`: the code already follows them, except where [Open q
 ### AD-113 — Free text is neutralized at input and at each output format
 - **Binds:** forms, Excel and PDF generators
 - **Prevents:** stored XSS and live formulas in exported sheets.
-- **Rule:** Forms use `sanitize_text_input()`; rich HTML uses `sanitize_html()`. Excel rows pass through `escape_excel_row()`. ReportLab text is escaped before it becomes a `Paragraph`. Attachments are checked by content type, not extension alone.
+- **Rule:** Forms use `sanitize_text_input()`, which stores plain text that templates escape; only a field shown as HTML uses `sanitize_html()`. Excel rows pass through `escape_excel_row()`. ReportLab text is escaped before it becomes a `Paragraph`. Attachments are checked by content type, not extension alone.
 
 ### AD-114 — UI framework is frozen at Bootstrap 4.6 and AdminLTE 3.2
 - **Binds:** all UI
@@ -234,7 +234,7 @@ All entries are `[ADOPTED]`: the code already follows them, except where [Open q
 |---|---|
 | Views | Function-based. `@login_required(login_url="user-login")`, a method guard, `@ratelimit`, then optionally `@handle_view_errors` |
 | Lookups | `get_object_or_404` on an already scoped queryset, so another institution's record looks like a missing one |
-| `handle_view_errors` and 404 | The decorator also catches `Http404` and turns it into a redirect. Where a real 404 matters, do the lookup in an undecorated view and wrap the body (pattern in `backup/views.py`) |
+| `handle_view_errors` | `Http404`, `PermissionDenied` and `Ratelimited` pass through to the 404, 403 and 429 pages. Other errors become a message and a redirect |
 | Template names | `manager.html` list, `add.html`, `edit.html`, `view.html`; fragments in `partials/` or prefixed with `_` |
 | URL names | Older apps use flat names (`view-patient`). `video`, `referral`, `reports`, `backup` and `institution` are namespaced. Use a namespace in new apps |
 | Choices | `ndas/custom_codes/choice.py`, never inline |
@@ -259,7 +259,7 @@ Versions come from `requirements.txt`, the installed environment and the vendore
 | Database | SQLite, or PostgreSQL 12+ | PostgreSQL driver is **not** in `requirements.txt` |
 | Cache | LocMem, or Redis | Redis client is **not** in `requirements.txt` |
 | Static files | WhiteNoise | 6.9.0 |
-| Security | django-csp / django-ratelimit / django-permissions-policy / bleach | 3.8 / 4.1.0 / 4.20.0 / 6.3.0 |
+| Security | django-csp / django-ratelimit / bleach | 3.8 / 4.1.0 / 6.3.0 |
 | Files | python-magic / django-cleanup / Pillow | 0.4.27 / 7.0.0 / 11.3.0 |
 | Reports | ReportLab / openpyxl | 4.4.3 / 3.1.5 |
 | Video metadata | moviepy, with optional system `ffprobe` | 2.2.1 |
@@ -335,7 +335,7 @@ Full steps are in [DEPLOYMENT.md](../../DEPLOYMENT.md). The settings that change
 |---|---|
 | Scheduled jobs | `sweep_stale_jobs` every 15 min, `purge_report_files` hourly, `clearsessions` and `purge_user_activity` daily, database copy daily |
 | Backups | Cron database copies for disaster recovery; the in-app backup for admin export and restore. The in-app archive leaves out users, institutions and bookmarks |
-| Retention | Reports 24 h. In-app backup archives stay until someone deletes them. Logs rotate at 15 MB with 10 kept |
+| Retention | Reports 24 h. In-app backup archives stay until someone deletes them. In production logrotate rotates the logs (`DEPLOYMENT.md`); in development they rotate at 15 MB with 10 kept |
 | Tests | About 1,600 test methods, more than 750 of them in `backup`. Run by hand, one run at a time |
 | Monitoring | Log files only. No error tracker, metrics or health endpoint |
 | Metered services | None; SMTP is the only external dependency |
