@@ -935,7 +935,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: An administrator may believe backups or error tracking are on. MySQL is offered but cannot work.
   - Fix: Delete or mark the unused names; add the `MULTI_INSTITUTION_ENABLED` group.
   - Severity: medium. Story: CR-13. Source: 09.31, 09.43, 09.44, 09.47.
-- [ ] [Review][Patch] **F-185** A test will start to fail on 2 January 2027 [patients/tests/test_models.py:47-63]
+- [x] [Review][Patch] **F-185** A test will start to fail on 2 January 2027 [patients/tests/test_models.py:47-63]
   - Location: `patients/tests/test_models.py:47-63`
   - Problem: It uses fixed 2026 dates with a birth date of today minus 365 days.
   - Fix: Build the dates from the birth date.

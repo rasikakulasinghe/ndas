@@ -56,12 +56,12 @@ class PatientGetRCTest(TestCase):
 
     def test_getrc_uses_most_recent_hine_score_not_oldest(self):
         """
-        With HINE records on 2026-01-01 (score=50) and 2026-06-01 (score=75),
+        With an older HINE record (score=50) and a newer one (score=75),
         getRC's physiotherapy-indication check must use the newest score (75),
         not the oldest (50).
         """
-        older = timezone.make_aware(timezone.datetime(2026, 1, 1))
-        newer = timezone.make_aware(timezone.datetime(2026, 6, 1))
+        older = self.patient.dob_tob + timezone.timedelta(days=30)
+        newer = self.patient.dob_tob + timezone.timedelta(days=180)
 
         # Make isLastGMANormal False so is_pt_indicated's display actually
         # depends on last_hine_score (otherwise the GMA-normal short-circuit
