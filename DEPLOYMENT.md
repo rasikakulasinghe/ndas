@@ -300,7 +300,9 @@ if [ -d /home/username/ndas/.env_backups ]; then   # old .env copies made by swi
   chmod 700 /home/username/ndas/.env_backups
   find /home/username/ndas/.env_backups -type f -exec chmod 600 {} +
 fi
-mkdir -p /home/username/backups && chmod 700 /home/username/backups   # used by the cron jobs in 1.8
+# Used by the cron jobs in 1.8, which fail if their folder is missing
+mkdir -p /home/username/backups/ndas-demo /home/username/backups/ndas-live
+chmod 700 /home/username/backups /home/username/backups/ndas-demo /home/username/backups/ndas-live
 
 # Public: Apache must be able to read the static files
 chmod -R u=rwX,go=rX /home/username/public_html/yourdomain.com/static
@@ -426,8 +428,7 @@ python -c "from django.core.management.utils import get_random_secret_key; print
 pick a quiet time and tell the users.
 
 **3. Stop the app** ("Setup Python App" → Stop) so that no upload is lost.
-Then copy the database and archive the old media folder. `deploy.sh backup` does
-not include media that is still in `public_html`. The archive needs as much free
+Then copy the database and archive the old media folder. The archive needs as much free
 disk space as the media folder:
 
 ```bash
@@ -1203,6 +1204,44 @@ python manage.py check --deploy
 # 11. Once only, when upgrading from a version that kept generated reports under
 #     MEDIA_ROOT: delete the old patient files (see 1.8.2)
 ```
+
+### Backup with deploy.sh
+
+`./deploy.sh backup` saves the database and the media folder that `.env` names
+(SQLite or PostgreSQL, `MEDIA_ROOT` anywhere) in `backups/` of the app root:
+`db_<time>.sqlite3` or `db_<time>.sql`, and `media_<time>.tar.gz`. PostgreSQL needs
+`pg_dump`. `./deploy.sh update` makes the same backup before it migrates.
+
+If any part fails, the script says "Backup failed" and stops, and `update` does not
+migrate. The archive needs about as much free disk space as the media folder, and
+old backups are not deleted by themselves.
+
+### Restore a deploy.sh backup
+
+There is no restore command. Stop the app, then:
+
+```bash
+cd /path/to/app-root
+
+# SQLite: keep the current files, then put the copy in place
+mkdir -p backups/before-restore
+mv db.sqlite3* backups/before-restore/
+cp backups/db_<time>.sqlite3 db.sqlite3 && chmod 600 db.sqlite3
+
+# PostgreSQL: load the dump into a new, empty database, then set DB_NAME in .env to it
+sudo -u postgres createdb -O ndas_user ndas_restored
+psql -h localhost -U ndas_user -v ON_ERROR_STOP=1 -d ndas_restored -f backups/db_<time>.sql
+
+# Media: unpack next to the current folder, then exchange the two
+mkdir backups/media-restore
+tar -xzf backups/media_<time>.tar.gz -C backups/media-restore
+mv /path/to/MEDIA_ROOT /path/to/MEDIA_ROOT.old
+mv backups/media-restore/media /path/to/MEDIA_ROOT
+```
+
+On a VPS, give the restored files back to the service user (2.4). Run the code
+version that made the backup, or run `python manage.py migrate`. Then start the
+app and check a few patients before you delete the old files.
 
 ### Emergency Rollback
 

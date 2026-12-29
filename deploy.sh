@@ -13,7 +13,6 @@
 #   setup       - Initial deployment setup
 #   update      - Update existing deployment
 #   backup      - Create backup of database and media
-#   restore     - Restore from backup
 #   check       - Run deployment checks
 #   restart     - Restart application services
 #   logs        - Show application logs
@@ -159,34 +158,26 @@ deployment_check() {
     print_success "Deployment checks completed"
 }
 
-backup_database() {
-    BACKUP_DIR="backups"
-    TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+# Back up the database and the media folder named in the settings, and stop the
+# script if any part fails: an update must not migrate without a backup.
+make_backup() {
+    local python=""
 
-    print_info "Creating database backup..."
-
-    # Check if using PostgreSQL or SQLite
-    if [ -f "db.sqlite3" ]; then
-        cp db.sqlite3 "$BACKUP_DIR/db_${TIMESTAMP}.sqlite3"
-        print_success "Database backed up to: $BACKUP_DIR/db_${TIMESTAMP}.sqlite3"
+    if [ -n "${VIRTUAL_ENV:-}" ] && [ -x "$VIRTUAL_ENV/bin/python" ]; then
+        python="$VIRTUAL_ENV/bin/python"
+    elif [ -x "venv/bin/python" ]; then
+        python="venv/bin/python"
     else
-        # PostgreSQL backup (requires .env configuration)
-        print_info "PostgreSQL backup - please run manually:"
-        echo "  pg_dump -U [DB_USER] [DB_NAME] > $BACKUP_DIR/db_${TIMESTAMP}.sql"
+        print_error "Backup failed: no virtual environment. Activate the one that runs the app, then try again."
+        exit 1
     fi
-}
 
-backup_media() {
-    BACKUP_DIR="backups"
-    TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-
-    print_info "Creating media files backup..."
-    if [ -d "media" ] && [ "$(ls -A media)" ]; then
-        tar -czf "$BACKUP_DIR/media_${TIMESTAMP}.tar.gz" media/
-        print_success "Media backed up to: $BACKUP_DIR/media_${TIMESTAMP}.tar.gz"
-    else
-        print_warning "Media directory is empty, skipping backup"
+    print_info "Creating database and media backup..."
+    if ! "$python" scripts/deploy_backup.py; then
+        print_error "Backup failed. The script stops here; the database was not migrated."
+        exit 1
     fi
+    print_success "Database and media backup completed"
 }
 
 show_logs() {
@@ -255,18 +246,13 @@ update_deployment() {
         exit 0
     fi
 
-    # Before the backup: it needs the backups folder
-    secure_private_files
-
-    # Backup before update
-    print_info "Creating backup before update..."
-    backup_database
-    backup_media
-
     check_python
     check_env_file
+    secure_private_files
     activate_venv
+    # Before the backup, which loads the new settings; packages do not touch the data
     install_dependencies
+    make_backup
     run_migrations
     collect_static
     deployment_check
@@ -287,9 +273,9 @@ update_deployment() {
 full_backup() {
     print_header "Creating Full Backup"
 
+    check_env_file
     secure_private_files
-    backup_database
-    backup_media
+    make_backup
 
     print_header "Backup Complete!"
     print_success "All backups created in: backups/"
@@ -306,7 +292,6 @@ Commands:
   setup       Initial deployment setup (first time)
   update      Update existing deployment
   backup      Create backup of database and media
-  restore     Restore from backup (interactive)
   check       Run deployment checks
   restart     Restart application services
   logs        Show application logs (tail -f)
@@ -318,7 +303,7 @@ Examples:
   $0 backup       # Create backup before changes
   $0 check        # Verify deployment configuration
 
-For more information, see DEPLOYMENT.md
+To restore a backup, see "Restore a deploy.sh backup" in DEPLOYMENT.md
 
 EOF
 }

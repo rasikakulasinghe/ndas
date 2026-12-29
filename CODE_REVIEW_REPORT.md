@@ -367,12 +367,12 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: The template compares names that the setting has changed.
   - Fix: Use the tag directly as the class; correct the four institution pages; add a test.
   - Severity: high. Story: CR-12. Source: 08.1.
-- [ ] [Review][Patch] **F-072** deploy.sh can report a backup it did not make, then migrate [deploy.sh:131-159,217-259,272]
+- [x] [Review][Patch] **F-072** deploy.sh can report a backup it did not make, then migrate [deploy.sh:131-159,217-259,272]
   - Location: `deploy.sh:131-159,217-259,272`
   - Problem: PostgreSQL is not backed up, media outside the project is skipped, and `restore` is offered but does not exist.
   - Fix: Read the settings, use `pg_dump` or `.backup`, stop on failure, and add or remove `restore`.
   - Severity: high. Story: CR-13. Source: 09.38, 09.39.
-- [ ] [Review][Patch] **F-073** A template schedules backups with a command that does not exist [env files/.env.production.example:226]
+- [x] [Review][Patch] **F-073** A template schedules backups with a command that does not exist [env files/.env.production.example:226]
   - Location: `env files/.env.production.example:226`; `env files/.env.production.postgresql.example:226`
   - Problem: The nightly job fails and no backup is made.
   - Fix: Use the `.backup` line from DEPLOYMENT.md.

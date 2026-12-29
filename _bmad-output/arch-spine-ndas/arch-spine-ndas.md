@@ -283,7 +283,7 @@ backup/            backup and restore engine
 institution/       tenancy, onboarding, media access, patient moves
 users/             accounts, login, sessions, audit log, subscription
 templates/ static/ shared templates; project and vendored assets
-scripts/           switch_env.py, security_audit.py, benchmark_dashboard.py
+scripts/           switch_env.py, deploy_backup.py (used by deploy.sh), security_audit.py, benchmark_dashboard.py
 _bmad-output/      BMad documents, including this one
 media/  private_reports/  backups/  restore_uploads/  logs/   runtime data, never commit
 ```
@@ -334,7 +334,7 @@ Full steps are in [DEPLOYMENT.md](../../DEPLOYMENT.md). The settings that change
 | Concern | Current state |
 |---|---|
 | Scheduled jobs | `sweep_stale_jobs` every 15 min, `purge_report_files` hourly, `clearsessions` and `purge_user_activity` daily, database copy daily |
-| Backups | Cron database copies for disaster recovery; the in-app backup for admin export and restore. The in-app archive leaves out users, institutions and bookmarks |
+| Backups | Cron database copies for disaster recovery; `deploy.sh backup` and `update` save the database and `MEDIA_ROOT` through `scripts/deploy_backup.py` and stop if that fails; the in-app backup for admin export and restore. The in-app archive leaves out users, institutions and bookmarks |
 | Retention | Reports 24 h. In-app backup archives stay until someone deletes them. In production logrotate rotates the logs (`DEPLOYMENT.md`); in development they rotate at 15 MB with 10 kept |
 | Tests | About 1,600 test methods, more than 750 of them in `backup`. Run by hand, one run at a time |
 | Monitoring | Log files only. No error tracker, metrics or health endpoint |
