@@ -117,11 +117,8 @@ if DB_ENGINE:
             'HOST': config('DB_HOST', default='localhost'),
             'PORT': config('DB_PORT', default=5432, cast=int),
             'OPTIONS': {
+                # Isolation stays at the PostgreSQL default, read committed.
                 'connect_timeout': 60,
-                # FIX 2.3: Changed from 'serializable' to 'read committed' for better performance
-                # 'serializable' can cause deadlocks and is too strict for most web applications
-                # 'read committed' provides sufficient isolation without performance penalty
-                'options': '-c default_transaction_isolation="read committed"'
             },
         }
     }

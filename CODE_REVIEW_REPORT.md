@@ -910,27 +910,27 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: On a colleague's page, "Change Password" changes one's own.
   - Fix: Show own actions only on one's own page; use the admin role for admin links.
   - Severity: medium. Story: CR-12. Source: 08.16.
-- [ ] [Review][Patch] **F-180** The VPS and PostgreSQL steps do not give a working server [DEPLOYMENT.md:529-567,634-664]
+- [x] [Review][Patch] **F-180** The VPS and PostgreSQL steps do not give a working server [DEPLOYMENT.md:529-567,634-664]
   - Location: `DEPLOYMENT.md:529-567,634-664`; `env files/.env.production.postgresql.example:54-59,136,284,343-350`
   - Problem: Table rights, file owners, the Redis client and one Nginx header are missing. `/media/` can redirect forever.
   - Fix: Correct each step, then follow the guide once on a clean machine.
   - Severity: medium. Story: CR-13. Source: 09.32, 09.33, 09.34, 09.35.
-- [ ] [Review][Patch] **F-181** requirements.txt does not install on Python 3.10 and has old unused pins [requirements.txt]
+- [x] [Review][Patch] **F-181** requirements.txt does not install on Python 3.10 and has old unused pins [requirements.txt]
   - Location: `requirements.txt`; `DEPLOYMENT.md:22`
   - Problem: numpy 2.3.2 needs Python 3.11. `black` and `playwright` are installed in production.
   - Fix: State 3.11 or later; split development tools; run `pip-audit`.
   - Severity: medium. Story: CR-13. Source: 09.36, 09.37.
-- [ ] [Review][Patch] **F-182** The demo and live profiles repeat the step behind the 2026-09-06 outage [env files/.env.production.demo.example:18,197-198]
+- [x] [Review][Patch] **F-182** The demo and live profiles repeat the step behind the 2026-09-06 outage [env files/.env.production.demo.example:18,197-198]
   - Location: `env files/.env.production.demo.example:18,197-198`; `env files/.env.production.live.example:19,194-195`
   - Problem: They say to point INTERP at the app's own venv; DEPLOYMENT.md says never to do so.
   - Fix: Correct the text.
   - Severity: medium. Story: CR-13. Source: 09.42.
-- [ ] [Review][Patch] **F-183** security_audit.py reports unsafe settings as passed [scripts/security_audit.py:74-131,200-280]
+- [x] [Review][Patch] **F-183** security_audit.py reports unsafe settings as passed [scripts/security_audit.py:74-131,200-280]
   - Location: `scripts/security_audit.py:74-131,200-280`
   - Problem: Cookie checks are reversed, and warnings are read from the wrong stream.
   - Fix: Correct it, or delete the script.
   - Severity: medium. Story: CR-13. Source: 09.49.
-- [ ] [Review][Patch] **F-184** Many documented settings do nothing, and real ones are missing [env files/.env*.example]
+- [x] [Review][Patch] **F-184** Many documented settings do nothing, and real ones are missing [env files/.env*.example]
   - Location: `env files/.env*.example`; `env files/.env.README.md:16-89,125-133,242-254`; `ndas/settings.py:89-106,214-216,454`
   - Problem: An administrator may believe backups or error tracking are on. MySQL is offered but cannot work.
   - Fix: Delete or mark the unused names; add the `MULTI_INSTITUTION_ENABLED` group.
@@ -1058,7 +1058,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: One block is nested in another.
   - Fix: Close `main_content` first.
   - Severity: low. Story: CR-12. Source: 03.21, 13.34.
-- [ ] [Review][Patch] **F-209** Documents contain wrong facts [CLAUDE.md:107]
+- [x] [Review][Patch] **F-209** Documents contain wrong facts [CLAUDE.md:107]
   - Location: `CLAUDE.md:107`; `DEPLOYMENT.md:181-191,212,565`; `deploy.sh:64-65`
   - Problem: `patient.hc` does not exist (the field is `ofc`). Some copy commands use the wrong folder. The tracked-file warning is out of date.
   - Fix: Correct each one.

@@ -5,7 +5,7 @@ label: "Architecture Spine"
 version: 1.0.0
 status: final
 created: "2026-12-24"
-updated: "2026-12-26"
+updated: "2026-12-29"
 code_baseline: "main @ 0219ea7"
 companions:
   - backend.md
@@ -256,10 +256,10 @@ Versions come from `requirements.txt`, the installed environment and the vendore
 |---|---|---|
 | Runtime | Python | 3.13.1 in development; 3.11 on the cPanel hosts |
 | Framework | Django (LTS) | `~=5.2.0`, 5.2.20 installed |
-| Database | SQLite, or PostgreSQL 12+ | PostgreSQL driver is **not** in `requirements.txt` |
-| Cache | LocMem, or Redis | Redis client is **not** in `requirements.txt` |
+| Database | SQLite, or PostgreSQL 12+ | PostgreSQL driver is in `requirements-vps.txt` |
+| Cache | LocMem, or Redis | Redis client is in `requirements-vps.txt` |
 | Static files | WhiteNoise | 6.9.0 |
-| Security | django-csp / django-ratelimit / bleach | 3.8 / 4.1.0 / 6.3.0 |
+| Security | django-csp / django-ratelimit / bleach | 3.8 / 4.1.0 / 6.4.0 |
 | Files | python-magic / django-cleanup / Pillow | 0.4.27 / 7.0.0 / 11.3.0 |
 | Reports | ReportLab / openpyxl | 4.4.3 / 3.1.5 |
 | Video metadata | moviepy, with optional system `ffprobe` | 2.2.1 |
@@ -283,7 +283,7 @@ backup/            backup and restore engine
 institution/       tenancy, onboarding, media access, patient moves
 users/             accounts, login, sessions, audit log, subscription
 templates/ static/ shared templates; project and vendored assets
-scripts/           switch_env.py, deploy_backup.py (used by deploy.sh), security_audit.py, benchmark_dashboard.py
+scripts/           switch_env.py, deploy_backup.py (used by deploy.sh), benchmark_dashboard.py
 _bmad-output/      BMad documents, including this one
 media/  private_reports/  backups/  restore_uploads/  logs/   runtime data, never commit
 ```
@@ -312,9 +312,9 @@ erDiagram
 |---|---|---|---|
 | Server | `runserver` | Passenger, one app root per domain | Nginx and Gunicorn, 3 workers |
 | Database | SQLite | SQLite | PostgreSQL |
-| Cache and sessions | LocMem, database sessions | LocMem, database sessions | Redis for both, once the client is installed |
+| Cache and sessions | LocMem, database sessions | LocMem, database sessions | Redis for both |
 | Media bytes (`MEDIA_SERVE_MODE`) | Django (`django`) | Django (`django`) | Nginx internal location (`x-accel`) |
-| Profile | `scripts/switch_env.py development` | `production-demo` or `production-live` | `.env` by hand |
+| Profile | `scripts/switch_env.py development` | `production-demo` or `production-live` | `production-postgresql` |
 
 Full steps are in [DEPLOYMENT.md](../../DEPLOYMENT.md). The settings that change behaviour most:
 
@@ -395,7 +395,6 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 | OQ-3 | Remove `/test-js-fixes/`? | Public route whose template `test_js_fixes.html` does not exist, so it can only fail |
 | OQ-4 | Should clinicians reach the report builder? | The sidebar shows Reports to admins only, but `report_builder` requires only login. Data stays inside the user's institution |
 | OQ-5 | Is a per-process cache acceptable with several workers? | Without Redis, rate limits, report ownership keys and the backup creation mutex are not shared. A report download can be refused by another worker |
-| OQ-6 | Pin PostgreSQL and Redis clients? | `settings.py` supports both; `requirements.txt` has neither |
 | OQ-7 | Should in-app backups expire? | Admins can delete an archive by hand, but nothing prunes old folders under `backups/` automatically |
 | OQ-10 | Do video seeking and the PDF preview work in Safari and Firefox? | Media delivery changed on 2026-12-24 and was tried in Chrome only. `institution/media_serving.py` handles ranges and ETags itself |
 
@@ -430,3 +429,4 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 | 2026-12-26 | `0219ea7` | Accounts, login and audit after the code review (CR-05): rights follow role, institution and authorship instead of `is_staff`, one login page also for `/admin/`, login audit from signals, email verification mail on creation and on address change, daily activity purge, logout by POST |
 | 2026-12-26 | `580032a` | Referrals and notifications after the code review (CR-07): complete snapshot (schema 2), thread as a full page, institution admins see all threads, no new referrals during `GRACE`, closure outcome, read-only referrals in Django admin. Sessions end after an hour without user activity, although pages poll |
 | 2026-12-26 | `6ca73e4` | Video, attachments and record admin after the code review (CR-08): length is read from the file or left empty, never guessed; `processing_status` is set by the metadata job; only the uploader or a superuser replaces a file; Django admin follows institution and authorship and never deletes videos or attachments |
+| 2026-12-29 | `8de91e3` | Deployment, settings and documents after the code review (CR-13): requirements split into the app, `requirements-vps.txt` and `requirements-dev.txt`; PostgreSQL connections no longer send an isolation option, which the server refused; VPS services run as `www-data` with the socket in `/run/ndas`; unused settings removed from the templates; `security_audit.py` removed. Settled: OQ-6 (pinned in `requirements-vps.txt`) |

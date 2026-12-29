@@ -19,8 +19,8 @@ Guidance for Claude Code (claude.ai/code) working in this repository.
 ```bash
 # Environment (Windows)
 venv\Scripts\activate
-# requirements.txt is tracked -- pip install -r requirements.txt installs everything.
-pip install -r requirements.txt
+# Adds the development tools to requirements.txt. On a VPS: requirements-vps.txt
+pip install -r requirements-dev.txt
 
 # Database
 venv/Scripts/python.exe manage.py makemigrations [app] && venv/Scripts/python.exe manage.py migrate
@@ -105,7 +105,7 @@ patient.dob_tob          # NOT date_of_birth or dob
 patient.pog_wks          # NOT gestational_age_weeks
 patient.pog_days         # NOT gestational_age_days
 patient.birth_weight     # NOT birth_weight_g
-patient.hc               # NOT head_circumference
+patient.ofc              # NOT hc or head_circumference
 
 # APGAR
 patient.apgar_1          # NOT apgar_1_min

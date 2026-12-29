@@ -64,9 +64,10 @@ print_info() {
 check_env_file() {
     if [ ! -f ".env" ]; then
         print_error ".env file not found!"
-        print_info "Please copy an example file and configure it:"
-        echo "  Development: cp .env.development.example .env"
-        echo "  Production:  cp .env.production.example .env"
+        print_info "Create it from a template, then edit it:"
+        echo "  Development: python3 scripts/switch_env.py development"
+        echo "  Production:  python3 scripts/switch_env.py production"
+        echo "  All modes:   python3 scripts/switch_env.py --help"
         exit 1
     fi
     print_success ".env file found"

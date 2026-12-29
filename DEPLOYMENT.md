@@ -19,7 +19,7 @@ Complete deployment guide for the Neurodevelopmental Assessment System (NDAS).
 
 ### System Requirements
 
-- **Python**: 3.10 or higher (3.11 recommended). `requirements.txt` pins `Django~=5.2.0` specifically because the demo.ndas.lk/ndas.lk cPanel accounts top out at Python 3.11.15 (no 3.12+ offered as of 2026-09-06) -- Django 6.0 needs Python >=3.12 and will refuse to install on this host. If the host later adds 3.12+, Django can be upgraded and this constraint revisited.
+- **Python**: 3.11 or higher (`numpy` in `requirements.txt` does not install on 3.10). `requirements.txt` pins `Django~=5.2.0` specifically because the demo.ndas.lk/ndas.lk cPanel accounts top out at Python 3.11.15 (no 3.12+ offered as of 2026-09-06) -- Django 6.0 needs Python >=3.12 and will refuse to install on this host. If the host later adds 3.12+, Django can be upgraded and this constraint revisited.
 - **Database**: SQLite (default) or PostgreSQL 12+
 - **Memory**: Minimum 512MB RAM (2GB+ recommended)
 - **Storage**: 10GB+ (depending on video storage needs)
@@ -30,8 +30,8 @@ Complete deployment guide for the Neurodevelopmental Assessment System (NDAS).
     no system install needed for this path). It only shells out to a system
     `ffprobe` if `moviepy` fails, logging a warning if that binary isn't
     found. Install system FFmpeg only if you want that fallback to work too.
-  - Redis (optional, for caching) -- **the Python client is not installed**.
-    `requirements.txt` has no `redis` package. When `REDIS_URL` is set,
+  - Redis (optional, for caching) -- **its Python client is only in
+    `requirements-vps.txt`**, not in `requirements.txt`. When `REDIS_URL` is set,
     `ndas/settings.py` uses Django's built-in
     `django.core.cache.backends.redis.RedisCache`, which needs `redis` (not
     `django-redis`). Without it, the first cache access raises
@@ -39,7 +39,14 @@ Complete deployment guide for the Neurodevelopmental Assessment System (NDAS).
 
 ### Required Packages
 
-See `requirements.txt` for all Python dependencies.
+| File | Install it on |
+|------|---------------|
+| `requirements.txt` | Every machine. Enough for cPanel |
+| `requirements-vps.txt` | A VPS: adds Gunicorn, the PostgreSQL driver and the Redis client |
+| `requirements-dev.txt` | A developer's computer only: adds formatters and Playwright |
+
+`pip install -r` does not remove packages that an older version of these files had. To
+remove them, create the virtual environment again.
 
 ---
 
@@ -185,17 +192,14 @@ switching one never touches the other's data. Give each domain its own
 `SECRET_KEY` and email account (the templates leave these as placeholders on
 purpose; the script never fills them in).
 
-> **⚠ `db.sqlite3` is currently committed to this git repository** (confirmed
-> still tracked as of 2026-10-14, along with a second copy at
-> `db backup/db.sqlite3`), which undermines the "never collide" guarantee
-> above: a `git pull` in either app root pulls whatever `db.sqlite3` is in
-> the repo's history, which can conflict with or overwrite that domain's
-> live patient data. This must be fixed at the repo level (`git rm --cached
-> db.sqlite3 "db backup/db.sqlite3"` and add both to `.gitignore`, plus a
-> history scrub since patient data is already committed) before either app
-> root is safely kept in sync with `git pull`. `passenger_wsgi.py` has the
-> same "tracked when it should be per-app-root local state" problem -- see
-> the warning in [1.6](#16-create-passenger-wsgi).
+> **`git pull` does not touch local data.** `db.sqlite3`, `.env` and
+> `passenger_wsgi.py` are no longer in the repository, and `.gitignore` keeps
+> them out. Older commits still contain them, so the history holds patient data
+> and old secrets: keep the repository private, replace every password or key
+> that was ever in a committed `.env`, and do not share a full clone until the
+> history is cleaned. Before the first `git pull` in a checkout made while these
+> files were still tracked, copy them to a folder outside it: that pull can
+> delete them.
 
 ### 1.1 Prepare Environment
 
@@ -205,7 +209,7 @@ purpose; the script never fills them in).
 # Keep it OUTSIDE public_html for security
 
 # 2. Create virtual environment via cPanel Python App
-# - Python Version: highest 3.10+ your cPanel account offers (3.11.x is
+# - Python Version: highest 3.11+ your cPanel account offers (3.11.x is
 #   confirmed working for demo/live -- see 1.6). Django is pinned to
 #   ~=5.2.0 to match; only move to Django 6.0 once the host offers 3.12+.
 # - Application Root: /home/username/ndas
@@ -215,8 +219,8 @@ purpose; the script never fills them in).
 ### 1.2 Configure Environment
 
 ```bash
-# 1. Copy environment file
-cp .env.production.example .env
+# 1. Copy the settings template to .env (demo.ndas.lk and ndas.lk: see 1.0)
+python scripts/switch_env.py production
 
 # 2. Edit .env file
 nano .env
@@ -531,16 +535,14 @@ being off; that is expected.
 > no such management command is defined anywhere in the project. A cron job
 > that calls it will fail silently every run (cron does not surface errors
 > unless mail is configured) and no backup is ever produced. Use a raw
-> SQLite `.backup` copy instead, as below. `BACKUP_PATH` in each domain's
-> `.env` is a convention for where these commands should write, not
-> something the Django app itself reads.
+> SQLite `.backup` copy instead, as below. No setting in `.env` makes a backup.
 
 Set this up **once per app root** (`ndas-demo/` and `ndas-live/` each need
 their own cron entries -- they do not share cPanel Cron Jobs automatically):
 
 ```bash
-# Database backup - Daily at 2 AM (adjust paths for this app root; BACKUP_PATH
-# below should match this domain's own .env BACKUP_PATH, e.g. ndas-demo/ vs ndas-live/)
+# Database backup - Daily at 2 AM (adjust the paths for this app root; each site
+# has its own backup folder, see 1.5)
 0 2 * * * sqlite3 /home/username/ndas-demo/db.sqlite3 ".backup '/home/username/backups/ndas-demo/db_$(date +\%Y\%m\%d).sqlite3'"
 
 # Clean old backups - Weekly
@@ -685,11 +687,11 @@ process (common under load), `LocMemCache` is **not shared between them**:
   refused by a worker other than the one that generated it.
 
 If Redis is available on the hosting account, you cannot just set
-`REDIS_URL` in each domain's `.env`: **`requirements.txt` does not pin
-`redis`, and it is not installed**. Setting the variable alone makes requests
-fail with `ModuleNotFoundError`. Add `redis` to `requirements.txt`,
-`pip install` it, and smoke-test login and rate limiting before relying on
-`REDIS_URL` in production. `django-redis` is not needed. With `REDIS_URL` set
+`REDIS_URL` in each domain's `.env`: **`requirements.txt` has no `redis`
+client**. Setting the variable alone makes requests fail with
+`ModuleNotFoundError`. `pip install` the `redis` version that
+`requirements-vps.txt` names, and smoke-test login and rate limiting before
+relying on `REDIS_URL` in production. `django-redis` is not needed. With `REDIS_URL` set
 and `DEBUG=False`, sessions are kept only in Redis
 (`django.contrib.sessions.backends.cache`), so clearing Redis logs everyone
 out. If Redis is not available, be aware of the per-worker `LocMemCache`
@@ -699,7 +701,14 @@ limits above.
 
 ## Option 2: VPS with PostgreSQL
 
+Follow the sections in order. The app runs as `www-data`, so every
+`manage.py` command below runs as `www-data` too. Run as another user, a command
+cannot open the log files, or leaves files behind that the app cannot write.
+
 ### 2.1 Server Setup (Ubuntu/Debian)
+
+Python must be 3.11 or later: Ubuntu 24.04, Debian 12, or newer. Check with
+`python3 --version`.
 
 ```bash
 # 1. Update system
@@ -717,25 +726,17 @@ sudo ufw enable
 ### 2.2 Setup PostgreSQL
 
 ```bash
-# Switch to postgres user
-sudo -u postgres psql
+sudo -u postgres createuser --pwprompt ndas_user
+sudo -u postgres createdb --owner=ndas_user --encoding=UTF8 --template=template0 ndas_production
 
-# Create database and user
-CREATE DATABASE ndas_production;
-CREATE USER ndas_user WITH PASSWORD 'your-secure-password';
-ALTER ROLE ndas_user SET client_encoding TO 'utf8';
-ALTER ROLE ndas_user SET default_transaction_isolation TO 'read committed';
-ALTER ROLE ndas_user SET timezone TO 'UTC';
-GRANT ALL PRIVILEGES ON DATABASE ndas_production TO ndas_user;
-\q
-
-# Allow local connections (if needed)
-sudo nano /etc/postgresql/*/main/pg_hba.conf
-# Add: local   ndas_production   ndas_user   md5
-
-# Restart PostgreSQL
-sudo systemctl restart postgresql
+# Must ask for the password and then print "ndas_user"
+psql -h localhost -U ndas_user -d ndas_production -c "SELECT current_user"
 ```
+
+`ndas_user` must **own** the database. Since PostgreSQL 15,
+`GRANT ALL PRIVILEGES ON DATABASE` no longer lets a user create tables, and `migrate`
+stops with "permission denied for schema public". To correct an existing, empty
+database: `sudo -u postgres psql -c "ALTER DATABASE ndas_production OWNER TO ndas_user"`.
 
 ### 2.3 Setup Application
 
@@ -753,14 +754,19 @@ python3 -m venv venv
 source venv/bin/activate
 
 # 4. Install dependencies
-pip install -r requirements.txt
-pip install gunicorn psycopg2-binary redis
+pip install -r requirements-vps.txt
 
 # 5. Configure environment
-cp .env.production.postgresql.example .env
+python scripts/switch_env.py production-postgresql
 nano .env
-chmod 600 .env
+
+# 6. Let the service read .env, and nobody else
+sudo chown $USER:www-data .env
+chmod 640 .env
 ```
+
+`switch_env.py` and `deploy.sh` set `.env` back to 600, readable only by you. Do step
+6 again after either of them, or the app does not start.
 
 **Example .env for VPS:**
 
@@ -812,27 +818,27 @@ to the app directly, with no proxy.
 ### 2.4 Setup Database and Static Files
 
 ```bash
-# Create directories
-sudo mkdir -p /var/www/yourdomain.com/static
-sudo mkdir -p /var/www/yourdomain.com/media
+cd /opt/ndas
+
+# 1. Folders that the app writes to. All but static/ hold patient data.
+#    backups/ and restore_uploads/ are for the in-app backup (1.8.1),
+#    private_reports/ is for generated reports (1.8.2).
+sudo mkdir -p /var/www/yourdomain.com/static /var/www/yourdomain.com/media
+sudo mkdir -p logs private_reports backups restore_uploads
+sudo chown -R www-data:www-data /var/www/yourdomain.com logs private_reports backups restore_uploads
+sudo chmod 700 /var/www/yourdomain.com/media logs private_reports backups restore_uploads
+
+# 2. Folder for the cron backups in 2.8, which run as root
 sudo mkdir -p /var/backups/ndas
-mkdir -p logs private_reports
+sudo chmod 700 /var/backups/ndas
 
-# Run migrations
-python manage.py migrate
+# 3. Must not report ndas.E001 (libmagic is missing)
+sudo -u www-data venv/bin/python manage.py check --deploy
 
-# Collect static files
-python manage.py collectstatic --noinput
-
-# Create superuser
-python manage.py createsuperuser
-
-# Set permissions
-sudo chown -R www-data:www-data /var/www/yourdomain.com
-sudo chown -R www-data:www-data /opt/ndas/logs
-sudo chown -R www-data:www-data /opt/ndas/media
-sudo chown -R www-data:www-data /opt/ndas/private_reports  # generated reports, see 1.8.2
-sudo chmod 700 /opt/ndas/private_reports
+# 4. Create the tables, collect the static files, make the first account
+sudo -u www-data venv/bin/python manage.py migrate
+sudo -u www-data venv/bin/python manage.py collectstatic --noinput
+sudo -u www-data venv/bin/python manage.py createsuperuser
 ```
 
 ### 2.5 Configure Gunicorn Service
@@ -848,13 +854,16 @@ After=network.target
 User=www-data
 Group=www-data
 WorkingDirectory=/opt/ndas
-Environment="PATH=/opt/ndas/venv/bin"
+# Creates /run/ndas for the socket: www-data may not write to /opt/ndas itself
+RuntimeDirectory=ndas
+Environment="PATH=/opt/ndas/venv/bin:/usr/local/bin:/usr/bin:/bin"
 ExecStart=/opt/ndas/venv/bin/gunicorn \
           --workers 3 \
-          --bind unix:/opt/ndas/ndas.sock \
+          --bind unix:/run/ndas/ndas.sock \
           --timeout 300 \
           --max-requests 1000 \
           --max-requests-jitter 50 \
+          --no-control-socket \
           ndas.wsgi:application
 
 [Install]
@@ -864,9 +873,12 @@ WantedBy=multi-user.target
 Start and enable service:
 
 ```bash
-sudo systemctl start ndas
-sudo systemctl enable ndas
+sudo systemctl daemon-reload
+sudo systemctl enable --now ndas
 sudo systemctl status ndas
+
+# Must print an HTTP status line (301 to https is correct here)
+sudo curl -sI --unix-socket /run/ndas/ndas.sock -H "Host: yourdomain.com" http://localhost/ | head -1
 ```
 
 ### 2.6 Configure Nginx
@@ -880,7 +892,7 @@ Create `/etc/nginx/sites-available/ndas`:
 
 ```nginx
 upstream ndas_app {
-    server unix:/opt/ndas/ndas.sock fail_timeout=0;
+    server unix:/run/ndas/ndas.sock fail_timeout=0;
 }
 
 server {
@@ -960,11 +972,13 @@ Then raise `SECURE_HSTS_SECONDS` in steps, as in [1.7](#17-setup-ssl-certificate
 
 ### 2.8 Setup Automated Backups
 
-Add to crontab (`sudo crontab -e`):
+Backups run as root, because only root may write to `/var/backups/ndas`. `pg_dump`
+runs as `postgres`, which needs no password. Add to root's crontab
+(`sudo crontab -e`):
 
 ```bash
 # Database backup - Daily at 2 AM
-0 2 * * * pg_dump -U ndas_user ndas_production > /var/backups/ndas/db_$(date +\%Y\%m\%d).sql
+0 2 * * * cd / && runuser -u postgres -- pg_dump ndas_production > /var/backups/ndas/db_$(date +\%Y\%m\%d).sql
 
 # Media backup - Weekly on Sunday at 3 AM
 0 3 * * 0 tar -czf /var/backups/ndas/media_$(date +\%Y\%m\%d).tar.gz /var/www/yourdomain.com/media/
@@ -972,12 +986,22 @@ Add to crontab (`sudo crontab -e`):
 # Clean old backups - Keep 30 days
 0 4 * * * find /var/backups/ndas/ -name "db_*.sql" -mtime +30 -delete
 0 4 * * * find /var/backups/ndas/ -name "media_*.tar.gz" -mtime +30 -delete
+```
 
+The next day, check that a database file is there and is not empty.
+
+The app's own jobs run as `www-data`. Add them to its crontab
+(`sudo crontab -u www-data -e`):
+
+```bash
 # Clear expired sessions - Daily at 5 AM
-0 5 * * * /opt/ndas/venv/bin/python /opt/ndas/manage.py clearsessions
+0 5 * * * cd /opt/ndas && /opt/ndas/venv/bin/python manage.py clearsessions
 
 # Delete login/activity logs older than 90 days and mark timed-out sessions inactive - Daily
-30 5 * * * /opt/ndas/venv/bin/python /opt/ndas/manage.py purge_user_activity
+30 5 * * * cd /opt/ndas && /opt/ndas/venv/bin/python manage.py purge_user_activity
+
+# Recover stalled in-app backup/restore jobs - Every 15 minutes (see 1.8.1)
+*/15 * * * * cd /opt/ndas && /opt/ndas/venv/bin/python manage.py sweep_stale_jobs
 
 # Delete generated reports and exports (patient data) older than REPORT_FILE_RETENTION_HOURS (default 24) - Hourly
 0 * * * * cd /opt/ndas && /opt/ndas/venv/bin/python manage.py purge_report_files
@@ -990,6 +1014,9 @@ Add to crontab (`sudo crontab -e`):
 ### Security Checklist
 
 ```bash
+# On a VPS, run each manage.py command as the service user (2.4), for example:
+#   sudo -u www-data venv/bin/python manage.py check --deploy
+
 # Run Django deployment check
 python manage.py check --deploy
 
@@ -1038,7 +1065,7 @@ sudo journalctl -u ndas -f
 sudo tail -f /var/log/nginx/access.log
 
 # Monitor application logs
-tail -f /opt/ndas/logs/django.log
+sudo tail -f /opt/ndas/logs/django.log
 
 # Check system resources
 htop
@@ -1071,9 +1098,14 @@ Check, in order:
 2. Check the domain's dedicated Passenger log (the path in cPanel's "Setup Python App" → "Passenger log file" field, e.g. `~/logs/passenger-demo.log` -- separate from `django.log` and from the account's general Apache error log). If every spawn attempt logs a lone `tput: No value for $TERM and no -T specified` line and nothing else (no traceback), that confirms the WSGI script is dying before Python code runs -- see point 1.
 3. `.env` exists in this app root and was switched to the right profile (`python scripts/switch_env.py production-demo` or `production-live`) -- settings.py has no fallback for a missing `SECRET_KEY`, and with `DEBUG=False` it refuses a sample or development key (`ImproperlyConfigured: SECRET_KEY is a placeholder...`): generate a new one.
 4. `ALLOWED_HOSTS` in `.env` exactly matches the domain being requested (`demo.ndas.lk` vs `ndas.lk` -- a mismatch here is a 400, not always a 500, but check it anyway).
-5. cPanel's "Setup Python App" page for this domain shows the app as running, its "Application root" matches where `passenger_wsgi.py` actually lives, and its "Python version" is 3.11+ (`requirements.txt` pins `Django~=5.2.0`, which needs 3.10+; don't try to install Django 6.0 here -- it needs Python >=3.12, which this host doesn't offer).
+5. cPanel's "Setup Python App" page for this domain shows the app as running, its "Application root" matches where `passenger_wsgi.py` actually lives, and its "Python version" is 3.11+ (`requirements.txt` does not install on 3.10; don't try to install Django 6.0 here -- it needs Python >=3.12, which this host doesn't offer).
 
 **Static files not loading**
+
+A super admin who is sent back and forth between `/institution/` and
+`/manager/patient/` ("too many redirects") right after signing in has the same
+problem: `logs/django.log` then says "Missing staticfiles manifest entry". Run
+`collectstatic`.
 
 If this is a fresh app root, first confirm the project's top-level `static/`
 source folder (which holds files not owned by any single Django app --
@@ -1156,10 +1188,17 @@ tail -f logs/django.log | grep email
 
 ### Update Procedure
 
+These are the steps for a VPS. On a server that was set up with an older version of
+this guide, first create the folders and set the owners as in
+[2.4](#24-setup-database-and-static-files), step 1, and give the service read access to
+`.env` as in [2.3](#23-setup-application), step 6. An old socket in `/opt/ndas` can stay
+if the service works.
+
 ```bash
-# 1. Backup everything
+# 1. Backup everything. The last command must list a file that is not empty.
 sudo systemctl stop ndas
-pg_dump -U ndas_user ndas_production > backup_pre_update.sql
+sudo sh -c 'cd / && umask 077 && runuser -u postgres -- pg_dump ndas_production > /var/backups/ndas/pre_update.sql'
+sudo ls -l /var/backups/ndas/pre_update.sql
 
 # 2. Pull latest code
 cd /opt/ndas
@@ -1170,19 +1209,19 @@ git pull origin main
 
 # 3. Update dependencies
 source venv/bin/activate
-pip install -r requirements.txt --upgrade
+pip install -r requirements-vps.txt
 
 # 4. Run migrations. NDAS backup archives (section 1.8.1) made before a migration
 #    cannot be restored through NDAS after it; step 10 replaces them.
-python manage.py migrate
+sudo -u www-data venv/bin/python manage.py migrate
 
 # 5. Collect static files
-python manage.py collectstatic --noinput
+sudo -u www-data venv/bin/python manage.py collectstatic --noinput
 
-# 6. Make sure the generated reports folder exists and is private (see 1.8.2)
-sudo mkdir -p /opt/ndas/private_reports
-sudo chown -R www-data:www-data /opt/ndas/private_reports
-sudo chmod 700 /opt/ndas/private_reports
+# 6. Make sure the private folders exist (see 2.4)
+sudo mkdir -p private_reports backups restore_uploads
+sudo chown www-data:www-data private_reports backups restore_uploads
+sudo chmod 700 private_reports backups restore_uploads
 
 # 7. Once only, on a server with the Nginx /x-accel-media/ location (2.6): add
 #    MEDIA_SERVE_MODE=x-accel to .env. Without it Django sends the files itself:
@@ -1197,7 +1236,7 @@ sudo systemctl start ndas
 sudo systemctl status ndas
 
 # 9. Verify deployment
-python manage.py check --deploy
+sudo -u www-data venv/bin/python manage.py check --deploy
 
 # 10. If step 4 applied any migration: take a new NDAS backup in the app (1.8.1)
 
@@ -1211,6 +1250,11 @@ python manage.py check --deploy
 (SQLite or PostgreSQL, `MEDIA_ROOT` anywhere) in `backups/` of the app root:
 `db_<time>.sqlite3` or `db_<time>.sql`, and `media_<time>.tar.gz`. PostgreSQL needs
 `pg_dump`. `./deploy.sh update` makes the same backup before it migrates.
+
+`deploy.sh` is for a server where one account owns the code, the data and the
+running app, as on cPanel. On a VPS where the app runs as `www-data`, use the
+[Update Procedure](#update-procedure) and the cron jobs in
+[2.8](#28-setup-automated-backups) instead.
 
 If any part fails, the script says "Backup failed" and stops, and `update` does not
 migrate. The archive needs about as much free disk space as the media folder, and
@@ -1252,8 +1296,10 @@ sudo systemctl stop ndas
 # 2. Restore code
 git checkout <previous-commit-hash>
 
-# 3. Restore database
-psql -U ndas_user ndas_production < backup_pre_update.sql
+# 3. Restore the database, only if the update ran migrations: load the backup into
+#    a new, empty database, then set DB_NAME=ndas_rollback in .env
+sudo -u postgres createdb --owner=ndas_user --encoding=UTF8 --template=template0 ndas_rollback
+sudo cat /var/backups/ndas/pre_update.sql | sudo -u postgres psql -v ON_ERROR_STOP=1 -d ndas_rollback
 
 # 4. Restart service
 sudo systemctl start ndas
@@ -1270,6 +1316,6 @@ sudo systemctl start ndas
 
 ---
 
-**Last Updated**: 2026-12-25
-**Version**: 1.3
+**Last Updated**: 2026-12-29
+**Version**: 1.4
 **Rasika Kulasinghe**

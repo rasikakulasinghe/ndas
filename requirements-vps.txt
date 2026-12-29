@@ -1,0 +1,8 @@
+# A VPS with Gunicorn, PostgreSQL and Redis (DEPLOYMENT.md, Option 2).
+# Not for cPanel: Passenger, SQLite and the in-memory cache need none of these.
+-r requirements.txt
+
+gunicorn==27.0.1
+psycopg2-binary==2.9.13
+# Client for REDIS_URL. Django has its own Redis cache, so not django-redis.
+redis==8.2.1
