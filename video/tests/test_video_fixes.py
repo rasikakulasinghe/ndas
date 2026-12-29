@@ -47,6 +47,8 @@ class VideoTestCase(TestCase):
         self.user = self.make_user('fix_owner', '0770000921')
         self.colleague = self.make_user('fix_colleague', '0770000922')
         self.patient = self.make_patient('FIX-1')
+        # After the birth date in make_patient, and the same in every form of a test
+        self.recorded_on = (timezone.localtime() - timedelta(days=20)).strftime('%Y-%m-%dT10:00')
         self.client.force_login(self.user)
 
     def make_user(self, username, mobile):
@@ -75,7 +77,7 @@ class VideoTestCase(TestCase):
         return SimpleUploadedFile(name, content, content_type='video/mp4')
 
     def form_data(self, **values):
-        data = {'title': 'New clip', 'recorded_on': '2026-12-01T10:00', 'description': ''}
+        data = {'title': 'New clip', 'recorded_on': self.recorded_on, 'description': ''}
         data.update(values)
         return data
 
@@ -357,14 +359,15 @@ class ListFilterTests(VideoTestCase):
                 )
 
     def test_dates_are_local_days(self):
-        """00:30 on 5 December here is still 4 December in UTC."""
+        """00:30 here is still the day before in UTC."""
         with timezone.override('Asia/Colombo'):
-            local = timezone.make_aware(datetime(2026, 12, 5, 0, 30))
+            day = timezone.localdate() - timedelta(days=5)
+            local = timezone.make_aware(datetime(day.year, day.month, day.day, 0, 30))
             self.make_video('Night', recorded_on=local)
         for url in self.lists.values():
             with self.subTest(url=url):
-                self.assertIn('Night', self.titles(url, date_from='2026-12-05', date_to='2026-12-05'))
-                self.assertNotIn('Night', self.titles(url, date_to='2026-12-04'))
+                self.assertIn('Night', self.titles(url, date_from=day, date_to=day))
+                self.assertNotIn('Night', self.titles(url, date_to=day - timedelta(days=1)))
 
     def test_wrong_date_is_ignored_with_a_warning(self):
         response = self.client.get(self.lists['new'], {'date_from': '5/12/2026'})
