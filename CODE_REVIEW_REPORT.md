@@ -352,7 +352,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: Other sheets still hold everyone, so one workbook mixes two groups.
   - Fix: Build one patient set and use it for every sheet.
   - Severity: high. Story: CR-09. Source: 11.10.
-- [ ] [Review][Patch] **F-069** Text between < and > is deleted from clinical notes [ndas/custom_codes/validators.py:88]
+- [x] [Review][Patch] **F-069** Text between < and > is deleted from clinical notes [ndas/custom_codes/validators.py:88]
   - Location: `ndas/custom_codes/validators.py:88`; `ndas/custom_codes/sanitization.py:114-120,163`; `problemlist/forms.py:77-97`; `referral/forms.py:89`; `patients/forms.py:564,776`; `video/forms.py:200`
   - Problem: "CRP <ULN, WBC >11" is saved as "CRP 11", with no warning. The reviewer reproduced this.
   - Fix: Store plain text and let templates escape it, or refuse text that would change.
@@ -805,42 +805,42 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: Row counts multiply and can reach millions.
   - Fix: Count each model separately.
   - Severity: medium. Story: CR-09. Source: 11.19.
-- [ ] [Review][Patch] **F-159** Notes and titles show codes such as `&lt;` and `&amp;` [patients/forms.py:559-565,768-777]
+- [x] [Review][Patch] **F-159** Notes and titles show codes such as `&lt;` and `&amp;` [patients/forms.py:559-565,768-777]
   - Location: `patients/forms.py:559-565,768-777`; `video/forms.py:177-201`; `ndas/custom_codes/sanitization.py:114,163`
   - Problem: Text is escaped when saved and again when shown.
   - Fix: Use a plain-text cleaner and repair saved rows once. Do not use `safe`.
   - Severity: medium. Story: CR-10. Source: 02.16, 03.11, 09.13, 13.11.
-- [ ] [Review][Patch] **F-160** calculate_age_string leaves out whole weeks [ndas/custom_codes/custom_methods.py:640-649]
+- [x] [Review][Patch] **F-160** calculate_age_string leaves out whole weeks [ndas/custom_codes/custom_methods.py:640-649]
   - Location: `ndas/custom_codes/custom_methods.py:640-649`
   - Problem: 1 month and 17 days is shown as "1 month and 3 days".
   - Fix: Include the weeks, or print the days; test exact values.
   - Severity: medium. Story: CR-10. Source: 09.11.
-- [ ] [Review][Patch] **F-161** handle_view_errors hides 404, 403 and rate-limit answers [ndas/custom_codes/error_handlers.py:105-127]
+- [x] [Review][Patch] **F-161** handle_view_errors hides 404, 403 and rate-limit answers [ndas/custom_codes/error_handlers.py:105-127]
   - Location: `ndas/custom_codes/error_handlers.py:105-127`; `patients/views.py:282,460,601`; `video/views.py:36-39,159-162,541-545`
   - Problem: `Http404`, `PermissionDenied` and `Ratelimited` become redirects. AGENTS.md forbids hiding the institution error.
   - Fix: Raise these three again before the general handler. Update the tests that expect the redirect.
   - Severity: medium. Story: CR-10. Source: 01.13, 09.19, 13.3.
-- [ ] [Review][Patch] **F-162** Delete dialogs leave out assessments and promise wrong things [ndas/custom_codes/delete_helpers.py:175,216,307,312-313]
+- [x] [Review][Patch] **F-162** Delete dialogs leave out assessments and promise wrong things [ndas/custom_codes/delete_helpers.py:175,216,307,312-313]
   - Location: `ndas/custom_codes/delete_helpers.py:175,216,307,312-313`; `patients/views.py:412`
   - Problem: The helper uses names that do not exist, so the assessment count is always 0. The dialog also says bookmarks are deleted, but they stay.
   - Fix: Use the real names; delete the bookmarks in the same transaction or correct the text.
   - Severity: medium. Story: CR-10. Source: 09.28, 09.29, 14.11, 14.12.
-- [ ] [Review][Patch] **F-163** Content checks switch off without libmagic, and no guide mentions it [ndas/custom_codes/validators.py:442-448,472-474]
+- [x] [Review][Patch] **F-163** Content checks switch off without libmagic, and no guide mentions it [ndas/custom_codes/validators.py:442-448,472-474]
   - Location: `ndas/custom_codes/validators.py:442-448,472-474`; `DEPLOYMENT.md:514`
   - Problem: A renamed program is then accepted.
   - Fix: Add `libmagic1` to the guide, and a system check that fails in production.
   - Severity: medium. Story: CR-10. Source: 09.27.
-- [ ] [Review][Patch] **F-164** The security-header check always reports missing headers [ndas/settings.py:62-64]
+- [x] [Review][Patch] **F-164** The security-header check always reports missing headers [ndas/settings.py:62-64]
   - Location: `ndas/settings.py:62-64`; `ndas/custom_codes/security_middleware.py:135-153`
   - Problem: It runs before the other layers add their headers, so real gaps are hidden in noise.
   - Fix: Replace it with a test, or put it first (this changes the documented order).
   - Severity: medium. Story: CR-10. Source: 09.17.
-- [ ] [Review][Patch] **F-165** The 500 page can fail by itself [ndas/views.py:13-17]
+- [x] [Review][Patch] **F-165** The 500 page can fail by itself [ndas/views.py:13-17]
   - Location: `ndas/views.py:13-17`; `institution/context_processors.py:24`
   - Problem: It needs the database and the user.
   - Fix: Render it without a request.
   - Severity: medium. Story: CR-10. Source: 09.23.
-- [ ] [Review][Patch] **F-166** Log settings do not work as described [ndas/settings.py:254-340]
+- [x] [Review][Patch] **F-166** Log settings do not work as described [ndas/settings.py:254-340]
   - Location: `ndas/settings.py:254-340`; `DEPLOYMENT.md (logrotate)`
   - Problem: Django lines are written twice, `LOG_LEVEL` does not affect the apps, and several workers rotate one file.
   - Fix: Stop propagation for `django`, add app loggers, and use `WatchedFileHandler` with logrotate.
@@ -870,7 +870,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: The old value is still used in later checks.
   - Fix: Clear the local variable too.
   - Severity: medium. Story: CR-11. Source: 12.P6.
-- [ ] [Review][Patch] **F-172** The rate-limit page is empty [templates/errors/rate_limited.html:6]
+- [x] [Review][Patch] **F-172** The rate-limit page is empty [templates/errors/rate_limited.html:6]
   - Location: `templates/errors/rate_limited.html:6`; `ndas/views.py:20-25`
   - Problem: It fills a block that its parent does not have.
   - Fix: Rename the block to `mainbody`; make the text general; assert it.
@@ -1033,12 +1033,12 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: A permission error becomes a general error; the total row sums "Is Active"; `tasks.py` is dead code that would export every institution.
   - Fix: Resolve the institution before the `try`; start at column 5; delete the file and update AGENTS.md.
   - Severity: low. Story: CR-09. Source: 11.18, 11.20, 11.22.
-- [ ] [Review][Patch] **F-204** Broad except blocks hide the missing-institution error [patients/views.py:568,1033,1068,2604,2704,3024,3108,3447,3559]
+- [x] [Review][Patch] **F-204** Broad except blocks hide the missing-institution error [patients/views.py:568,1033,1068,2604,2704,3024,3108,3447,3559]
   - Location: `patients/views.py:568,1033,1068,2604,2704,3024,3108,3447,3559`
   - Problem: The pages show an empty list and not the real fault. No data leaks.
   - Fix: Raise `PermissionDenied` again first.
   - Severity: low. Story: CR-10. Source: 01.14.
-- [ ] [Review][Patch] **F-205** PERMISSIONS_POLICY has no effect [ndas/settings.py:418-427]
+- [x] [Review][Patch] **F-205** PERMISSIONS_POLICY has no effect [ndas/settings.py:418-427]
   - Location: `ndas/settings.py:418-427`; `ndas/custom_codes/security_middleware.py:67-78`
   - Problem: A different fixed list is sent.
   - Fix: Keep one source.
