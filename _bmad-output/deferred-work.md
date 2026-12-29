@@ -52,6 +52,7 @@
 - source_plan: none
   summary: Fix story CR-11 (Problem list) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-070, F-167, F-168, F-169, F-170, F-171, F-206.
+  status: done 2026-12-29, see `_bmad-output/cr-11-problem-list-result.md`
 - source_plan: none
   summary: Fix story CR-12 (Page shell and shared interface) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-071, F-172, F-173, F-174, F-175, F-176, F-177, F-178, F-179, F-207, F-208.

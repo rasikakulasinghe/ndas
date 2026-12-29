@@ -15,7 +15,7 @@
     </thead>
     <tbody>
       {% for problem in patient.problem_list.all|slice:":5" %}
-      <tr class="{% if problem.status in 'resolved,inactive' %}text-muted{% endif %}">
+      <tr class="{% if problem.status == 'resolved' or problem.status == 'inactive' %}text-muted{% endif %}">
         <td>{{ problem.date_identified|date:"Y-m-d" }}</td>
         <td>
           <strong>{{ problem.name }}</strong>

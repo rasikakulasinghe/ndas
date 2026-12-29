@@ -74,14 +74,14 @@
               <div class="col-md-3">
                 <div class="form-group">
                   <label for="date_from">Date Identified From</label>
-                  <input type="date" name="date_from" id="date_from" class="form-control" value="{{filters.date_from}}">
+                  <input type="date" name="date_from" id="date_from" class="form-control" value="{{ filters.date_from|date:'Y-m-d' }}">
                   <small class="form-text text-muted">Start of date range</small>
                 </div>
               </div>
               <div class="col-md-3">
                 <div class="form-group">
                   <label for="date_to">Date Identified To</label>
-                  <input type="date" name="date_to" id="date_to" class="form-control" value="{{filters.date_to}}">
+                  <input type="date" name="date_to" id="date_to" class="form-control" value="{{ filters.date_to|date:'Y-m-d' }}">
                   <small class="form-text text-muted">End of date range</small>
                 </div>
               </div>
@@ -176,7 +176,7 @@
               </thead>
               <tbody>
                 {% for problem in problems %}
-                <tr class="{% if problem.status in 'resolved,inactive' %}text-muted{% endif %}">
+                <tr class="{% if problem.status == 'resolved' or problem.status == 'inactive' %}text-muted{% endif %}">
                   <td>
                     <strong>{{problem.patient.bht|default:"No BHT"}}</strong><br>
                     <small>{{problem.patient.baby_name}}</small>

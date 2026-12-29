@@ -1,4 +1,9 @@
-from django.test import TestCase, Client
+from datetime import date, datetime, timedelta, timezone as dt_timezone
+from io import BytesIO
+from unittest import mock
+
+import openpyxl
+from django.test import TestCase, Client, override_settings
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
@@ -865,7 +870,7 @@ class ProblemTrackingFieldsTest(TestCase):
     def test_status_change_sets_tracking_fields_on_problem_and_action(self):
         url = reverse('problem-status-change', kwargs={'pk': self.problem.pk})
         response = self.client.post(url, {'status': 'resolved'})
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(response, reverse('problem-view', kwargs={'pk': self.problem.pk}))
 
         self.problem.refresh_from_db()
         self.assertEqual(self.problem.status, 'resolved')
@@ -965,3 +970,190 @@ class ProblemEndpointGuardsTest(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context['count'], 1)
+
+
+class ProblemListFixesTest(TestCase):
+    """Regression tests for story CR-11 (F-070, F-167 to F-171, F-206)."""
+
+    # 01:30 on 11 March in Colombo, still 10 March in UTC
+    EARLY_MORNING = datetime(2026, 3, 10, 20, 0, tzinfo=dt_timezone.utc)
+
+    def setUp(self):
+        self.institution = Institution.objects.create(name='Fix Hospital', slug='fix-hospital')
+        self.user = User.objects.create_user(
+            username='fix_user', password='testpass123', institution=self.institution,
+        )
+        self.patient = Patient.objects.create(
+            baby_name='Fix Baby', mother_name='Fix Mother', bht='BHT-FIX-001',
+            gender='Male', dob_tob=timezone.now(),
+            mo_delivery='Normal vaginal delivery (NVD)', birth_weight=3000,
+            ofc=34.0, tp_mobile='0771234562', pog_wks=38, pog_days=0,
+            added_by=self.user, last_edit_by=self.user, institution=self.institution,
+        )
+        self.problem = self._problem('active')
+        self.client.force_login(self.user)
+
+    def _problem(self, status, **fields):
+        fields.setdefault('date_identified', date(2026, 1, 10))
+        return Problem.objects.create(
+            patient=self.patient, name=f'Fix {status}', status=status,
+            added_by=self.user, last_edit_by=self.user, **fields,
+        )
+
+    def _url(self, name, problem=None):
+        return reverse(name, kwargs={'pk': (problem or self.problem).pk})
+
+    def _edit(self, problem, **data):
+        return self.client.post(self._url('problem-edit', problem), {
+            'name': problem.name, 'date_identified': '2026-01-10', 'status': problem.status, **data,
+        })
+
+    def _actions(self, problem=None):
+        return list((problem or self.problem).actions.values_list('action', flat=True))
+
+    # F-070
+    def test_only_resolved_and_inactive_rows_are_grey(self):
+        from django.template.loader import render_to_string
+        for status, grey in [('active', False), ('chronic', False), ('resolved', True), ('inactive', True)]:
+            Problem.objects.all().delete()
+            self._problem(status)
+            pages = {
+                'manager': self.client.get(reverse('problem-manager', kwargs={'pid': self.patient.pk})).content.decode(),
+                'analysis': self.client.get(reverse('problem-analysis')).content.decode(),
+                'section': render_to_string('problemlist/_problem_list_section.html', {'patient': self.patient}),
+            }
+            for page, html in pages.items():
+                with self.subTest(page=page, status=status):
+                    self.assertIn(f'Fix {status}', html)
+                    self.assertEqual('<tr class="text-muted">' in html, grey)
+
+    def test_reactivate_is_offered_only_for_closed_problems(self):
+        for status, offered in [('active', False), ('chronic', False), ('resolved', True), ('inactive', True)]:
+            with self.subTest(status=status):
+                response = self.client.get(self._url('problem-view', self._problem(status)))
+                self.assertEqual('Reactivate Problem' in response.content.decode(), offered)
+
+    # F-167
+    def test_quick_button_shows_the_new_status(self):
+        response = self.client.post(self._url('problem-status-change'), {'status': 'resolved'}, follow=True)
+        self.assertContains(response, 'Problem status updated to resolved.')
+        self.assertContains(response, 'Reactivate Problem')
+        self.assertNotContains(response, 'Mark as Resolved')
+
+    def test_repeated_status_is_not_saved_or_logged(self):
+        url = self._url('problem-status-change')
+        self.client.post(url, {'status': 'resolved'})
+        Problem.objects.filter(pk=self.problem.pk).update(date_resolved=date(2026, 2, 1))
+        before = Problem.objects.get(pk=self.problem.pk).updated_at
+        response = self.client.post(url, {'status': 'resolved'}, follow=True)
+        self.assertContains(response, 'already resolved')
+        self.problem.refresh_from_db()
+        self.assertEqual(self.problem.date_resolved, date(2026, 2, 1))
+        self.assertEqual(self.problem.updated_at, before)
+        self.assertEqual(self._actions(), ['Status changed from active to resolved'])
+
+    # F-168
+    def test_status_change_on_the_edit_form_is_logged(self):
+        self.assertEqual(self._edit(self.problem, status='chronic').status_code, 302)
+        action = ProblemAction.objects.get(problem=self.problem)
+        self.assertEqual(action.action, 'Status changed from active to chronic')
+        self.assertEqual(
+            (action.performed_by, action.added_by, action.last_edit_by), (self.user, self.user, self.user))
+
+    def test_edit_without_status_change_logs_nothing(self):
+        self.assertEqual(self._edit(self.problem, description='New text').status_code, 302)
+        self.problem.refresh_from_db()
+        self.assertEqual(self.problem.description, 'New text')
+        self.assertEqual(self._actions(), [])
+
+    def test_edit_is_rolled_back_if_the_log_fails(self):
+        with mock.patch('problemlist.views.ProblemAction.objects.create', side_effect=RuntimeError('boom')):
+            with self.assertRaises(RuntimeError):
+                self._edit(self.problem, status='resolved')
+        self.problem.refresh_from_db()
+        self.assertEqual(self.problem.status, 'active')
+
+    # F-169
+    def test_analysis_keeps_the_date_filters(self):
+        response = self.client.get(
+            reverse('problem-analysis'), {'date_from': '2026-01-05', 'date_to': '2026-12-25'})
+        self.assertContains(response, 'id="date_from" class="form-control" value="2026-01-05"')
+        self.assertContains(response, 'id="date_to" class="form-control" value="2026-12-25"')
+        response = self.client.get(reverse('problem-analysis'))
+        self.assertContains(response, 'id="date_from" class="form-control" value=""')
+
+    # F-170
+    @override_settings(TIME_ZONE='Asia/Colombo')
+    def test_today_is_the_local_date(self):
+        add_url = reverse('problem-add', kwargs={'pid': self.patient.pk})
+        with mock.patch('django.utils.timezone.now', return_value=self.EARLY_MORNING):
+            self.client.force_login(self.user)
+            self.assertContains(
+                self.client.get(add_url), 'name="date_identified" value="2026-03-11"')
+            today = {'name': 'Early', 'date_identified': '2026-03-11', 'date_of_onset': '2026-03-11'}
+            self.assertEqual(self.client.post(add_url, {**today, 'status': 'resolved'}).status_code, 302)
+            tomorrow = {**today, 'date_identified': '2026-03-12', 'status': 'active'}
+            self.assertContains(self.client.post(add_url, tomorrow), 'cannot be in the future')
+            self.client.post(self._url('problem-status-change'), {'status': 'resolved'})
+        self.assertEqual(Problem.objects.get(name='Early').date_resolved, date(2026, 3, 11))
+        self.problem.refresh_from_db()
+        self.assertEqual(self.problem.date_resolved, date(2026, 3, 11))
+
+    def test_form_scripts_fill_in_the_local_date(self):
+        # These zones are 26 hours apart, so at least one differs from the UTC date
+        for offset in (-12, 14):
+            zone = dt_timezone(timedelta(hours=offset))
+            for url in (reverse('problem-add', kwargs={'pid': self.patient.pk}), self._url('problem-edit')):
+                with self.subTest(offset=offset, url=url), timezone.override(zone):
+                    self.assertContains(
+                        self.client.get(url), f"dateResolvedInput.value = '{datetime.now(zone):%Y-%m-%d}'")
+
+    @override_settings(TIME_ZONE='Asia/Colombo')
+    def test_export_prints_the_local_creation_time(self):
+        Problem.objects.filter(pk=self.problem.pk).update(created_at=self.EARLY_MORNING)
+        response = self.client.get(reverse('problem-analysis-export'))
+        sheet = openpyxl.load_workbook(BytesIO(response.content)).active
+        self.assertEqual(sheet.cell(row=2, column=13).value, '2026-03-11 01:30')
+
+    # F-171
+    def test_resolved_problem_can_be_reopened_with_later_dates(self):
+        problem = self._problem('resolved', date_resolved=date(2026, 1, 20))
+        response = self._edit(
+            problem, status='active', date_resolved='2026-01-20',
+            date_of_onset='2026-02-01', date_identified='2026-02-02')
+        self.assertEqual(response.status_code, 302)
+        problem.refresh_from_db()
+        self.assertEqual((problem.status, problem.date_resolved), ('active', None))
+
+    def test_resolved_date_is_still_checked_while_resolved(self):
+        problem = self._problem('resolved', date_resolved=date(2026, 1, 20))
+        response = self._edit(problem, date_resolved='2026-01-05')
+        self.assertContains(response, 'Date resolved should not be earlier than date identified.')
+
+    # F-206
+    def test_add_action_page_shows_recent_actions(self):
+        for number in range(6):
+            ProblemAction.objects.create(
+                problem=self.problem, action=f'Entry {number}', performed_by=self.user,
+                date=self.EARLY_MORNING + timedelta(days=number))
+        response = self.client.get(self._url('problem-action-add'))
+        self.assertContains(response, 'Entry 5')
+        self.assertContains(response, 'Entry 1')
+        self.assertNotContains(response, 'Entry 0')
+        self.assertNotContains(response, 'No previous actions recorded')
+
+    def test_confirmation_page_delete_is_logged(self):
+        url = self._url('problem-delete')
+        with self.assertLogs('problemlist.views', 'INFO') as logs:
+            self.client.post(url, {'password': 'wrong'})
+        self.assertIn(f'Invalid password for deletion: user=fix_user, entity=Problem, id={self.problem.pk}', logs.output[0])
+        self.assertTrue(Problem.objects.filter(pk=self.problem.pk).exists())
+        with self.assertLogs('problemlist.views', 'INFO') as logs:
+            self.client.post(url, {'password': 'testpass123'})
+        self.assertIn(f'Deletion successful: user=fix_user, entity=Problem, id={self.problem.pk}', logs.output[0])
+        self.assertFalse(Problem.objects.filter(pk=self.problem.pk).exists())
+
+    def test_non_numeric_id_is_404(self):
+        for path in ('manager', 'add', 'view', 'edit', 'delete', 'status', 'timeline', 'action/add'):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(f'/problems/{path}/abc/').status_code, 404)

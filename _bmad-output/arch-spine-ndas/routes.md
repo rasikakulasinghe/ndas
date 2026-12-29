@@ -110,14 +110,14 @@ How to read it:
 
 | URL | Name | View | Auth | Methods | Rate limits |
 |---|---|---|---|---|---|
-| `/problems/manager/<str:pid>/` | `problem-manager` | `problem_manager` | login | GET | - |
-| `/problems/add/<str:pid>/` | `problem-add` | `problem_add` | login | GET/POST | user 10/m; ip 20/m |
-| `/problems/view/<str:pk>/` | `problem-view` | `problem_view` | login | GET | - |
-| `/problems/edit/<str:pk>/` | `problem-edit` | `problem_edit` | login | GET/POST | user 10/m; ip 20/m |
-| `/problems/delete/<str:pk>/` | `problem-delete` | `problem_delete` | login | GET/POST/DELETE | user 5/m; ip 10/m |
-| `/problems/status/<str:pk>/` | `problem-status-change` | `problem_status_change` | login | POST | user 10/m; ip 20/m |
-| `/problems/timeline/<str:pk>/` | `problem-timeline` | `problem_timeline` | login | GET | - |
-| `/problems/action/add/<str:pk>/` | `problem-action-add` | `problem_action_add` | login | GET/POST | user 10/m; ip 20/m |
+| `/problems/manager/<int:pid>/` | `problem-manager` | `problem_manager` | login | GET | - |
+| `/problems/add/<int:pid>/` | `problem-add` | `problem_add` | login | GET/POST | user 10/m; ip 20/m |
+| `/problems/view/<int:pk>/` | `problem-view` | `problem_view` | login | GET | - |
+| `/problems/edit/<int:pk>/` | `problem-edit` | `problem_edit` | login | GET/POST | user 10/m; ip 20/m |
+| `/problems/delete/<int:pk>/` | `problem-delete` | `problem_delete` | login | GET/POST/DELETE | user 5/m; ip 10/m |
+| `/problems/status/<int:pk>/` | `problem-status-change` | `problem_status_change` | login | POST | user 10/m; ip 20/m |
+| `/problems/timeline/<int:pk>/` | `problem-timeline` | `problem_timeline` | login | GET | - |
+| `/problems/action/add/<int:pk>/` | `problem-action-add` | `problem_action_add` | login | GET/POST | user 10/m; ip 20/m |
 | `/problems/analysis/` | `problem-analysis` | `problem_analysis` | login | GET | user 30/m |
 | `/problems/analysis/patients/` | `problem-analysis-patients` | `problem_analysis_patients` | login | GET | user 120/m |
 | `/problems/analysis/export/` | `problem-analysis-export` | `problem_analysis_export` | login | GET | user 5/m |

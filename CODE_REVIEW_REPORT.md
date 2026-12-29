@@ -357,7 +357,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: "CRP <ULN, WBC >11" is saved as "CRP 11", with no warning. The reviewer reproduced this.
   - Fix: Store plain text and let templates escape it, or refuse text that would change.
   - Severity: high. Story: CR-10. Source: 09.12.
-- [ ] [Review][Patch] **F-070** Active problems are shown as inactive [templates/problemlist/view.html:288]
+- [x] [Review][Patch] **F-070** Active problems are shown as inactive [templates/problemlist/view.html:288]
   - Location: `templates/problemlist/view.html:288`; `templates/problemlist/manager.html:68`; `templates/problemlist/analysis.html:179`; `templates/problemlist/_problem_list_section.html:18`; `templates/problemlist/_problem_row.html:4`
   - Problem: `'active' in 'resolved,inactive'` is true. Active problems are greyed out and offer "Reactivate".
   - Fix: Compare each value with `==`; add a rendering test.
@@ -845,27 +845,27 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: Django lines are written twice, `LOG_LEVEL` does not affect the apps, and several workers rotate one file.
   - Fix: Stop propagation for `django`, add app loggers, and use `WatchedFileHandler` with logrotate.
   - Severity: medium. Story: CR-10. Source: 09.20, 09.21, 09.22.
-- [ ] [Review][Patch] **F-167** Quick status buttons seem to do nothing and add false log rows [templates/problemlist/view.html:260-307]
+- [x] [Review][Patch] **F-167** Quick status buttons seem to do nothing and add false log rows [templates/problemlist/view.html:260-307]
   - Location: `templates/problemlist/view.html:260-307`; `problemlist/views.py:405-435`
   - Problem: The reply goes into a hidden table. A second click logs "from resolved to resolved".
   - Fix: Return `HX-Refresh`; stop when the status is unchanged.
   - Severity: medium. Story: CR-11. Source: 12.P2.
-- [ ] [Review][Patch] **F-168** Status changes on the edit form are not in the timeline [problemlist/views.py:192-202]
+- [x] [Review][Patch] **F-168** Status changes on the edit form are not in the timeline [problemlist/views.py:192-202]
   - Location: `problemlist/views.py:192-202`
   - Problem: Only the quick buttons create a `ProblemAction`.
   - Fix: Share one save-and-log helper.
   - Severity: medium. Story: CR-11. Source: 12.P3.
-- [ ] [Review][Patch] **F-169** Date filters vanish from the analysis page [templates/problemlist/analysis.html:77,84]
+- [x] [Review][Patch] **F-169** Date filters vanish from the analysis page [templates/problemlist/analysis.html:77,84]
   - Location: `templates/problemlist/analysis.html:77,84`
   - Problem: The date is printed in a format the input rejects, so the next search and export are wider.
   - Fix: Print it as `Y-m-d`.
   - Severity: medium. Story: CR-11. Source: 12.P4.
-- [ ] [Review][Patch] **F-170** "Today" is the UTC date in the problem list [problemlist/forms.py:116,123,129,135]
+- [x] [Review][Patch] **F-170** "Today" is the UTC date in the problem list [problemlist/forms.py:116,123,129,135]
   - Location: `problemlist/forms.py:116,123,129,135`; `problemlist/views.py:411`; `templates/problemlist/add.html:269`; `templates/problemlist/edit.html:288`
   - Problem: Between 00:00 and 05:30 today's date is refused, and automatic dates are a day early.
   - Fix: Use `timezone.localdate()` and a local date in the scripts.
   - Severity: medium. Story: CR-11. Source: 12.P5.
-- [ ] [Review][Patch] **F-171** A hidden resolved date stops a problem being reopened [problemlist/forms.py:110-159]
+- [x] [Review][Patch] **F-171** A hidden resolved date stops a problem being reopened [problemlist/forms.py:110-159]
   - Location: `problemlist/forms.py:110-159`
   - Problem: The old value is still used in later checks.
   - Fix: Clear the local variable too.
@@ -1043,7 +1043,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: A different fixed list is sent.
   - Fix: Keep one source.
   - Severity: low. Story: CR-10. Source: 09.24.
-- [ ] [Review][Patch] **F-206** Smaller problem-list faults [templates/problemlist/action_add.html:130-157]
+- [x] [Review][Patch] **F-206** Smaller problem-list faults [templates/problemlist/action_add.html:130-157]
   - Location: `templates/problemlist/action_add.html:130-157`; `problemlist/views.py:344-368,504-508`; `problemlist/urls.py:6-19`; `problemlist/models.py:12-13`
   - Problem: Recent actions are always empty; one delete path writes no log; a non-numeric id gives a 500; one docstring is wrong.
   - Fix: Pass the actions; share the logging; use `<int:pk>`; correct the docstring.

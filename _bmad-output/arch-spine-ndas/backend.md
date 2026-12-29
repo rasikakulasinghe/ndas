@@ -89,7 +89,7 @@ Upload, edit, playback and listing. Upload is an `XMLHttpRequest` with progress 
 
 ### problemlist
 
-Problems with status, severity and a log of actions, plus an analysis page with filters, a paged patient drill-down and Excel export.
+Problems with status, severity and a log of actions. Every status change is saved with its log entry through `_save_and_log_status`. There is also an analysis page with filters, a paged patient drill-down and Excel export.
 
 ### referral
 

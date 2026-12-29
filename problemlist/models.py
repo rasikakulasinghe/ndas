@@ -10,7 +10,7 @@ class Problem(TimeStampedModel, UserTrackingMixin):
     Patient problem tracking model for medical issues, conditions, and ongoing clinical concerns.
 
     Inherits TimeStampedModel (created_at, updated_at) and UserTrackingMixin (added_by, last_edit_by).
-    User tracking is automatically handled by UserActivityMiddleware.
+    Nothing fills the two user fields: every view must set them before save().
     """
     patient = models.ForeignKey(
         'patients.Patient',

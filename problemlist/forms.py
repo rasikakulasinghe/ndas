@@ -71,6 +71,11 @@ class ProblemForm(forms.ModelForm):
             }),
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # The model default is a UTC datetime, which the date input prints as is
+        self.fields['date_identified'].initial = timezone.localdate
+
     def clean_name(self):
         """Sanitize problem name to prevent XSS attacks"""
         name = self.cleaned_data.get('name')
@@ -110,29 +115,30 @@ class ProblemForm(forms.ModelForm):
         date_resolved = cleaned_data.get('date_resolved')
         date_of_onset = cleaned_data.get('date_of_onset')
         date_identified = cleaned_data.get('date_identified')
+        today = timezone.localdate()
 
         # Auto-populate date_resolved if status is 'resolved' and date_resolved is empty
         if status == 'resolved' and not date_resolved:
-            cleaned_data['date_resolved'] = timezone.now().date()
+            cleaned_data['date_resolved'] = today
 
         # Clear date_resolved if status is not 'resolved'
         if status != 'resolved':
-            cleaned_data['date_resolved'] = None
+            cleaned_data['date_resolved'] = date_resolved = None
 
         # Validate date_of_onset is not in the future
-        if date_of_onset and date_of_onset > timezone.now().date():
+        if date_of_onset and date_of_onset > today:
             raise forms.ValidationError({
                 'date_of_onset': 'Date of onset cannot be in the future.'
             })
 
         # Validate date_identified is not in the future
-        if date_identified and date_identified > timezone.now().date():
+        if date_identified and date_identified > today:
             raise forms.ValidationError({
                 'date_identified': 'Date identified cannot be in the future.'
             })
 
         # Validate date_resolved is not in the future
-        if date_resolved and date_resolved > timezone.now().date():
+        if date_resolved and date_resolved > today:
             raise forms.ValidationError({
                 'date_resolved': 'Date resolved cannot be in the future.'
             })

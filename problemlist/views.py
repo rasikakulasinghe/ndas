@@ -62,6 +62,29 @@ def _parse_analysis_filters(request):
     }
 
 
+def _save_and_log_status(problem, user, old_status):
+    """Save a problem and, if its status changed, add the timeline entry with it."""
+    with transaction.atomic():
+        problem.last_edit_by = user
+        problem.save()
+        if problem.status != old_status:
+            ProblemAction.objects.create(
+                problem=problem,
+                action=f"Status changed from {old_status} to {problem.status}",
+                performed_by=user,
+                added_by=user,
+                last_edit_by=user,
+            )
+
+
+def _log_wrong_delete_password(user, pk):
+    logger.warning(f"Invalid password for deletion: user={user.username}, entity=Problem, id={pk}")
+
+
+def _log_deleted(user, pk, patient_id):
+    logger.info(f"Deletion successful: user={user.username}, entity=Problem, id={pk}, patient={patient_id}")
+
+
 @require_GET
 @login_required(login_url="user-login")
 def problem_manager(request, pid):
@@ -188,13 +211,12 @@ def problem_edit(request, pk):
     """
     problem = get_object_or_404(Problem, pk=pk, **institution_scope(request))
     patient = problem.patient
+    old_status = problem.status  # form.is_valid() writes the new value to the instance
 
     if request.method == "POST":
         form = ProblemForm(request.POST, instance=problem)
         if form.is_valid():
-            updated_problem = form.save(commit=False)
-            updated_problem.last_edit_by = request.user
-            updated_problem.save()
+            _save_and_log_status(form.save(commit=False), request.user, old_status)
             messages.success(
                 request,
                 f"Problem '{problem.name}' updated successfully."
@@ -242,11 +264,11 @@ def problem_delete(request, pk):
 
     # Check permission using delete helper
     if not has_delete_permission(request.user, problem):
+        logger.warning(
+            f"Unauthorized deletion attempt: user={request.user.username}, "
+            f"entity=Problem, id={pk}"
+        )
         if request.method == "DELETE":
-            logger.warning(
-                f"Unauthorized deletion attempt: user={request.user.username}, "
-                f"entity=Problem, id={pk}"
-            )
             return JsonResponse({
                 "success": False,
                 "error": "Permission denied",
@@ -283,10 +305,7 @@ def problem_delete(request, pk):
 
             # 3. Verify password correctness
             if not request.user.check_password(password):
-                logger.warning(
-                    f"Invalid password for deletion: user={request.user.username}, "
-                    f"entity=Problem, id={pk}"
-                )
+                _log_wrong_delete_password(request.user, pk)
                 return JsonResponse({
                     "success": False,
                     "error": "Invalid password",
@@ -309,10 +328,7 @@ def problem_delete(request, pk):
             problem.delete()
 
             # 7. Audit log
-            logger.info(
-                f"Deletion successful: user={request.user.username}, "
-                f"entity=Problem, id={pk}, patient={patient_id}"
-            )
+            _log_deleted(request.user, pk, patient_id)
 
             # 8. Return success
             return JsonResponse({
@@ -341,6 +357,7 @@ def problem_delete(request, pk):
         # Verify password
         user = authenticate(username=request.user.username, password=password)
         if user is None:
+            _log_wrong_delete_password(request.user, pk)
             messages.error(request, "Incorrect password. Deletion cancelled.")
             return redirect("problem-manager", pid=patient_id)
 
@@ -353,6 +370,7 @@ def problem_delete(request, pk):
         # Perform deletion
         problem_name = problem.name
         problem.delete()
+        _log_deleted(request.user, pk, patient_id)
         messages.success(
             request,
             f"Problem '{problem_name}' and all associated actions have been deleted successfully."
@@ -376,17 +394,17 @@ def problem_delete(request, pk):
 @login_required(login_url="user-login")
 def problem_status_change(request, pk):
     """
-    HTMX endpoint for inline status changes.
+    Quick status buttons on the problem page.
 
-    Handles quick status updates without full page reload.
     Auto-populates date_resolved when status changes to 'resolved'.
+    Saves and logs nothing when the problem already has the requested status.
 
     Args:
         request: HTTP request object (POST)
         pk: Problem primary key
 
     Returns:
-        Rendered problem row HTML for HTMX swap
+        Redirect to the problem page
     """
     problem = get_object_or_404(Problem, pk=pk, **institution_scope(request))
     new_status = request.POST.get('status')
@@ -394,37 +412,21 @@ def problem_status_change(request, pk):
     if new_status not in PROBLEM_STATUS.values:
         return HttpResponseBadRequest("Invalid status.")
 
-    old_status = problem.status
     with transaction.atomic():
-        problem.status = new_status
+        # Read the status again under a lock, so that a double click logs once
+        problem = get_object_or_404(Problem.objects.select_for_update(), pk=problem.pk)
+        old_status = problem.status
+        if new_status != old_status:
+            problem.status = new_status
+            problem.date_resolved = (problem.date_resolved or timezone.localdate()) if new_status == 'resolved' else None
+            _save_and_log_status(problem, request.user, old_status)
 
-        # Auto-populate date_resolved when status becomes 'resolved'
-        if new_status == 'resolved' and not problem.date_resolved:
-            problem.date_resolved = timezone.now().date()
+    if new_status != old_status:
+        messages.success(request, f"Problem status updated to {new_status}.")
+    else:
+        messages.info(request, f"Problem status is already {new_status}.")
 
-        # Clear date_resolved if status is not 'resolved'
-        if new_status != 'resolved':
-            problem.date_resolved = None
-
-        problem.last_edit_by = request.user
-        problem.save()
-
-        # Log action (rolled back with the status if it fails)
-        ProblemAction.objects.create(
-            problem=problem,
-            action=f"Status changed from {old_status} to {new_status}",
-            performed_by=request.user,
-            added_by=request.user,
-            last_edit_by=request.user,
-        )
-
-    messages.success(
-        request,
-        f"Problem status updated to {new_status}."
-    )
-
-    # Return updated row HTML (HTMX will swap it)
-    return render(request, "problemlist/_problem_row.html", {"problem": problem})
+    return redirect("problem-view", pk=problem.pk)
 
 
 @require_GET
@@ -497,6 +499,7 @@ def problem_action_add(request, pk):
         "problem": problem,
         "patient": problem.patient,
         "form": form,
+        "recent_actions": problem.actions.select_related('performed_by')[:5],
     }
     return render(request, "problemlist/action_add.html", context)
 
@@ -708,7 +711,7 @@ def problem_analysis_export(request):
             problem.action_taken if problem.action_taken else 'N/A',
             problem.outcome if problem.outcome else 'N/A',
             problem.added_by.username if problem.added_by else 'N/A',
-            problem.created_at.strftime('%Y-%m-%d %H:%M') if problem.created_at else 'N/A',
+            timezone.localtime(problem.created_at).strftime('%Y-%m-%d %H:%M') if problem.created_at else 'N/A',
         ]))
 
     # Save to BytesIO
@@ -721,7 +724,7 @@ def problem_analysis_export(request):
         output.read(),
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     )
-    filename = f"problem_analysis_{timezone.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    filename = f"problem_analysis_{timezone.localtime().strftime('%Y%m%d_%H%M%S')}.xlsx"
     response['Content-Disposition'] = f'attachment; filename={filename}'
 
     return response

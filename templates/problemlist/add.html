@@ -266,8 +266,7 @@ function updateDateResolvedVisibility() {
 
   if (isResolved && !dateResolvedInput.value) {
     // Auto-populate with today's date
-    const today = new Date().toISOString().split('T')[0];
-    dateResolvedInput.value = today;
+    dateResolvedInput.value = '{% now "Y-m-d" %}';
   }
 }
 
