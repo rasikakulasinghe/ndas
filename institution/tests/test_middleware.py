@@ -1,3 +1,4 @@
+from django.contrib.messages import get_messages
 from django.test import Client, TestCase, RequestFactory, override_settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
@@ -261,26 +262,26 @@ class MiddlewareContextResolutionClientTest(TestCase):
         )
 
     def test_admin_user_gets_institution_context(self):
-        """ADMIN user → institution context resolves, patient list loads (200 or redirect)."""
+        """ADMIN user → institution context resolves, patient list loads."""
         from django.test import Client
         from django.urls import reverse
         admin = _make_clinician('admin_ctx', self.institution_a, UserType.ADMIN)
         client = Client()
         client.force_login(admin)
         response = client.get(reverse('manage-patients'))
-        self.assertIn(response.status_code, [200, 302],
-            f"ADMIN user must receive 200 or 302; got {response.status_code}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.wsgi_request.institution, self.institution_a)
 
     def test_regular_user_gets_institution_context(self):
-        """USER → institution context resolves, patient list loads (200 or redirect)."""
+        """USER → institution context resolves, patient list loads."""
         from django.test import Client
         from django.urls import reverse
         user = _make_clinician('user_ctx', self.institution_a, UserType.USER)
         client = Client()
         client.force_login(user)
         response = client.get(reverse('manage-patients'))
-        self.assertIn(response.status_code, [200, 302],
-            f"Regular USER must receive 200 or 302; got {response.status_code}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.wsgi_request.institution, self.institution_a)
 
 
 @override_settings(
@@ -310,8 +311,7 @@ class SubscriptionGateClientTest(TestCase):
         client = Client()
         client.force_login(self.grace_user)
         response = client.get(reverse('manage-patients'))
-        self.assertNotEqual(response.status_code, 403,
-            "GET must be allowed for GRACE institution")
+        self.assertEqual(response.status_code, 200)
 
     def test_grace_institution_blocks_post(self):
         """GRACE subscription: POST requests are blocked (read-only mode)."""
@@ -320,8 +320,9 @@ class SubscriptionGateClientTest(TestCase):
         client = Client()
         client.force_login(self.grace_user)
         response = client.post(reverse('add-patient'), data={})
-        self.assertIn(response.status_code, [403, 302],
-            "POST to add-patient should be blocked for GRACE institution")
+        # Sent back before the view, which would show the empty form again (200)
+        self.assertRedirects(response, '/', fetch_redirect_response=False)
+        self.assertIn('grace period', str(list(get_messages(response.wsgi_request))[0]))
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -116,6 +116,33 @@ class UploadRuleTests(VideoTestCase):
                 self.assertNotIn('500MB', html)
                 self.assertNotIn('wmv', html.lower())
 
+    def test_accepted_upload_is_stored_for_its_patient(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.add(description='Lying on the back')
+        video = Video.objects.get()
+        self.assertTrue(response.json()['success'])
+        self.assertEqual(response.json()['redirect_url'], reverse('video:view', args=[video.pk]))
+        self.assertEqual(
+            (video.patient, video.title, video.description, video.added_by, video.last_edit_by),
+            (self.patient, 'New clip', 'Lying on the back', self.user, self.user),
+        )
+        self.assertTrue(video.video_file.name.startswith('fix-h/videos/'), video.video_file.name)
+        with video.video_file.open() as stored:
+            self.assertEqual(stored.read(), MP4)
+        self.assertEqual(self.launch.call_count, 1)
+
+    def test_refused_replacement_keeps_the_old_file(self):
+        video = self.make_video()
+        before = self.stored_files()
+        for upload in (self.upload('clip.txt'), self.upload(content=b'plain text, not a video')):
+            with self.subTest(upload.name):
+                response = self.edit(video, video_file=upload)
+                self.assertFalse(response.json()['success'])
+                self.assertIn('video_file', response.json()['errors'])
+                video.refresh_from_db()
+                self.assertEqual(video.title, 'First')
+                self.assertEqual(self.stored_files(), before)
+
     def test_limit_follows_the_settings(self):
         with override_settings(FILE_UPLOAD_LIMITS={'VIDEO_MAX_SIZE': 1024 * 1024}):
             self.assertIn('(max 1 MB)', VideoForm().fields['video_file'].help_text)

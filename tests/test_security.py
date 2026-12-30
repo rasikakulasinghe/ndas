@@ -8,6 +8,7 @@ rate limiting, and input sanitization.
 from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from unittest.mock import patch
 import time
 from institution.models import Institution
@@ -44,6 +45,7 @@ class CSRFProtectionTestCase(TestCase):
 
     def test_login_with_csrf_token_succeeds(self):
         """Test that login with CSRF token works."""
+        User.objects.filter(pk=self.user.pk).update(is_staff=True)  # needs no verified email address
         # Get CSRF token first
         response = self.client.get(reverse('user-login'))
         csrf_token = response.cookies['csrftoken'].value
@@ -58,8 +60,9 @@ class CSRFProtectionTestCase(TestCase):
             },
             HTTP_X_CSRFTOKEN=csrf_token
         )
-        # Should succeed (redirect or 200)
-        self.assertIn(response.status_code, [200, 302])
+        # A refused login shows the form again with status 200
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session['_auth_user_id'], str(self.user.pk))
 
     def test_patient_add_requires_csrf(self):
         """Test that patient add endpoint requires CSRF token."""
@@ -241,30 +244,16 @@ class RateLimitingTestCase(TestCase):
 
     @override_settings(RATELIMIT_ENABLE=True)
     def test_login_rate_limiting(self):
-        """Test that login endpoint has rate limiting."""
-        # Note: This test may need adjustment based on actual rate limit configuration
-        # Current config: 5 requests per minute per IP
-
-        # Make multiple rapid login attempts
-        responses = []
-        for i in range(7):  # Exceed the limit of 5
-            response = self.client.post(
-                reverse('user-login'),
-                {'username': 'testuser', 'password': 'wrongpass'},
-            )
-            responses.append(response)
-
-        # At least one of the later requests should be rate limited (429)
-        status_codes = [r.status_code for r in responses]
-
-        # Check if any request was rate limited
-        # Note: In test environment, rate limiting might not be fully enforced
-        # So we check if either rate limiting works OR all requests go through
-        rate_limited = any(code == 429 for code in status_codes)
-
-        # Log the result for debugging
-        if not rate_limited:
-            print(f"Warning: Rate limiting may not be enforced in tests. Status codes: {status_codes}")
+        """Three attempts a minute from one address, then 429."""
+        cache.clear()
+        self.addCleanup(cache.clear)
+        statuses = [
+            self.client.post(
+                reverse('user-login'), {'username': 'testuser', 'password': 'wrongpass'},
+            ).status_code
+            for _ in range(4)
+        ]
+        self.assertEqual(statuses, [200, 200, 200, 429])
 
 
 class InputSanitizationTestCase(TestCase):
@@ -395,24 +384,3 @@ class MiddlewareSecurityTestCase(TestCase):
             response.headers.get('X-Permitted-Cross-Domain-Policies'),
             'none'
         )
-
-
-def suite():
-    """Create test suite."""
-    from django.test import TestSuite
-    suite = TestSuite()
-    suite.addTest(CSRFProtectionTestCase('test_login_requires_csrf_token'))
-    suite.addTest(CSRFProtectionTestCase('test_login_with_csrf_token_succeeds'))
-    suite.addTest(CSRFProtectionTestCase('test_patient_add_requires_csrf'))
-    suite.addTest(SecurityHeadersTestCase('test_csp_headers_in_production'))
-    suite.addTest(SecurityHeadersTestCase('test_no_unsafe_inline_in_production_csp'))
-    suite.addTest(SecurityHeadersTestCase('test_x_frame_options_deny'))
-    suite.addTest(SecurityHeadersTestCase('test_x_content_type_options_nosniff'))
-    suite.addTest(AuthenticationSecurityTestCase('test_no_username_enumeration_timing_attack'))
-    suite.addTest(AuthenticationSecurityTestCase('test_generic_error_messages'))
-    suite.addTest(RateLimitingTestCase('test_login_rate_limiting'))
-    suite.addTest(InputSanitizationTestCase('test_xss_in_patient_name'))
-    suite.addTest(InputSanitizationTestCase('test_script_tag_removal_in_html_fields'))
-    suite.addTest(InputSanitizationTestCase('test_safe_html_tags_preserved'))
-    suite.addTest(InputSanitizationTestCase('test_filename_sanitization'))
-    return suite

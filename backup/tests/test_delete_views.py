@@ -106,6 +106,12 @@ class BackupDeleteViewTestBase(IsolatedBaseDirMixin, TestCase):
         archive_path.write_bytes(content)
         return job
 
+    def assert_kept(self, job, content=b'zip-bytes'):
+        """Both the row and the archive are still there."""
+        self.assertTrue(BackupJob.objects.filter(pk=job.pk).exists())
+        self.assertTrue(get_archive_path(job).exists(), 'the archive was deleted')
+        self.assertEqual(get_archive_path(job).read_bytes(), content)
+
     def _delete_url(self, job_or_pk):
         pk = job_or_pk.pk if hasattr(job_or_pk, 'pk') else job_or_pk
         return reverse('backup:backup-delete', args=[pk])
@@ -130,7 +136,7 @@ class BackupDeleteAccessTest(BackupDeleteViewTestBase):
         data = response.json()
         self.assertFalse(data['success'])
         self.assertTrue(any(self.user_a.username in line for line in logs.output))
-        self.assertTrue(BackupJob.objects.filter(pk=job.pk).exists())
+        self.assert_kept(job)
 
     def test_admin_with_no_institution_logged_out_and_logged(self):
         job = self._make_job_with_archive()
@@ -139,7 +145,7 @@ class BackupDeleteAccessTest(BackupDeleteViewTestBase):
             response = self._delete(client, job)
         self.assertRedirects(response, reverse('user-login'), fetch_redirect_response=False)
         self.assertTrue(any(self.admin_no_inst.username in line for line in logs.output))
-        self.assertTrue(BackupJob.objects.filter(pk=job.pk).exists())
+        self.assert_kept(job)
 
     def test_get_method_not_allowed(self):
         job = self._make_job_with_archive()
@@ -210,7 +216,7 @@ class BackupDeleteRefusalTest(BackupDeleteViewTestBase):
             response = self._delete(client, job, password='WrongPass!')
         self.assertEqual(response.status_code, 401)
         self.assertFalse(response.json()['success'])
-        self.assertTrue(BackupJob.objects.filter(pk=job.pk).exists())
+        self.assert_kept(job)
         self.assertTrue(any(self.admin_a.username in line for line in logs.output))
 
     def test_missing_password_is_400(self):
@@ -218,7 +224,7 @@ class BackupDeleteRefusalTest(BackupDeleteViewTestBase):
         client = self._admin_client()
         response = self._delete(client, job, body={})
         self.assertEqual(response.status_code, 400)
-        self.assertTrue(BackupJob.objects.filter(pk=job.pk).exists())
+        self.assert_kept(job)
 
     def test_non_dict_json_body_is_400_not_500(self):
         """Patch fix: a valid-JSON-but-non-dict body (e.g. a bare list or
@@ -231,13 +237,14 @@ class BackupDeleteRefusalTest(BackupDeleteViewTestBase):
                     self._delete_url(job), data=json.dumps(body), content_type='application/json',
                 )
                 self.assertEqual(response.status_code, 400)
-        self.assertTrue(BackupJob.objects.filter(pk=job.pk).exists())
+        self.assert_kept(job)
 
     def test_invalid_json_body_is_400(self):
         job = self._make_job_with_archive()
         client = self._admin_client()
         response = client.delete(self._delete_url(job), data='not-json', content_type='application/json')
         self.assertEqual(response.status_code, 400)
+        self.assert_kept(job)
 
     def test_pending_and_running_jobs_refused_400(self):
         client = self._admin_client()
@@ -283,7 +290,7 @@ class BackupDeleteRefusalTest(BackupDeleteViewTestBase):
         with self.assertLogs(SECURITY_LOGGER, level='WARNING') as logs:
             response = self._delete(client, snapshot)
         self.assertEqual(response.status_code, 400)
-        self.assertTrue(BackupJob.objects.filter(pk=snapshot.pk).exists())
+        self.assert_kept(snapshot)
         self.assertTrue(any('snapshot' in line.lower() for line in logs.output))
 
     def test_snapshot_becomes_deletable_once_restore_finishes(self):
@@ -301,40 +308,29 @@ class BackupDeleteRefusalTest(BackupDeleteViewTestBase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(BackupJob.objects.filter(pk=snapshot.pk).exists())
 
-    def test_snapshot_in_use_guard_sees_a_restore_attached_after_the_row_was_first_fetched(self):
-        """Race-fix (TOCTOU): the in-use check must re-query live state
-        immediately before the delete, not rely on anything computed earlier
-        in the request (e.g. when the history page was last rendered).
-        Simulated here by fetching/rendering the snapshot's row first (as a
-        user browsing the history page would), *then* attaching a new
-        pending restore to it, and only *then* attempting the delete -- the
-        guard must still catch it."""
+    def test_snapshot_in_use_guard_sees_a_restore_attached_during_the_request(self):
+        """The in-use check must read the live state immediately before the
+        delete. The restore attaches here after the view's early checks, when
+        it asks for the archive folder."""
         snapshot = self._make_job_with_archive(
             job_type=BackupJobType.PRE_RESTORE_SNAPSHOT, scope=self.inst_a, triggered_by=self.superadmin,
         )
+
+        def attach_restore(job):
+            BackupJob.objects.create(
+                job_type=BackupJobType.RESTORE, status=BackupJobStatus.PENDING,
+                scope_type=BackupJobScopeType.SINGLE, scope=self.inst_a,
+                trigger_institution=self.inst_a, triggered_by=self.superadmin,
+                pre_restore_snapshot=snapshot,
+            )
+            return get_archive_dir(job)
+
         client = self._superadmin_client(self.inst_a)
-
-        # Equivalent of the user having loaded the history page (no restore
-        # using this snapshot yet -- it would show as deletable at this
-        # point).
-        self.assertFalse(
-            BackupJob.objects.filter(
-                pre_restore_snapshot=snapshot, status__in=(BackupJobStatus.PENDING, BackupJobStatus.RUNNING),
-            ).exists()
-        )
-
-        # A restore now attaches to the snapshot between that page load and
-        # the delete click.
-        BackupJob.objects.create(
-            job_type=BackupJobType.RESTORE, status=BackupJobStatus.PENDING,
-            scope_type=BackupJobScopeType.SINGLE, scope=self.inst_a,
-            trigger_institution=self.inst_a, triggered_by=self.superadmin,
-            pre_restore_snapshot=snapshot,
-        )
-
-        response = self._delete(client, snapshot)
+        with mock.patch('backup.views.get_archive_dir', side_effect=attach_restore) as attach:
+            response = self._delete(client, snapshot)
+        attach.assert_called_once()
         self.assertEqual(response.status_code, 400)
-        self.assertTrue(BackupJob.objects.filter(pk=snapshot.pk).exists())
+        self.assert_kept(snapshot)
 
     def test_institutional_admin_cannot_delete_snapshot_scoped_to_own_institution(self):
         """AD-14 regression guard: a `pre_restore_snapshot` row is
@@ -353,7 +349,7 @@ class BackupDeleteRefusalTest(BackupDeleteViewTestBase):
         self.assertEqual(response.status_code, 403)
         data = response.json()
         self.assertFalse(data['success'])
-        self.assertTrue(BackupJob.objects.filter(pk=snapshot.pk).exists())
+        self.assert_kept(snapshot)
         self.assertTrue(any(self.admin_a.username in line for line in logs.output))
 
     def test_archive_removal_failure_returns_500_and_keeps_row(self):
@@ -364,7 +360,7 @@ class BackupDeleteRefusalTest(BackupDeleteViewTestBase):
             response = self._delete(client, job)
         self.assertEqual(response.status_code, 500)
         self.assertFalse(response.json()['success'])
-        self.assertTrue(BackupJob.objects.filter(pk=job.pk).exists())
+        self.assert_kept(job)
 
     def test_out_of_scope_job_is_404_for_institutional_admin(self):
         job = self._make_job_with_archive(scope=self.inst_b, triggered_by=self.superadmin)
@@ -373,7 +369,7 @@ class BackupDeleteRefusalTest(BackupDeleteViewTestBase):
             response = self._delete(client, job)
         self.assertEqual(response.status_code, 404)
         self.assertFalse(response.json()['success'])
-        self.assertTrue(BackupJob.objects.filter(pk=job.pk).exists())
+        self.assert_kept(job)
         self.assertTrue(any('exists=True' in line for line in logs.output))
 
     def test_unknown_pk_is_404_and_logged(self):

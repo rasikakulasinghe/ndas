@@ -336,7 +336,7 @@ Full steps are in [DEPLOYMENT.md](../../DEPLOYMENT.md). The settings that change
 | Scheduled jobs | `sweep_stale_jobs` every 15 min, `purge_report_files` hourly, `clearsessions` and `purge_user_activity` daily, database copy daily |
 | Backups | Cron database copies for disaster recovery; `deploy.sh backup` and `update` save the database and `MEDIA_ROOT` through `scripts/deploy_backup.py` and stop if that fails; the in-app backup for admin export and restore. The in-app archive leaves out users, institutions and bookmarks |
 | Retention | Reports 24 h. In-app backup archives stay until someone deletes them. In production logrotate rotates the logs (`DEPLOYMENT.md`); in development they rotate at 15 MB with 10 kept |
-| Tests | About 1,600 test methods, more than 750 of them in `backup`. Run by hand, one run at a time |
+| Tests | About 2,080 test methods, about 810 of them in `backup`. Run by hand, one run at a time |
 | Monitoring | Log files only. No error tracker, metrics or health endpoint |
 | Metered services | None; SMTP is the only external dependency |
 

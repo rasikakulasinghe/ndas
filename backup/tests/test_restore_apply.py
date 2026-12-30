@@ -41,7 +41,7 @@ from backup import restore_apply, restore_preview, restore_validation
 from backup.models import BackupJob, RestoreUpload
 from backup.restore_apply import ExportFormatError, RestoreError
 from backup.restore_validation import get_upload_dir, get_upload_path
-from backup.services import create_export
+from backup.services import create_export, get_archive_path
 from backup.tests.restore_helpers import IsolatedBaseDirMixin, build_archive, sha256_file
 from institution.models import Institution, PatientMoveLog
 from ndas.custom_codes.choice import (
@@ -666,6 +666,24 @@ class ApplyRestoreTest(RestoreApplyTestBase):
         self.assertNotIn('not_a_real_field', err.message)
         self.assertEqual(err.message, err.audit_message)
 
+    def test_record_of_a_missing_patient_rolls_everything_back(self):
+        """Every record loads; only the reference check finds the fault."""
+        patient = self.make_patient(self.inst, baby_name='Archived', bht='REF-1')
+        video = self.make_video(patient)
+        db_export, media, _manifest = self.export_json(self.inst)
+        db_export['video.video'][0]['fields']['patient'] = 999999
+        Patient.objects.filter(pk=patient.pk).update(baby_name='Current')
+        upload, job = self._upload_and_job(db_export, media)
+
+        with self.assertRaises(RestoreError) as cm:
+            restore_apply.apply_restore(upload, job)
+
+        self.assertIn('IntegrityError', cm.exception.message)
+        patient.refresh_from_db()
+        self.assertEqual(patient.baby_name, 'Current')
+        video.refresh_from_db()
+        self.assertEqual(video.patient_id, patient.pk)
+
     def test_archived_clean_scan_result_is_reset_and_infected_is_kept(self):
         """Older archives hold 'clean' although no scan ever ran."""
         patient = self.make_patient(self.inst, baby_name='Scan', bht='SCN-1')
@@ -842,6 +860,32 @@ class RestoreMediaTest(RestoreApplyTestBase):
         warnings = restore_apply.restore_media(upload, job)
         self.assertEqual(len(warnings), 1)
         self.assertIn('missing from the archive', warnings[0])
+
+    def test_media_that_fails_its_checksum_never_replaces_the_file(self):
+        patient = self.make_patient(self.inst, baby_name='Checksum', bht='MED-7')
+        video = self.make_video(patient, name='good.mp4', content=b'ARCHIVED-BYTES')
+        db_export, media, manifest = self.export_json(self.inst)
+        video_path = Path(video.video_file.path)
+        video_path.write_bytes(b'GOOD-FILE')
+        (media_name,) = media
+        listed = manifest['checksums']
+        cases = {
+            'checksum mismatch': {**listed, media_name: 'ab' * 32},
+            "not listed in the archive's manifest": {k: v for k, v in listed.items() if k != media_name},
+        }
+        for expected, checksums in cases.items():
+            with self.subTest(expected):
+                upload = RestoreUpload.objects.create(uploaded_by=self.user, status=RestoreUploadStatus.APPLYING)
+                get_upload_dir(upload).mkdir(parents=True, exist_ok=True)
+                archive = self.rebuild_archive(db_export, media, manifest_overrides={'checksums': checksums})
+                shutil.copy(archive, get_upload_path(upload))
+
+                warnings = restore_apply.restore_media(upload, self.make_job(self.inst))
+
+                self.assertEqual(len(warnings), 1)
+                self.assertIn(expected, warnings[0])
+                self.assertEqual(video_path.read_bytes(), b'GOOD-FILE')
+                self.assertEqual(list(self.media_root.rglob('*.restore.tmp')), [])
 
     def test_oversized_declared_media_size_is_rejected_before_any_write(self):
         patient = self.make_patient(self.inst, baby_name='Oversized', bht='MED-4')
@@ -1092,13 +1136,20 @@ class RunRestoreHappyPathTest(RestoreApplyTestBase):
         self.assertEqual(upload.status, RestoreUploadStatus.CONFIRMED)
 
     def test_apply_failure_rolls_back_and_names_the_snapshot_in_error(self):
-        patient = self.make_patient(self.inst, baby_name='RollbackMe', bht='RB-1')
+        patient = self.make_patient(self.inst, baby_name='Archived', bht='RB-1')
         upload = self.build_and_confirm(self.inst)
+        Patient.objects.filter(pk=patient.pk).update(baby_name='RollbackMe')
         job = self.start(upload)
 
-        with mock.patch('backup.restore_apply.apply_restore', side_effect=RestoreError('kaboom mid apply')):
+        def fail_after_the_load(*args):
+            # The delete and the load are done, so only a rollback brings the name back.
+            self.assertEqual(Patient.objects.get(pk=patient.pk).baby_name, 'Archived')
+            raise RestoreError('kaboom mid apply')
+
+        with mock.patch('backup.restore_apply._fix_references', side_effect=fail_after_the_load) as fail:
             job = self.run_restore_command(job)
 
+        fail.assert_called_once()
         self.assertEqual(job.status, BackupJobStatus.FAILED)
         self.assertIn('kaboom mid apply', job.error_message)
         self.assertIsNotNone(job.pre_restore_snapshot_id)
@@ -1121,6 +1172,84 @@ class RunRestoreHappyPathTest(RestoreApplyTestBase):
         from django.core.management.base import CommandError
         with self.assertRaises(CommandError):
             call_command('run_restore', '999999')
+
+
+# ---------------------------------------------------------------------------
+# run_restore for several institutions and for the whole system
+# ---------------------------------------------------------------------------
+
+class WiderScopeRestoreTest(RestoreApplyTestBase):
+    def setUp(self):
+        super().setUp()
+        self.inst3 = Institution.objects.create(name='RA Hosp 3', slug='ra-hosp-3', created_by=self.user)
+        self.first = self.make_patient(self.inst, baby_name='First', bht='WS-1')
+        self.second = self.make_patient(self.inst2, baby_name='Second', bht='WS-2')
+        self.third = self.make_patient(self.inst3, baby_name='Third', bht='WS-3')
+        self.nowhere = self.make_patient(None, baby_name='Nowhere', bht='WS-4')
+        self.video = self.make_video(self.second, content=b'ARCHIVED-BYTES')
+
+    def names(self):
+        return dict(Patient.objects.all_institutions().values_list('bht', 'baby_name'))
+
+    def change_everything(self):
+        Patient.objects.all_institutions().update(baby_name='Changed')
+        Path(self.video.video_file.path).write_bytes(b'CHANGED')
+
+    def assert_completed(self, job, scope_type):
+        self.assertEqual((job.status, job.error_message), (BackupJobStatus.COMPLETED, ''))
+        self.assertEqual(job.scope_type, scope_type)
+        self.assertEqual(job.pre_restore_snapshot.scope_type, scope_type)
+        self.assertEqual(Path(self.video.video_file.path).read_bytes(), b'ARCHIVED-BYTES')
+
+    def test_multi_restore_replaces_its_institutions_and_no_other(self):
+        upload = self.build_and_confirm(
+            self.inst, scope_type=BackupJobScopeType.MULTI, institutions=[self.inst, self.inst2],
+        )
+        self.change_everything()
+        self.make_patient(self.inst2, baby_name='Added later', bht='WS-5')
+
+        job = self.run_restore_command(self.start(upload))
+
+        self.assert_completed(job, BackupJobScopeType.MULTI)
+        self.assertEqual(set(job.scopes.all()), {self.inst, self.inst2})
+        self.assertEqual(
+            self.names(), {'WS-1': 'First', 'WS-2': 'Second', 'WS-3': 'Changed', 'WS-4': 'Changed'},
+        )
+
+    def test_system_restore_replaces_every_patient(self):
+        upload = self.build_and_confirm(self.inst, scope_type=BackupJobScopeType.SYSTEM)
+        self.change_everything()
+        # Neither patient is in the archive: one is in an archived institution, one in none
+        self.make_patient(self.inst3, baby_name='Added later', bht='WS-5')
+        self.make_patient(None, baby_name='Added later', bht='WS-6')
+
+        job = self.run_restore_command(self.start(upload))
+
+        self.assert_completed(job, BackupJobScopeType.SYSTEM)
+        self.assertEqual(
+            self.names(), {'WS-1': 'First', 'WS-2': 'Second', 'WS-3': 'Third', 'WS-4': 'Nowhere'},
+        )
+        self.assertIsNone(Patient.objects.all_institutions().get(bht='WS-4').institution_id)
+
+    def test_system_restore_empties_an_acknowledged_newer_institution(self):
+        _job, archive, _checksum = self.export_archive(self.inst, scope_type=BackupJobScopeType.SYSTEM)
+        newer = Institution.objects.create(name='Newer', slug='newer', created_by=self.user)
+        self.make_patient(newer, baby_name='In the newer one', bht='WS-7')
+        real_confirm = restore_preview.confirm_upload
+        with mock.patch(
+            'backup.restore_preview.confirm_upload',
+            side_effect=lambda *args: real_confirm(*args, True),  # the second box
+        ):
+            upload = self.stage_and_confirm(archive)
+
+        job = self.run_restore_command(self.start(upload))
+
+        self.assert_completed(job, BackupJobScopeType.SYSTEM)
+        self.assertNotIn('WS-7', self.names())
+        self.assertTrue(Institution.objects.filter(pk=newer.pk).exists())
+        with zipfile.ZipFile(get_archive_path(job.pre_restore_snapshot)) as zf:
+            saved = json.loads(zf.read('db_export.json'))['patients.patient']
+        self.assertIn('WS-7', [record['fields']['bht'] for record in saved])
 
 
 # ---------------------------------------------------------------------------

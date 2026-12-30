@@ -5,7 +5,9 @@ Tests the unified patient_manager function and optimized dashboard view.
 """
 
 from datetime import timedelta
+from django.db import connection
 from django.test import TestCase, Client, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 from django.utils import timezone
@@ -457,22 +459,21 @@ class DashboardTestCase(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn('login', response.url)
 
-    def test_dashboard_query_efficiency(self):
-        """Test that dashboard uses efficient queries."""
-        from django.test.utils import override_settings
-        from django.db import connection
-        from django.test import utils
+    def test_dashboard_query_count_does_not_grow_with_patients(self):
+        def count():
+            with CaptureQueriesContext(connection) as ctx:
+                response = self.client.get(reverse('home'))
+            self.assertEqual(response.status_code, 200)
+            return len(response.context['Patients_new_list_10']), len(ctx)
 
-        # Reset queries
-        connection.queries_log.clear()
-
-        from django.test.utils import CaptureQueriesContext
-        with CaptureQueriesContext(connection) as ctx:
-            response = self.client.get(reverse('home'))
-        self.assertEqual(response.status_code, 200)
-        # Guard against N+1 growth, not an exact count: the dashboard now also
-        # runs the institution/session middleware queries (measured: 44).
-        self.assertLessEqual(len(ctx), 50)
+        patients = list(Patient.objects.all())
+        for patient in patients[1:]:
+            patient.delete()
+        count()  # fills the caches
+        listed, queries = count()
+        self.assertEqual(listed, 1)
+        Patient.objects.bulk_create(patients[1:])
+        self.assertEqual(count(), (5, queries))
 
     @override_settings(
         STORAGES={"staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}},
@@ -494,52 +495,19 @@ class DashboardTestCase(TestCase):
 class CustomMethodsTestCase(TestCase):
     """Test custom methods and utilities."""
 
-    def test_get_patient_list_optimization(self):
-        """Test that getPatientList uses select_related/prefetch_related."""
+    def test_get_patient_list_needs_one_query(self):
+        """The list page reads the annotations of every row without a query for each."""
         from ndas.custom_codes.custom_methods import getPatientList
-        from ndas.custom_codes.ndas_enums import PtStatus
 
-        # Create test user
-        user = User.objects.create_user(
-            username='testuser',
-            password='testpass123',
-            email='test@example.com'
-        )
-
-        # Create test patients
         for i in range(3):
             Patient.objects.create(
-                bht=f'BHT{i:03d}',
-                baby_name=f'Test Baby {i}',
-                mother_name=f'Mother {i}',
-                dob_tob=timezone.now(),
-                gender='Male',
-                pog_wks=38,
-                pog_days=0,
-                birth_weight=3000,
-                ofc=33,
-                mo_delivery='Normal vaginal delivery (NVD)',
-                tp_mobile=f'07112345{i:02d}',
-                added_by=user
+                bht=f'BHT{i:03d}', baby_name=f'Test Baby {i}', mother_name=f'Mother {i}',
+                dob_tob=timezone.now(), gender='Male', pog_wks=38, pog_days=0, birth_weight=3000,
+                ofc=33, mo_delivery='Normal vaginal delivery (NVD)', tp_mobile=f'07112345{i:02d}',
             )
-
-        # Get patient list
-        patients = getPatientList(PtStatus.ALL)
-
-        # Should return queryset
-        self.assertGreater(patients.count(), 0)
-
-        # Test that related fields are prefetched (no additional queries when accessing)
-        from django.db import connection
-        connection.queries_log.clear()
-
-        # Access related fields - should not trigger additional queries
-        for patient in patients:
-            _ = patient.added_by.username if patient.added_by else None
-            _ = patient.last_edit_by.username if patient.last_edit_by else None
-
-        # Should use minimal queries due to select_related
-        self.assertLess(len(connection.queries), 5)
+        with self.assertNumQueries(1):
+            rows = [(p.bht, p.isDischarged) for p in getPatientList(PtStatus.ALL)]
+        self.assertCountEqual(rows, [('BHT000', False), ('BHT001', False), ('BHT002', False)])
 
 
 from django.test import override_settings
@@ -771,40 +739,6 @@ class BirthWeightViewValidationTest(TestCase):
         )
 
 
-def suite():
-    """Create test suite."""
-    from django.test import TestSuite
-    suite = TestSuite()
-
-    # Patient Manager tests
-    suite.addTest(PatientManagerTestCase('test_patient_manager_all_filter'))
-    suite.addTest(PatientManagerTestCase('test_patient_manager_new_filter'))
-    suite.addTest(PatientManagerTestCase('test_patient_manager_diagnosed_filter'))
-    suite.addTest(PatientManagerTestCase('test_patient_manager_dx_normal_filter'))
-    suite.addTest(PatientManagerTestCase('test_patient_manager_dx_abnormal_filter'))
-    suite.addTest(PatientManagerTestCase('test_patient_manager_dx_pending_filter'))
-    suite.addTest(PatientManagerTestCase('test_patient_manager_high_risk_filter'))
-    suite.addTest(PatientManagerTestCase('test_patient_manager_search_by_baby_name'))
-    suite.addTest(PatientManagerTestCase('test_patient_manager_search_by_bht'))
-    suite.addTest(PatientManagerTestCase('test_patient_manager_pagination'))
-    suite.addTest(PatientManagerTestCase('test_patient_manager_invalid_filter_defaults_to_all'))
-    suite.addTest(PatientManagerTestCase('test_patient_manager_filter_type_context'))
-
-    # Dashboard tests
-    suite.addTest(DashboardTestCase('test_dashboard_loads_successfully'))
-    suite.addTest(DashboardTestCase('test_dashboard_patient_counts'))
-    suite.addTest(DashboardTestCase('test_dashboard_context_variables'))
-    suite.addTest(DashboardTestCase('test_dashboard_recent_patients'))
-
-    # Delete error sanitization tests
-    suite.addTest(DeleteEndpointErrorSanitizationTest('test_patient_delete_error_hides_exception_details'))
-    suite.addTest(DeleteEndpointErrorSanitizationTest('test_patient_delete_error_returns_generic_message'))
-
-    return suite
-
-
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from ndas.custom_codes.custom_methods import get_userStats
 from patients.models import GMAssessment
 from video.models import Video

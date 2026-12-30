@@ -15,6 +15,8 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from openpyxl import load_workbook
+
 from institution.models import Institution
 from patients.models import (
     CDICRecord, DevelopmentalAssessment, GeneralPaediatricAssessment,
@@ -38,6 +40,9 @@ class ReportSecurityBase(TestCase):
     """Shared setup for report security tests."""
 
     def setUp(self):
+        root = tempfile.mkdtemp(prefix='ndas_report_security_')
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        self.enterContext(override_settings(PRIVATE_REPORTS_ROOT=root))
         self.client = Client()
         self.inst_a = Institution.objects.create(name='Hospital A', slug='hosp-a')
         self.inst_b = Institution.objects.create(name='Hospital B', slug='hosp-b')
@@ -243,7 +248,24 @@ class ExcelExportInstitutionScopingTest(TestCase):
         _, metadata = generator.generate(
             output_path=output_path, parameters=parameters, institution=institution,
         )
+        self.assert_workbook_holds(output_path, institution)
         return metadata
+
+    def assert_workbook_holds(self, path, institution):
+        """The rows of every sheet belong to the patients of `institution` (None: all)."""
+        patients = Patient.objects.all_institutions()
+        if institution is not None:
+            patients = patients.filter(institution=institution)
+        expected = sorted(patients.values_list('bht', flat=True))
+        workbook = load_workbook(path)
+        self.addCleanup(workbook.close)
+        for name in (
+            'Patients', 'GM Assessments', 'HINE Assessments',
+            'Developmental Assessments', 'CDIC Records', 'GPA Assessments',
+        ):
+            headers, *rows = workbook[name].iter_rows(values_only=True)
+            column = headers.index('BHT' if name == 'Patients' else 'Patient BHT')
+            self.assertEqual(sorted(row[column] for row in rows), expected, name)
 
     def test_institution_scoped_export_excludes_other_institution(self):
         """

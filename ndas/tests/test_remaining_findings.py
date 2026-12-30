@@ -23,8 +23,8 @@ User = get_user_model()
 class SettingsHardeningTest(SimpleTestCase):
     """ADV-09, ADV-13."""
 
-    def test_ratelimit_middleware_is_last_before_production_only_middleware(self):
-        self.assertIn('django_ratelimit.middleware.RatelimitMiddleware', settings.MIDDLEWARE)
+    def test_ratelimit_middleware_is_last(self):
+        self.assertEqual(settings.MIDDLEWARE[-1], 'django_ratelimit.middleware.RatelimitMiddleware')
 
     def test_uploads_over_five_mb_spool_to_disk(self):
         self.assertLessEqual(settings.FILE_UPLOAD_MAX_MEMORY_SIZE, 5 * 1024 * 1024)

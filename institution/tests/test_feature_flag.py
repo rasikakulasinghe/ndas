@@ -48,10 +48,10 @@ class FeatureFlagMiddlewareTest(TestCase):
         RATELIMIT_ENABLE=False,
     )
     def test_flag_true_middleware_runs_cleanly(self):
-        """With flag True, middleware runs and a page loads without 500."""
+        """With flag True, the middleware sets the institution and the page loads."""
         response = self.client.get(reverse('manage-patients'))
-        self.assertIn(response.status_code, [200, 302])
-        self.assertNotEqual(response.status_code, 500)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.wsgi_request.institution, self.institution)
 
     @override_settings(
         MULTI_INSTITUTION_ENABLED=False,
@@ -60,9 +60,8 @@ class FeatureFlagMiddlewareTest(TestCase):
     )
     def test_flag_false_middleware_does_not_crash(self):
         """With flag False, the system behaves as pre-Phase-2 — page loads normally."""
-        response = self.client.get(reverse('manage-patients'), follow=True)
-        self.assertIn(response.status_code, [200, 302],
-            f"Expected 200 or 302 with flag off; got {response.status_code}")
+        response = self.client.get(reverse('manage-patients'))
+        self.assertEqual(response.status_code, 200)
 
     @override_settings(
         MULTI_INSTITUTION_ENABLED=True,
@@ -114,9 +113,5 @@ class FeatureFlagMiddlewareTest(TestCase):
         session['active_institution_id'] = self.institution.pk
         session.save()
         response = sa_client.get(reverse('manage-patients'))
-        # Should load (200) or redirect for some other reason, but NOT to institution-selector
-        self.assertIn(response.status_code, [200, 302],
-            f"Expected 200 or 302 for SUPERADMIN with session context; got {response.status_code}")
-        if response.status_code == 302:
-            self.assertNotIn('institution/selector', response.get('Location', ''),
-                "SUPERADMIN with session context should NOT be redirected to institution selector")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.wsgi_request.institution, self.institution)

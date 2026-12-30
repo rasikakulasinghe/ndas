@@ -230,6 +230,9 @@ class CrossInstitutionExcelTest(TestCase):
     """AC #2: cross_institution_aggregate() — Network Summary + per-institution sheets."""
 
     def setUp(self):
+        reports_root = tempfile.mkdtemp(prefix='ndas_network_excel_')
+        self.addCleanup(shutil.rmtree, reports_root, ignore_errors=True)
+        self.enterContext(override_settings(PRIVATE_REPORTS_ROOT=reports_root))
         self.client = Client()
         self.url = reverse('institution:superadmin-reports')
         self.superadmin = make_superadmin()

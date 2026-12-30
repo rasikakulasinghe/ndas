@@ -750,6 +750,15 @@ class RestoreRateLimitTest(RestoreViewTestBase):
             self.assertEqual(client.post(url).status_code, 302, f"cancel {i + 1}")
         self.assertEqual(client.post(url).status_code, 429)
 
+    def test_sixth_start_post_is_rejected(self):
+        upload = self._validated_upload()  # not confirmed: start is refused (302), still counted
+        client = self.client_for(self.superadmin)
+        url = reverse('backup:restore-start', args=[upload.id])
+        for i in range(5):
+            self.assertEqual(client.post(url).status_code, 302, f"start {i + 1}")
+        self.assertEqual(client.post(url).status_code, 429)
+        self.assertFalse(BackupJob.objects.filter(job_type=BackupJobType.RESTORE).exists())
+
 
 class DetachedLaunchKwargsTest(RestoreViewTestBase):
     """The shared `_launch_detached_command` helper: its Popen keyword

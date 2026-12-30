@@ -175,6 +175,9 @@ class GraceSubscriptionExemptionTest(LifecycleTestBase):
         import datetime
 
         before = timezone.now() - datetime.timedelta(seconds=5)
+        yesterday = before - datetime.timedelta(days=1)
+        ReferralSent.objects.update(updated_at=yesterday)
+        ReferralReceived.objects.update(updated_at=yesterday)
         client = Client()
         client.force_login(self.clin_a)
         url = reverse('referral:referral-close', args=[self.shared_uuid])

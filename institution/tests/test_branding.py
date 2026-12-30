@@ -2,8 +2,9 @@
 institution/tests/test_branding.py
 Tests for Institution Branding Setup (Story 3.3 — FR58).
 """
-import io
+import shutil
 import struct
+import tempfile
 import zlib
 
 from django.test import TestCase, Client, override_settings
@@ -89,13 +90,18 @@ class BrandingSettingsAccessTest(BrandingTestBase):
 @override_settings(
     MULTI_INSTITUTION_ENABLED=True,
     RATELIMIT_ENABLE=False,
-    MEDIA_ROOT='/tmp/ndas_test_media_3_3',
     STORAGES={
         "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
         "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
     },
 )
 class BrandingLogoUploadTest(BrandingTestBase):
+    def setUp(self):
+        super().setUp()
+        media = tempfile.mkdtemp(prefix='ndas_branding_')
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        self.enterContext(override_settings(MEDIA_ROOT=media))
+
     def test_logo_upload_saves_to_institution_scoped_path(self):
         """AC #1: Logo is saved to {institution_slug}/logo/ path."""
         client = Client()
@@ -108,11 +114,9 @@ class BrandingLogoUploadTest(BrandingTestBase):
         })
         self.assertEqual(response.status_code, 302)
         self.inst.refresh_from_db()
-        if self.inst.logo:
-            self.assertIn('brand-hospital', self.inst.logo.name,
-                "AC #1: Logo must be stored in institution-scoped path containing slug")
-            self.assertIn('logo', self.inst.logo.name,
-                "AC #1: Logo path must contain 'logo' directory segment")
+        self.assertRegex(self.inst.logo.name, r'^brand-hospital/logo/[^/]+\.png$')
+        with self.inst.logo.open() as stored:
+            self.assertEqual(stored.read(), png_data)
 
     def test_name_update_persists(self):
         """AC #3: Name changes persist immediately without server restart."""

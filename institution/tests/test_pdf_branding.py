@@ -2,14 +2,26 @@
 institution/tests/test_pdf_branding.py
 Tests for PDF Report Branding (Story 3.4 — FR59).
 
-Verifies that BasePDFGenerator accepts institution parameter
-and that institution branding is injected correctly.
+Builds real PDFs and checks what is drawn in their page headers.
 """
+import os
+import shutil
+import tempfile
+from datetime import timedelta
+from unittest import mock
+
+from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
+from django.utils import timezone
+from reportlab.pdfgen.canvas import Canvas
 
 from institution.models import Institution
+from institution.tests.test_branding import make_minimal_png
 from ndas.custom_codes.choice import UserType, SubscriptionStatus
+from patients.models import Patient
+from reports.models import ReportTemplate
+from reports.utils.pdf_generator import BasePDFGenerator, PatientPDFGenerator
 
 User = get_user_model()
 
@@ -35,56 +47,64 @@ class PDFBrandingTestBase(TestCase):
 
 
 @override_settings(MULTI_INSTITUTION_ENABLED=True)
-class BasePDFGeneratorBrandingTest(PDFBrandingTestBase):
-    """AC #1–#3: BasePDFGenerator stores institution for branding injection."""
+class PDFBrandingTest(PDFBrandingTestBase):
+    """AC #1-#3: the header of a finished PDF carries the institution's name and logo."""
 
-    def test_generator_accepts_institution_param(self):
-        """AC #1: BasePDFGenerator must accept institution= keyword argument."""
-        from reports.utils.pdf_generator import BasePDFGenerator
-        try:
-            generator = BasePDFGenerator(institution=self.inst_a)
-            self.assertEqual(generator.institution, self.inst_a,
-                "AC #1: generator.institution must store the passed institution")
-        except TypeError as e:
-            self.fail(f"AC #1: BasePDFGenerator must accept institution= parameter. "
-                      f"Ensure Story 2.5 Task 1 is implemented. Error: {e}")
+    def setUp(self):
+        super().setUp()
+        root = tempfile.mkdtemp(prefix='ndas_pdf_branding_')
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        self.enterContext(override_settings(MEDIA_ROOT=root, PRIVATE_REPORTS_ROOT=root))
+        self.patient = Patient.objects.create(
+            bht='PDF-1', baby_name='Branded Baby', mother_name='Mother', gender='Male',
+            dob_tob=timezone.now() - timedelta(days=30), pog_wks=38, pog_days=0, birth_weight=3000,
+            ofc=34, mo_delivery='Normal vaginal delivery (NVD)', tp_mobile='0771234567',
+            institution=self.inst_a,
+        )
 
-    def test_generator_default_institution_is_none(self):
-        """AC #1: Default institution=None means no-branding (backwards compatible)."""
-        from reports.utils.pdf_generator import BasePDFGenerator
-        generator = BasePDFGenerator()
-        self.assertIsNone(generator.institution,
-            "Default institution must be None — backward-compatible for non-institution contexts")
+    def build(self, institution=None):
+        """Build the patient PDF; returns (texts of the headers, logo files drawn)."""
+        texts, images = [], []
+        real_text, real_image = BasePDFGenerator._draw_centred, Canvas.drawImage
 
-    def test_patient_pdf_generator_accepts_institution(self):
-        """AC #1: PatientPDFGenerator (subclass) inherits institution parameter."""
-        from reports.utils.pdf_generator import PatientPDFGenerator
-        try:
-            generator = PatientPDFGenerator(institution=self.inst_a)
-            self.assertEqual(generator.institution, self.inst_a)
-        except TypeError as e:
-            self.fail(f"AC #1: PatientPDFGenerator must accept institution= parameter: {e}")
+        def draw_text(generator, canvas, doc, text, style_name, *args, **kwargs):
+            if style_name == 'PageHeader':
+                texts.append(text)
+            return real_text(generator, canvas, doc, text, style_name, *args, **kwargs)
 
-    def test_institution_b_context_uses_b_branding(self):
-        """AC #3: Superadmin viewing Institution B gets Institution B's branding."""
-        from reports.utils.pdf_generator import BasePDFGenerator
-        generator_a = BasePDFGenerator(institution=self.inst_a)
-        generator_b = BasePDFGenerator(institution=self.inst_b)
-        self.assertEqual(generator_a.institution.name, 'Alpha PDF Hospital')
-        self.assertEqual(generator_b.institution.name, 'Beta PDF Clinic')
-        self.assertNotEqual(generator_a.institution, generator_b.institution,
-            "AC #3: Separate generator instances must carry separate institution branding")
+        def draw_image(canvas, image, *args, **kwargs):
+            images.append(image)
+            return real_image(canvas, image, *args, **kwargs)
 
-    def test_no_logo_institution_does_not_raise(self):
-        """AC #2: Institution without logo does not cause generator to fail."""
-        from reports.utils.pdf_generator import BasePDFGenerator
-        # inst_a has no logo
-        self.assertFalse(bool(self.inst_a.logo),
-            "Test precondition: inst_a must have no logo for this test")
-        try:
-            generator = BasePDFGenerator(institution=self.inst_a)
-            # Cannot call generate() in unit tests without a PDF template + patient data,
-            # but we verify the generator instantiates correctly.
-            self.assertEqual(generator.institution, self.inst_a)
-        except Exception as e:
-            self.fail(f"AC #2: Generator must not raise when institution has no logo: {e}")
+        with mock.patch.object(BasePDFGenerator, '_draw_centred', draw_text), \
+                mock.patch.object(Canvas, 'drawImage', draw_image):
+            path = PatientPDFGenerator(institution=institution).generate(self.patient.pk)
+        with open(path, 'rb') as pdf:
+            self.assertTrue(pdf.read().startswith(b'%PDF'))
+        return texts, images
+
+    def test_header_names_the_institution_it_was_given(self):
+        for institution in (self.inst_a, self.inst_b):
+            with self.subTest(institution.name):
+                texts, images = self.build(institution)
+                self.assertEqual(set(texts), {institution.name})
+                self.assertEqual(images, [])
+
+    def test_without_an_institution_the_header_of_the_template_is_used(self):
+        ReportTemplate.objects.update(header_text='<b>Template header</b>')
+        texts, images = self.build()
+        self.assertEqual((set(texts), images), ({'Template header'}, []))
+
+    def test_logo_is_drawn(self):
+        self.inst_a.logo.save('logo.png', ContentFile(make_minimal_png()))
+        _texts, images = self.build(self.inst_a)
+        self.assertEqual(set(images), {self.inst_a.logo.path})
+
+    def test_missing_or_broken_logo_is_left_out(self):
+        self.inst_a.logo.save('logo.png', ContentFile(make_minimal_png()))
+        with open(self.inst_a.logo.path, 'wb') as logo:
+            logo.write(b'not an image')
+        self.assertEqual(set(self.build(self.inst_a)[0]), {self.inst_a.name})
+        os.remove(self.inst_a.logo.path)
+        texts, images = self.build(self.inst_a)
+        self.assertEqual((set(texts), images), ({self.inst_a.name}, []))

@@ -940,22 +940,22 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: It uses fixed 2026 dates with a birth date of today minus 365 days.
   - Fix: Build the dates from the birth date.
   - Severity: medium. Story: CR-14. Source: 03.22.
-- [ ] [Review][Patch] **F-186** Important restore paths have no test [backup/restore_apply.py:991,1032,1054]
+- [x] [Review][Patch] **F-186** Important restore paths have no test [backup/restore_apply.py:991,1032,1054]
   - Location: `backup/restore_apply.py:991,1032,1054`; `backup/tests/test_restore_apply.py:1101-1116`; `backup/tests/test_restore_views.py:685-751`
   - Problem: Reference checks, media checksums, a real rollback, system and multi restores, and the start limit are not tested.
   - Fix: Add these tests without replacing `apply_restore`.
   - Severity: medium. Story: CR-14. Source: 05.11, 06.3, 06.5, 06.6.
-- [ ] [Review][Patch] **F-187** Backup tests pass when the code is broken [backup/tests/test_delete_views.py:208-379]
+- [x] [Review][Patch] **F-187** Backup tests pass when the code is broken [backup/tests/test_delete_views.py:208-379]
   - Location: `backup/tests/test_delete_views.py:208-379`; `backup/tests/test_services.py:336,437-456`
   - Problem: Refusal tests do not check the archive, and schema tests accept a constant.
   - Fix: Assert that the archive exists; compare two migration sets.
   - Severity: medium. Story: CR-14. Source: 06.7, 06.8, 06.9.
-- [ ] [Review][Patch] **F-188** Other tests cannot fail [patients/tests/test_views.py:476-546]
+- [x] [Review][Patch] **F-188** Other tests cannot fail [patients/tests/test_views.py:476-546]
   - Location: `patients/tests/test_views.py:476-546`; `institution/tests/test_data_migration.py:17-64`; `institution/tests/test_branding.py:99-118`; `institution/tests/test_middleware.py:260-300`; `reports/tests/test_security.py:100-394`; `referral/tests/test_lifecycle.py:172-187`; `tests/test_security.py:242-267`
   - Problem: They have no real assertion, or they accept the failure they should catch. Some report tests write to the real `private_reports/`.
   - Fix: Assert exact results and cell values; use temporary folders.
   - Severity: medium. Story: CR-14. Source: 03.23, 03.24, 10.17, 11.23, 12.R19, 09.50.
-- [ ] [Review][Patch] **F-189** Uploads and access between institutions are not tested enough [video/tests/]
+- [x] [Review][Patch] **F-189** Uploads and access between institutions are not tested enough [video/tests/]
   - Location: `video/tests/`; `institution/tests/test_cross_institution_404.py:61-70`; `problemlist/tests.py`
   - Problem: No test posts a video. Only GET pages are checked between institutions.
   - Fix: Add upload cases and POST and DELETE cases.

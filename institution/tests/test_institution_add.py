@@ -9,6 +9,9 @@ Covers:
 - Non-SUPERADMIN cannot access
 - Rollback: if admin creation fails, institution is not created
 """
+from unittest import mock
+
+from django.db import IntegrityError
 from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.contrib.auth import get_user_model
@@ -151,6 +154,20 @@ class AtomicRollbackTest(TestCase):
 
         self.assertEqual(Institution.objects.count(), inst_count_before,
             "AC #3: No orphan Institution must be created when admin username is duplicate")
+
+    def test_failed_admin_account_removes_the_new_institution(self):
+        """The username is taken after the form check, so only the rollback can undo it."""
+        def taken_meanwhile(**kwargs):
+            self.assertTrue(Institution.objects.filter(slug=VALID_PAYLOAD['institution_slug']).exists())
+            raise IntegrityError('UNIQUE constraint failed')
+
+        with mock.patch.object(User.objects, 'create_user', side_effect=taken_meanwhile) as create:
+            response = self.client.post(self.url, VALID_PAYLOAD)
+
+        create.assert_called_once()
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('Onboarding failed', response.context['form'].non_field_errors()[0])
+        self.assertFalse(Institution.objects.filter(slug=VALID_PAYLOAD['institution_slug']).exists())
 
 
 @STATIC_OVERRIDE

@@ -1,7 +1,14 @@
 """
-Story 1.6 — Default institution data migration tests.
-These are POST-MIGRATION STATE tests — they verify the state after migration 0002 runs.
+Story 1.6 — Default institution data migration (0002) tests.
 """
+import importlib
+import shutil
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+from django.apps import apps
+from django.db import connection
 from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
 from django.utils import timezone
@@ -19,49 +26,74 @@ User = get_user_model()
     DEFAULT_INSTITUTION_SLUG='test-hospital',
 )
 class DefaultInstitutionMigrationTest(TestCase):
-    """
-    Post-migration state tests: verify migration 0002 has correctly assigned
-    all patients and users to the default institution.
+    """Run the forward function of migration 0002 on records of the old kind."""
 
-    The test database has migration 0002 applied, so the default institution
-    from settings should exist if any users/patients were pre-existing.
-    These tests are state assertions, not migration execution tests.
-    """
+    def setUp(self):
+        self.media = Path(tempfile.mkdtemp(prefix='ndas_migration_'))
+        self.addCleanup(shutil.rmtree, self.media, ignore_errors=True)
+        self.enterContext(override_settings(MEDIA_ROOT=str(self.media)))
+        self.other = Institution.objects.create(name='Already There', slug='already-there')
+        self.patient = self.make_patient('OLD-1', None)
+        self.kept_patient = self.make_patient('NEW-1', self.other)
+        self.video, self.attachment = (
+            model.objects.bulk_create([model(patient=self.patient, title='Old', **fields)])[0]
+            for model, fields in (
+                (Video, {'video_file': 'videos/2025/01/old.mp4', 'recorded_on': timezone.now()}),
+                (Attachment, {'attachment': 'attachments/old.pdf'}),
+            )
+        )
+        for name in ('videos/2025/01/old.mp4', 'attachments/old.pdf'):
+            (self.media / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.media / name).write_text(name)
 
-    def test_no_patients_without_institution(self):
-        """AC #2: All Patient records have an institution assigned."""
-        null_count = Patient.objects.filter(institution__isnull=True).count()
-        self.assertEqual(
-            null_count, 0,
-            f"{null_count} patients still have null institution FK after migration",
+    @staticmethod
+    def make_patient(bht, institution):
+        return Patient.objects.create(
+            bht=bht, baby_name='Baby', mother_name='Mother', dob_tob=timezone.now(), gender='Male',
+            pog_wks=38, pog_days=2, birth_weight=3000, ofc=33,
+            mo_delivery='Normal vaginal delivery (NVD)', tp_mobile='0711234567', institution=institution,
         )
 
-    def test_no_non_superadmin_users_without_institution(self):
-        """AC #4: All non-SUPERADMIN, non-superuser users have institution assigned."""
-        null_count = User.objects.filter(
-            institution__isnull=True,
-            is_superuser=False,
-        ).exclude(user_type=UserType.SUPERADMIN).count()
-        self.assertEqual(
-            null_count, 0,
-            f"{null_count} non-SUPERADMIN users still have null institution FK",
-        )
+    @staticmethod
+    def make_user(username, **fields):
+        return User.objects.create_user(username=username, password='x', **fields)
 
-    def test_no_video_paths_with_old_prefix(self):
-        """AC #3: No Video records have old 'videos/' path prefix after migration."""
-        old_path_count = Video.objects.filter(video_file__startswith='videos/').count()
-        self.assertEqual(
-            old_path_count, 0,
-            f"{old_path_count} Video records still use old 'videos/...' path prefix",
-        )
+    def migrate(self):
+        migration = importlib.import_module('institution.migrations.0002_default_institution_data')
+        with self.captureOnCommitCallbacks(execute=True):
+            migration.migrate_to_default_institution(apps, SimpleNamespace(connection=connection))
+        return Institution.objects.get(slug='test-hospital')
 
-    def test_no_attachment_paths_with_old_prefix(self):
-        """AC #3: No Attachment records have old 'attachments/' path prefix after migration."""
-        old_path_count = Attachment.objects.filter(attachment__startswith='attachments/').count()
-        self.assertEqual(
-            old_path_count, 0,
-            f"{old_path_count} Attachment records still use old 'attachments/...' path prefix",
-        )
+    def test_records_without_an_institution_get_the_default_one(self):
+        user = self.make_user('old_user')
+        kept_user = self.make_user('kept_user', institution=self.other)
+        super_admin = self.make_user('old_super', user_type=UserType.SUPERADMIN, is_superuser=True)
+
+        default = self.migrate()
+
+        self.assertEqual(default.name, 'Test Hospital')
+        self.assertTrue(default.is_active)
+        for record, institution in (
+            (self.patient, default), (self.kept_patient, self.other),
+            (user, default), (kept_user, self.other), (super_admin, None),
+        ):
+            with self.subTest(record=str(record)):
+                record.refresh_from_db()
+                self.assertEqual(record.institution, institution)
+
+    def test_file_names_and_files_move_to_the_institution(self):
+        self.migrate()
+
+        self.video.refresh_from_db()
+        self.attachment.refresh_from_db()
+        for new, old in (
+            (self.video.video_file.name, 'videos/2025/01/old.mp4'),
+            (self.attachment.attachment.name, 'attachments/old.pdf'),
+        ):
+            with self.subTest(old):
+                self.assertEqual(new, f'test-hospital/{old}')
+                self.assertEqual((self.media / new).read_text(), old)
+                self.assertFalse((self.media / old).exists())
 
 
 class MigrationPathHelperTest(TestCase):

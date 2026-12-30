@@ -409,6 +409,24 @@ class ManifestTest(IsolatedBaseDirMixin, TestCase):
             manifest['checksums'],
         )
 
+    def test_schema_version_follows_the_applied_migrations(self):
+        """A constant, or a value that depends on the order, would make the
+        restore's schema check useless."""
+        def version(*migrations):
+            with mock.patch(
+                'backup.services.MigrationRecorder.applied_migrations',
+                return_value=dict.fromkeys(migrations),
+            ):
+                return _compute_schema_version()
+
+        first, second = ('patients', '0001_initial'), ('video', '0001_initial')
+        self.assertEqual(version(first, second), version(second, first))
+        self.assertNotEqual(version(first, second), version(first))
+        self.assertNotEqual(version(first, second), version(first, ('video', '0002_more')))
+
+        path, _skipped, _checksum = create_export(self.job)
+        self.assertEqual(self._read_manifest(path)['schema_version'], _compute_schema_version())
+
     def test_manifest_institutions_multi_scope(self):
         job = BackupJob.objects.create(
             job_type=BackupJobType.BACKUP,

@@ -220,6 +220,9 @@ class ReferralReplyTest(ThreadTestBase):
         import datetime
 
         before = timezone.now() - datetime.timedelta(seconds=5)
+        yesterday = before - datetime.timedelta(days=1)
+        ReferralSent.objects.update(updated_at=yesterday)
+        ReferralReceived.objects.update(updated_at=yesterday)
         client = Client()
         client.force_login(self.clin_b)
         url = reverse('referral:referral-reply', args=[self.shared_uuid])
@@ -229,3 +232,33 @@ class ReferralReplyTest(ThreadTestBase):
             self.sent.updated_at, before,
             "H1: updated_at must be refreshed after status change via queryset .update()",
         )
+        self.received.refresh_from_db()
+        self.assertGreater(self.received.updated_at, before)
+
+    def test_third_institution_cannot_read_reply_or_close(self):
+        """Not even its admin, who may open every thread of the own institution."""
+        third = Institution.objects.create(name='Thread Gamma', slug='thread-gamma')
+        admin = User.objects.create_user(
+            username='admin_c_thread', password='Testpass1!', position='Administrator',
+            mobile_primary='0771111006', user_type=UserType.ADMIN, institution=third,
+        )
+        client = Client()
+        client.force_login(admin)
+        records = [ReferralSent.objects.values(), ReferralReceived.objects.values()]
+        before = [list(rows.all()) for rows in records]
+
+        def url(name):
+            return reverse(f'referral:{name}', args=[self.shared_uuid])
+
+        responses = {
+            404: [client.get(url('referral-thread-panel')),
+                  client.post(url('referral-reply'), {'body': 'A reply from a third institution.'})],
+            403: [client.post(url('referral-close'))],
+        }
+        for status, answers in responses.items():
+            for response in answers:
+                with self.subTest(url=response.wsgi_request.path):
+                    self.assertEqual(response.status_code, status)
+                    self.assertNotContains(response, 'Thread Patient', status_code=status)
+        self.assertEqual([list(rows.all()) for rows in records], before)
+        self.assertFalse(ReferralMessage.objects.exists())

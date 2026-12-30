@@ -64,6 +64,7 @@
 - source_plan: none
   summary: Fix story CR-14 (Tests) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-185, F-186, F-187, F-188, F-189.
+  status: done 2026-12-30, see `_bmad-output/cr-14-tests-result.md`
 - source_plan: none
   summary: Fix story CR-15 (Clinical rules) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: F-007, F-008, F-009, F-010, F-021, F-022, F-023, F-025. Fix: none.

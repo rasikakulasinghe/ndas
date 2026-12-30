@@ -352,18 +352,17 @@ class URLAttackIsolationTest(IsolationTestBase):
         self.assertEqual(response.status_code, 404)
 
     def test_patient_edit_url_attack(self):
-        """Patient edit URL → 404 (no data returned, no partial edit allowed)."""
+        """Patient edit URL → 404 (no data returned)."""
         url = f'/patient/edit/{self.patient_b.pk}/'
-        response = self.client_a.get(url)
-        self.assertIn(response.status_code, [404, 302],
-            "Cross-institution patient edit must return 404 or redirect; must never return 200")
+        self.assertEqual(self.client_a.get(url).status_code, 404)
 
     def test_patient_delete_does_not_delete_b_patient(self):
         """Cross-institution patient delete must not execute; B patient still exists."""
         url = f'/patient/delete/{self.patient_b.pk}/'
-        response = self.client_a.post(url)
-        self.assertIn(response.status_code, [404, 302, 405],
-            "Cross-institution patient delete must return 404, redirect, or 405")
+        response = self.client_a.delete(
+            url, data='{"password": "Testpass1!"}', content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 404)
         # Critical: Patient B must still exist
         self.assertTrue(Patient.objects.filter(pk=self.patient_b.pk).exists(),
             "Institution B patient should NOT have been deleted by Institution A's attack!")
@@ -464,10 +463,4 @@ class FeatureFlagOffRegressionTest(IsolationTestBase):
     def test_patient_list_accessible_with_flag_off(self):
         """Patient list works normally when multi-institution is disabled."""
         response = self.client_a.get(reverse('manage-patients'))
-        self.assertIn(response.status_code, [200, 302])
-
-    def test_no_500_errors_with_flag_off(self):
-        """With flag off, views must not crash with 500 errors."""
-        response = self.client_a.get(reverse('manage-patients'))
-        self.assertNotEqual(response.status_code, 500,
-            "Page must not crash with 500 when MULTI_INSTITUTION_ENABLED=False")
+        self.assertEqual(response.status_code, 200)
