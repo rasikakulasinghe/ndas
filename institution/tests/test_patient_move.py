@@ -250,6 +250,8 @@ class MediaMoveMixin:
         override = override_settings(MEDIA_ROOT=media.name)
         override.enable()
         self.addCleanup(override.disable)
+        # An upload would start a real process, which works on the normal database
+        self.enterContext(mock.patch('video.metadata_jobs.launch_manage_command'))
         cache.clear()  # rate limit
 
         self.superadmin = make_superadmin()
