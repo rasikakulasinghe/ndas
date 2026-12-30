@@ -14,7 +14,9 @@ bleach.clean()/bleach.linkify(), that forces rel="noopener noreferrer" onto
 every target="_blank" anchor, merging with (not replacing) any existing rel
 value.
 """
-from django.test import TestCase
+from unittest import mock
+
+from django.test import SimpleTestCase, TestCase
 
 from ndas.custom_codes.sanitization import sanitize_html
 
@@ -168,3 +170,29 @@ class SanitizePlainTextDoubleEncodingTest(TestCase):
         # Must remain literal, non-executable entity text -- never decoded
         # into a raw, live <script> tag.
         self.assertNotIn("<script>", result)
+
+
+class LongWordTest(SimpleTestCase):
+    """bleach.linkify() needs time in the square of the length of a word."""
+
+    def test_a_very_long_word_is_not_searched_for_links(self):
+        for part in ('a', 'a-', 'a.', '('):
+            word = part * (1200 // len(part))
+            with self.subTest(part=part), mock.patch('bleach.linkify') as linkify:
+                self.assertEqual(sanitize_html(f'<p>Seen {word}</p>'), f'<p>Seen {word}</p>')
+                linkify.assert_not_called()
+
+    def test_a_long_word_does_not_switch_off_the_cleaning(self):
+        html = sanitize_html('a' * 1200 + '<script>x</script><a href="https://a.example" target="_blank">b</a>', strip=True)
+        self.assertNotIn('<script', html)
+        self.assertIn('noopener noreferrer', html)
+
+    def test_normal_text_still_gets_links(self):
+        long_text = 'Mail a.b@example.com or see https://example.com/x. ' * 60
+        html = sanitize_html(long_text)
+        self.assertEqual(html.count('href="mailto:a.b@example.com"'), 60)
+        self.assertEqual(html.count('href="https://example.com/x"'), 60)
+
+    def test_a_long_address_inside_a_link_does_not_count(self):
+        html = sanitize_html('<a href="https://a.example/' + 'x' * 1200 + '">a</a> www.example.com')
+        self.assertIn('href="http://www.example.com"', html)

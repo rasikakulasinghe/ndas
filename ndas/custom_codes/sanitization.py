@@ -42,6 +42,11 @@ _ANCHOR_OPEN_TAG_RE = re.compile(r'<a\s+[^>]*>', re.IGNORECASE)
 # the target value, so target=" _blank" opens a new tab exactly like
 # target="_blank" — an exact-match regex would silently miss it.
 _TARGET_BLANK_RE = re.compile(r'target\s*=\s*(["\'])\s*_blank\s*\1', re.IGNORECASE)
+# bleach.linkify() needs time in the square of the length of a word
+# (GHSA-g75f-g53v-794x, and the same for web addresses): 8,000 letters without a
+# space take seconds. Text with a longer word than this gets no automatic links.
+_MAX_LINKIFY_WORD = 1000
+_TAG_RE = re.compile(r'<[^>]*>')
 _REL_ATTR_RE = re.compile(r'rel\s*=\s*(["\'])(.*?)\1', re.IGNORECASE)
 
 
@@ -122,7 +127,8 @@ def sanitize_html(html_content: str, strip: bool = False) -> str:
     )
 
     # Linkify URLs if they're allowed
-    if 'a' in ALLOWED_TAGS:
+    words = _TAG_RE.sub(' ', cleaned).split()
+    if 'a' in ALLOWED_TAGS and max(map(len, words), default=0) <= _MAX_LINKIFY_WORD:
         cleaned = bleach.linkify(
             cleaned,
             parse_email=True,

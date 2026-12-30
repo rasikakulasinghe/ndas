@@ -51,7 +51,7 @@ Pillow 11.3.0 had 77 `pip-audit` entries and opens the profile pictures that use
 `pip-audit` still reports:
 
 - Pillow, CVE-2026-137940: a crash in `ImageMath`. NDAS does not use it.
-- bleach 6.4.0, GHSA-g75f-g53v-794x: slow `linkify(parse_email=True)` on long text. `sanitize_html()` uses this option each time a page shows rich text. Measured: one unbroken word of 4,000 letters takes 0.45 s, of 8,000 letters 1.67 s. A signed-in user could keep a worker busy with a longer one. The weakness was there before this change. The advisory names no fixed version. OPEN.
+- bleach 6.4.0, GHSA-g75f-g53v-794x: slow `linkify(parse_email=True)` on long words. The advisory names no fixed version, so `pip-audit` goes on reporting it. Fixed in NDAS: `sanitize_html()` makes no automatic links in a text with a word of more than 1,000 characters (`ndas/custom_codes/sanitization.py`, tests in `LongWordTest`). Email links stay. Turning them off was not enough: the search for web addresses has the same weakness (32,000 characters of `a-a-a-` took 27 s, now less than 0.5 s). The time now grows in proportion to the length: 32,000 characters in words of 990 take up to 1.7 s.
 
 ## Review
 
