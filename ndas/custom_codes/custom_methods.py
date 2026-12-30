@@ -1,3 +1,4 @@
+from contextlib import closing
 from datetime import timedelta
 from django.db.models.functions import TruncMonth
 from django.db.models import Count, Q, Exists, OuterRef
@@ -467,34 +468,30 @@ def extract_video_metadata(video_file_path):
         logger.error(f"Video file not found: {video_file_path}")
         return None
 
-    # Method 1: Try moviepy first (already in requirements)
+    # Method 1: the ffmpeg program that comes with imageio-ffmpeg. The first item
+    # is the metadata; closing the reader stops ffmpeg before it decodes the video.
     try:
-        try:
-            from moviepy import VideoFileClip  # moviepy 2.x
-        except ImportError:
-            from moviepy.editor import VideoFileClip  # moviepy 1.x
+        from imageio_ffmpeg import read_frames
 
-        with VideoFileClip(video_file_path) as clip:
-            duration_seconds = int(clip.duration) if clip.duration else None
+        with closing(read_frames(video_file_path)) as reader:
+            info = next(reader)
 
-            # Get resolution
-            width, height = clip.size if hasattr(clip, 'size') else (None, None)
-            resolution = f"{width}x{height}" if width and height else None
-
-            return {
-                'duration_seconds': duration_seconds,
-                'resolution': resolution,
-                'width': width,
-                'height': height,
-                'fps': getattr(clip, 'fps', None),
-            }
+        width, height = info['size']  # as shown: a rotated video is already turned
+        return {
+            # 0 means that the file does not say how long it is
+            'duration_seconds': int(info['duration']) if info['duration'] else None,
+            'resolution': f"{width}x{height}",
+            'width': width,
+            'height': height,
+            'fps': info['fps'],
+        }
 
     except ImportError:
-        logger.warning("moviepy not available, trying ffprobe")
+        logger.warning("imageio-ffmpeg not available, trying ffprobe")
     except Exception as e:
-        logger.warning(f"moviepy failed for {video_file_path}: {str(e)}, trying ffprobe")
+        logger.warning(f"ffmpeg could not read {video_file_path}: {str(e)}, trying ffprobe")
 
-    # Method 2: Fallback to ffprobe if moviepy fails
+    # Method 2: Fallback to a system ffprobe
     try:
         import subprocess
         import json

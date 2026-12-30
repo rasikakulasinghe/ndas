@@ -1,6 +1,6 @@
 """Video metadata extraction outside the request (ADV-23).
 
-`Video.save()` no longer runs ffprobe/moviepy (up to 30 s). After an upload the
+`Video.save()` no longer runs ffmpeg/ffprobe (up to 30 s). After an upload the
 view starts `manage.py extract_video_metadata <id>` detached; until it finishes
 the video simply has no duration. `processing_status` shows how far it got.
 `fix_video_durations` backfills any that were missed.
@@ -54,6 +54,8 @@ def store_metadata(video, metadata, force=False):
     `force` is set or the duration was guessed.
     """
     values = {'processing_status': 'completed'}
+    if _duration_is_guessed(video):
+        values['duration_seconds'] = None  # unless the file gives one, below
     if metadata.get('duration_seconds') and (
         force or _duration_is_guessed(video) or not video.duration_seconds
     ):

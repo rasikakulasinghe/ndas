@@ -19,17 +19,16 @@ Complete deployment guide for the Neurodevelopmental Assessment System (NDAS).
 
 ### System Requirements
 
-- **Python**: 3.11 or higher (`numpy` in `requirements.txt` does not install on 3.10). `requirements.txt` pins `Django~=5.2.0` specifically because the demo.ndas.lk/ndas.lk cPanel accounts top out at Python 3.11.15 (no 3.12+ offered as of 2026-09-06) -- Django 6.0 needs Python >=3.12 and will refuse to install on this host. If the host later adds 3.12+, Django can be upgraded and this constraint revisited.
+- **Python**: 3.11 or higher (`pillow` in `requirements.txt` does not install on 3.10). `requirements.txt` pins `Django~=5.2.0` specifically because the demo.ndas.lk/ndas.lk cPanel accounts top out at Python 3.11.15 (no 3.12+ offered as of 2026-09-06) -- Django 6.0 needs Python >=3.12 and will refuse to install on this host. If the host later adds 3.12+, Django can be upgraded and this constraint revisited.
 - **Database**: SQLite (default) or PostgreSQL 12+
 - **Memory**: Minimum 512MB RAM (2GB+ recommended)
 - **Storage**: 10GB+ (depending on video storage needs)
 - **External Dependencies**:
   - FFmpeg: optional fallback only. `ndas/custom_codes/custom_methods.py`'s
-    `extract_video_metadata()` tries `moviepy` first, which resolves its own
-    ffmpeg binary via `imageio-ffmpeg` (already pinned in `requirements.txt` --
-    no system install needed for this path). It only shells out to a system
-    `ffprobe` if `moviepy` fails, logging a warning if that binary isn't
-    found. Install system FFmpeg only if you want that fallback to work too.
+    `extract_video_metadata()` uses the ffmpeg program that `imageio-ffmpeg`
+    (in `requirements.txt`) brings, so nothing has to be installed. It only
+    runs a system `ffprobe` if that fails, and logs a warning if there is none.
+    Install system FFmpeg only if you want that fallback to work too.
   - Redis (optional, for caching) -- **its Python client is only in
     `requirements-vps.txt`**, not in `requirements.txt`. When `REDIS_URL` is set,
     `ndas/settings.py` uses Django's built-in

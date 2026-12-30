@@ -12,7 +12,7 @@ baseline_revision: "8de91e3b1803a42c3acd9ebf2fa2416b3208e54e"
 
 All 8 fixes are done. F-072 and F-073 were already in `8de91e3`. F-211 (deferred before) is fixed too, because no PostgreSQL step can work without it. There is no migration.
 
-**On deploy:** run `pip install -r requirements.txt` on each cPanel site (new versions of bleach, Brotli, sqlparse, tqdm and python-dotenv). On a VPS use `requirements-vps.txt`, and on a developer's computer `requirements-dev.txt`.
+**On deploy:** run `pip install -r requirements.txt` on each cPanel site (new versions of Pillow, bleach, Brotli and sqlparse). On a VPS use `requirements-vps.txt`, and on a developer's computer `requirements-dev.txt`.
 
 ## Verification & AC Proof
 
@@ -33,11 +33,25 @@ Document tests are in `ndas/tests/test_deployment_docs.py`. They failed on the o
 | F-211 | `ndas/settings.py` | Connection to PostgreSQL 18; `test_no_server_options_are_sent` | Old: every connection refused. New: works, isolation is read committed |
 | F-215 | No change | Login on PostgreSQL 18 | No fault |
 
-Full suites on Python 3.11 with the new packages: 2,057 Django tests, 10 errors, all in `MediaDenyByDefaultTest`. They are not caused by this change: the test makes several videos with `timezone.now()`, and the clock of Python 3.11 on Windows gives the same time twice. The same module passes on the project's Python 3.13, with and without this change. The 28 script tests pass (2 skipped, Linux only). `makemigrations --check` finds nothing.
+Full suites on the final package set, Python 3.13 (the version of the project): 2,061 Django tests pass. `video`, `users`, `reports`, `ndas` and `patients` were also run on Python 3.11 (the version on cPanel). The 28 script tests pass (2 skipped, Linux only). `makemigrations --check` finds nothing.
 
-## Open: Pillow 11.3.0 has known vulnerabilities
+An earlier run of all suites on Python 3.11 gave 10 errors in `MediaDenyByDefaultTest` (`institution`). The test makes several videos with `timezone.now()`, and the clock of Python 3.11 on Windows gives the same time twice. The module passes on Python 3.13.
 
-`pip-audit` reports 77 entries for Pillow 11.3.0 (some twice), fixed in 13.0.0. Pillow opens the profile pictures that signed-in users upload (`users/forms.py`). It cannot be updated: `moviepy` 2.2.1, the newest release, accepts only versions below 12. NDAS uses `moviepy` only to read the length and size of a video (`extract_video_metadata()`), so that function could call the FFmpeg program from `imageio-ffmpeg` directly. `moviepy` and NumPy could then be removed.
+## Follow-up 2026-12-30: `moviepy` replaced, Pillow updated
+
+Pillow 11.3.0 had 77 `pip-audit` entries and opens the profile pictures that users upload. `moviepy` blocked the update. The user asked for the replacement.
+
+| Change | Implementation | Executed test | Observed result |
+|---|---|---|---|
+| Length and size come from the ffmpeg program of `imageio-ffmpeg` | `extract_video_metadata()` in `ndas/custom_codes/custom_methods.py` | Old and new reader on 15 sample files on Windows; new reader on Linux; `video/tests/test_video_reader.py` | Same results, but for two: the frame rate 29.97 is rounded, and a file that states no length now gives its size |
+| A guessed length is removed when the file gives only a size | `store_metadata()` in `video/metadata_jobs.py` | `test_a_guess_goes_when_the_file_gives_only_a_size` | Failed before the fix, passes after it |
+| Pillow 13.0.0; `moviepy`, NumPy and 6 helper packages removed | `requirements.txt` | Installed on Python 3.11 and 3.13; resolved for Linux; `pip-audit` | 2 entries left, see below |
+| Windows gets only `python-magic-bin`, other systems only `python-magic` | `requirements.txt` | New environments, `import magic` | With both installed by `uv`, the import crashed or hung under Git Bash. Now it works |
+
+`pip-audit` still reports:
+
+- Pillow, CVE-2026-137940: a crash in `ImageMath`. NDAS does not use it.
+- bleach 6.4.0, GHSA-g75f-g53v-794x: slow `linkify(parse_email=True)` on long text. `sanitize_html()` uses this option each time a page shows rich text. Measured: one unbroken word of 4,000 letters takes 0.45 s, of 8,000 letters 1.67 s. A signed-in user could keep a worker busy with a longer one. The weakness was there before this change. The advisory names no fixed version. OPEN.
 
 ## Review
 

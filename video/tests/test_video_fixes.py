@@ -295,6 +295,18 @@ class MetadataStatusTests(VideoTestCase):
         self.assertEqual(self.video.duration_seconds, 42)
         self.assertEqual(self.video.processing_status, 'completed')
 
+    def test_a_guess_goes_when_the_file_gives_only_a_size(self):
+        """Else the stored size would make the guess look like a length that was read."""
+        for reader, command in ((READ, ['extract_video_metadata', self.video.pk]),
+                                (READ_ALL, ['fix_video_durations'])):
+            with self.subTest(command=command[0]):
+                Video.objects.filter(pk=self.video.pk).update(
+                    duration_seconds=5, resolution=None, processing_status='pending')
+                with patch(reader, return_value={'duration_seconds': None, 'resolution': '640x480'}):
+                    self.run_job(*command)
+                self.assertIsNone(self.video.duration_seconds)
+                self.assertEqual(self.video.resolution, '640x480')
+
     def test_backfill_removes_a_guess_it_cannot_confirm(self):
         Video.objects.filter(pk=self.video.pk).update(duration_seconds=5, resolution=None)
         with patch(READ_ALL, return_value=None):

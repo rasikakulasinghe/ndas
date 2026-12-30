@@ -5,7 +5,7 @@ label: "Architecture Spine"
 version: 1.0.0
 status: final
 created: "2026-12-24"
-updated: "2026-12-29"
+updated: "2026-12-30"
 code_baseline: "main @ 0219ea7"
 companions:
   - backend.md
@@ -260,9 +260,9 @@ Versions come from `requirements.txt`, the installed environment and the vendore
 | Cache | LocMem, or Redis | Redis client is in `requirements-vps.txt` |
 | Static files | WhiteNoise | 6.9.0 |
 | Security | django-csp / django-ratelimit / bleach | 3.8 / 4.1.0 / 6.4.0 |
-| Files | python-magic / django-cleanup / Pillow | 0.4.27 / 7.0.0 / 11.3.0 |
+| Files | python-magic / django-cleanup / Pillow | 0.4.27 (`python-magic-bin` 0.4.14 on Windows) / 7.0.0 / 13.0.0 |
 | Reports | ReportLab / openpyxl | 4.4.3 / 3.1.5 |
-| Video metadata | moviepy, with optional system `ffprobe` | 2.2.1 |
+| Video metadata | imageio-ffmpeg (brings its own ffmpeg), with optional system `ffprobe` | 0.6.0 |
 | UI | AdminLTE / Bootstrap / jQuery / Font Awesome | 3.2.0 / 4.6.2 / 3.6.4 / 6.4.0 |
 | UI behaviour | HTMX / Video.js / Chart.js / Select2 | 1.9.12 / 8.10.0 / 4.4.0 / 4.1.0-rc.0 |
 
@@ -430,3 +430,4 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 | 2026-12-26 | `580032a` | Referrals and notifications after the code review (CR-07): complete snapshot (schema 2), thread as a full page, institution admins see all threads, no new referrals during `GRACE`, closure outcome, read-only referrals in Django admin. Sessions end after an hour without user activity, although pages poll |
 | 2026-12-26 | `6ca73e4` | Video, attachments and record admin after the code review (CR-08): length is read from the file or left empty, never guessed; `processing_status` is set by the metadata job; only the uploader or a superuser replaces a file; Django admin follows institution and authorship and never deletes videos or attachments |
 | 2026-12-29 | `8de91e3` | Deployment, settings and documents after the code review (CR-13): requirements split into the app, `requirements-vps.txt` and `requirements-dev.txt`; PostgreSQL connections no longer send an isolation option, which the server refused; VPS services run as `www-data` with the socket in `/run/ndas`; unused settings removed from the templates; `security_audit.py` removed. Settled: OQ-6 (pinned in `requirements-vps.txt`) |
+| 2026-12-30 | `5706b52` | Video length and size are read with the ffmpeg program of `imageio-ffmpeg`; `moviepy` and NumPy removed; Pillow 13; only one of `python-magic` and `python-magic-bin` is installed |
