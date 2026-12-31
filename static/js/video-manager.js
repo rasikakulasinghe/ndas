@@ -85,7 +85,7 @@
         },
         
         /**
-         * Load video plugins (rotate, zoom, etc.)
+         * Load the rotate controls
          * @param {Object} player - Video.js player instance
          * @param {string} elementId - Video element ID
          */
@@ -97,16 +97,6 @@
                     if (DEBUG) console.log(`Rotate loaded: ${elementId}`);
                 } catch (error) {
                     console.warn(`Failed to load rotate for ${elementId}:`, error);
-                }
-            }
-
-            // Load zoom/rotate plugin if available
-            if (typeof window.zoomRotate === 'function') {
-                try {
-                    window.zoomRotate(player);
-                    if (DEBUG) console.log(`Zoom/rotate loaded: ${elementId}`);
-                } catch (error) {
-                    console.warn(`Failed to load zoom/rotate for ${elementId}:`, error);
                 }
             }
         },

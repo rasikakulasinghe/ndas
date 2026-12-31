@@ -324,7 +324,7 @@ class InputSanitizationTestCase(TestCase):
 
     def test_filename_sanitization(self):
         """Test that filenames are sanitized to prevent directory traversal."""
-        from ndas.custom_codes.sanitization import sanitize_filename
+        from ndas.custom_codes.validators import sanitize_filename
 
         # Test directory traversal attempts
         dangerous_filenames = [
@@ -344,6 +344,26 @@ class InputSanitizationTestCase(TestCase):
             self.assertNotIn('<', sanitized)
             self.assertNotIn('>', sanitized)
             self.assertNotIn(':', sanitized)
+
+    def test_filename_keeps_only_harmless_characters(self):
+        from ndas.custom_codes.validators import sanitize_filename
+
+        for filename, expected in (
+            ('My scan (2024).PDF', 'My_scan_2024.pdf'),
+            ('a#b%20c&d.pdf', 'a_b_20c_d.pdf'),
+            ("x'y;$(z).mov", 'x_y_z.mov'),
+            ('a\u202egnp.exe.pdf', 'a_gnp.exe.pdf'),
+            ('a..b.mp4', 'ab.mp4'),
+            ('.hidden.pdf', 'hidden.pdf'),
+            ('???.pdf', 'unnamed_file.pdf'),
+            ('', 'unnamed_file'),
+            (None, 'unnamed_file'),
+        ):
+            with self.subTest(filename):
+                self.assertEqual(sanitize_filename(filename), expected)
+
+        shortened = sanitize_filename('x' * 300 + '.mp4', max_length=50)
+        self.assertEqual(shortened, 'x' * 46 + '.mp4')
 
 
 class MiddlewareSecurityTestCase(TestCase):

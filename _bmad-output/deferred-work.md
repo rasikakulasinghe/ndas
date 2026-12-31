@@ -72,3 +72,4 @@
 - source_plan: none
   summary: Fix story CR-16 (Code cleanup) from `CODE_REVIEW_REPORT.md`.
   evidence: Split from the request to fix the whole code review; it ships independently of CR-01. Decide first: none. Fix: F-210.
+  status: done 2026-12-31, see `_bmad-output/cr-16-code-cleanup-result.md`

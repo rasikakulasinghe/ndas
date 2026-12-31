@@ -56,7 +56,7 @@ class MyModel(TimeStampedModel, UserTrackingMixin):
 | `admin_mixins.py` | Base classes for Django admin pages of clinical records (author, institution, file rules) |
 | `delete_helpers.py` | Entity deletion utilities with permission/business rule checks |
 | `security_middleware.py` | Custom security headers and CSP middleware |
-| `error_handlers.py` | View error handling decorators: `@handle_view_errors()`, `@log_and_suppress()` |
+| `error_handlers.py` | View error handling decorator: `@handle_view_errors()` |
 
 ### View Pattern
 

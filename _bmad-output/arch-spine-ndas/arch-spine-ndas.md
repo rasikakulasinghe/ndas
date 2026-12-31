@@ -5,8 +5,8 @@ label: "Architecture Spine"
 version: 1.0.0
 status: final
 created: "2026-12-24"
-updated: "2026-12-30"
-code_baseline: "main @ 0219ea7"
+updated: "2026-12-31"
+code_baseline: "main @ 5d8021b"
 companions:
   - backend.md
   - data-model.md
@@ -392,7 +392,6 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 
 | ID | Question | Evidence and effect |
 |---|---|---|
-| OQ-3 | Remove `/test-js-fixes/`? | Public route whose template `test_js_fixes.html` does not exist, so it can only fail |
 | OQ-4 | Should clinicians reach the report builder? | The sidebar shows Reports to admins only, but `report_builder` requires only login. Data stays inside the user's institution |
 | OQ-5 | Is a per-process cache acceptable with several workers? | Without Redis, rate limits, report ownership keys and the backup creation mutex are not shared. A report download can be refused by another worker |
 | OQ-7 | Should in-app backups expire? | Admins can delete an archive by hand, but nothing prunes old folders under `backups/` automatically |
@@ -431,3 +430,4 @@ Each item was confirmed in the code on 2026-12-24 unless it says otherwise. The 
 | 2026-12-26 | `6ca73e4` | Video, attachments and record admin after the code review (CR-08): length is read from the file or left empty, never guessed; `processing_status` is set by the metadata job; only the uploader or a superuser replaces a file; Django admin follows institution and authorship and never deletes videos or attachments |
 | 2026-12-29 | `8de91e3` | Deployment, settings and documents after the code review (CR-13): requirements split into the app, `requirements-vps.txt` and `requirements-dev.txt`; PostgreSQL connections no longer send an isolation option, which the server refused; VPS services run as `www-data` with the socket in `/run/ndas`; unused settings removed from the templates; `security_audit.py` removed. Settled: OQ-6 (pinned in `requirements-vps.txt`) |
 | 2026-12-30 | `5706b52` | Video length and size are read with the ffmpeg program of `imageio-ffmpeg`; `moviepy` and NumPy removed; Pillow 13; only one of `python-magic` and `python-magic-bin` is installed |
+| 2026-12-31 | `5d8021b` | Code cleanup after the code review (CR-16): unused templates, scripts, helpers and settings removed; one `sanitize_filename`, in `validators.py`; a mail to the owner about a login from a new device. Settled: OQ-3 (`/test-js-fixes/` removed) |

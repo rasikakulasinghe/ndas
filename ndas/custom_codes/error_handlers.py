@@ -125,35 +125,3 @@ def handle_view_errors(redirect_url=None, error_message=None, render_template=No
 
         return wrapped_view
     return decorator
-
-
-def log_and_suppress(logger_name=None, default_return=None):
-    """
-    Decorator to log exceptions but suppress them (return default value).
-
-    Useful for non-critical operations where failure shouldn't break the view.
-
-    Args:
-        logger_name (str, optional): Name of logger to use. Defaults to __name__.
-        default_return: Value to return if exception occurs. Defaults to None.
-
-    Returns:
-        function: Decorated function that suppresses exceptions
-
-    Example:
-        @log_and_suppress(default_return=0)
-        def get_count():
-            # If this fails, return 0 instead of breaking
-            return expensive_operation()
-    """
-    def decorator(func):
-        @wraps(func)
-        def wrapped(*args, **kwargs):
-            try:
-                return func(*args, **kwargs)
-            except Exception as e:
-                log = logging.getLogger(logger_name or __name__)
-                log.exception(f"Suppressed error in {func.__name__}: {e}")
-                return default_return
-        return wrapped
-    return decorator

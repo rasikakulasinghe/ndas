@@ -8,11 +8,8 @@ from django.utils.translation import gettext_lazy as _
 from django.utils import timezone
 import logging
 from .models import Video
-from ndas.custom_codes.sanitization import (
-    sanitize_plain_text,
-    sanitize_filename,
-)
-from ndas.custom_codes.validators import sanitize_text_input
+from ndas.custom_codes.sanitization import sanitize_plain_text
+from ndas.custom_codes.validators import sanitize_filename, sanitize_text_input
 
 logger = logging.getLogger(__name__)
 
@@ -115,7 +112,7 @@ class VideoForm(forms.ModelForm):
         if video_file and isinstance(video_file, UploadedFile):
             # Sanitize the filename to prevent directory traversal and other attacks
             if hasattr(video_file, 'name'):
-                video_file.name = sanitize_filename(video_file.name)
+                video_file.name = sanitize_filename(video_file.name, max_length=255)
 
             max_size, extensions = _video_rules()
             if video_file.size > max_size:

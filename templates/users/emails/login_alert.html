@@ -90,13 +90,7 @@
                 <li><strong>Browser:</strong> {{ device_info.browser_name }} {{ device_info.browser_version }}</li>
                 <li><strong>Operating System:</strong> {{ device_info.operating_system }}</li>
                 <li><strong>Device Type:</strong> {{ device_info.device_type }}</li>
-                {% if device_info.device_brand %}
-                <li><strong>Device:</strong> {{ device_info.device_brand }} {{ device_info.device_model }}</li>
-                {% endif %}
                 <li><strong>IP Address:</strong> {{ device_info.ip_address }}</li>
-                {% if device_info.city and device_info.country %}
-                <li><strong>Location:</strong> {{ device_info.city }}, {{ device_info.country }}</li>
-                {% endif %}
             </ul>
         </div>
         
@@ -107,8 +101,8 @@
         </ul>
         
         <p style="text-align: center;">
-            <a href="#" class="btn">Change Password</a>
-            <a href="#" class="btn" style="background-color: #dc3545;">Report Unauthorized Access</a>
+            <a href="{{ change_password_url }}" class="btn">Change Password</a>
+            <a href="{{ contact_url }}" class="btn" style="background-color: #dc3545;">Report Unauthorized Access</a>
         </p>
         
         <p><strong>Security Tips:</strong></p>

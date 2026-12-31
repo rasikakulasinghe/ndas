@@ -9,6 +9,7 @@ from django.template.loader import render_to_string
 from django.utils.html import strip_tags
 from django.conf import settings
 from django.contrib import messages
+from django.urls import reverse
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 from .models import UserActivityLog, UserSession
@@ -248,32 +249,54 @@ def request_email_verification(request, user):
         )
 
 
-def send_login_alert_email(user, device_info):
+def is_new_device(user, device_info):
     """
-    Send email alert for new device login.
+    True if this account has logged in before, but never with this browser,
+    system and kind of device. Call it before the login is recorded.
+
+    Versions and the IP address do not count: they change on the same computer.
+    `last_login_device` still knows the last device when the log rows are purged.
     """
+    if user.last_login_device == describe_device(device_info)[:255]:
+        return False
+    logins = UserActivityLog.objects.filter(user=user, login_status=UserActivityLog.LOGIN_SUCCESS)
+    if logins.filter(
+        browser_name=device_info['browser_name'],
+        operating_system=device_info['operating_system'],
+        device_type=device_info['device_type'],
+    ).exists():
+        return False
+    return bool(user.last_login_device) or logins.exists()
+
+
+def send_login_alert_email(request, user, device_info):
+    """
+    Tell the owner of an account about a login from a new device.
+    """
+    if not user.email:
+        return False
+
     context = {
         'user': user,
         'device_info': device_info,
         'login_time': timezone.now(),
         'site_name': 'NDAS System',
+        'change_password_url': request.build_absolute_uri(reverse('user-change-password')),
+        'contact_url': request.build_absolute_uri(reverse('developer-contact')),
     }
-    
-    html_message = render_to_string('users/emails/login_alert.html', context)
-    plain_message = strip_tags(html_message)
-    
+
     try:
         send_mail(
             subject='New Device Login Alert - NDAS System',
-            message=plain_message,
+            message=render_to_string('users/emails/login_alert.txt', context),
             from_email=settings.DEFAULT_FROM_EMAIL,
             recipient_list=[user.email],
-            html_message=html_message,
+            html_message=render_to_string('users/emails/login_alert.html', context),
             fail_silently=False,
         )
         return True
     except Exception as e:
-        logger.error(f"Failed to send login alert email to {user.email}: {e}")
+        logger.error(f"Failed to send login alert to user id={user.pk}: {type(e).__name__}")
         return False
 
 

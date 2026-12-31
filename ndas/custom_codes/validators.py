@@ -1,4 +1,4 @@
-import os, math, mimetypes, re, html, logging, unicodedata
+import os, mimetypes, re, html, logging, unicodedata
 from django.core.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
@@ -137,79 +137,28 @@ def sanitize_text_input(value):
 
 def sanitize_filename(filename, max_length=100):
     """
-    Sanitize filename to prevent path traversal and filesystem issues.
+    Make the name of an uploaded file safe to store and to show.
 
-    Security measures:
-    - Removes path traversal attempts (../, .., etc.)
-    - Replaces invalid filesystem characters with underscores
-    - Limits filename length while preserving extension
-    - Prevents hidden files (starting with .)
-    - Ensures filename is not empty
-
-    Args:
-        filename (str): Original filename to sanitize
-        max_length (int): Maximum allowed filename length (default: 100)
-
-    Returns:
-        str: Sanitized filename safe for filesystem storage
+    Drops any folder part and "..", keeps only letters, digits, "_", "-" and "."
+    (everything else becomes "_"), and shortens the name but never the extension.
+    An empty result becomes "unnamed_file".
 
     Examples:
         >>> sanitize_filename("../../etc/passwd")
-        "etc_passwd"
-        >>> sanitize_filename("file<script>.txt")
-        "file_script_.txt"
-        >>> sanitize_filename("valid_file-name.pdf")
-        "valid_file-name.pdf"
+        "passwd"
+        >>> sanitize_filename("My scan (2024).PDF")
+        "My_scan_2024.pdf"
     """
-    if not filename:
-        return "unnamed_file"
+    name, ext = os.path.splitext(os.path.basename(str(filename or "")))
 
-    # Convert to string and get basename (removes any directory components)
-    filename = os.path.basename(str(filename))
+    name = re.sub(r"[^\w\-.]", "_", name.replace("..", ""))
+    name = re.sub(r"_+", "_", name).strip("_.") or "unnamed_file"
 
-    # Split into name and extension
-    name, ext = os.path.splitext(filename)
-
-    # Remove path traversal attempts and null bytes
-    name = name.replace("..", "").replace("\0", "")
-    ext = ext.replace("..", "").replace("\0", "")
-
-    # Replace invalid filesystem characters with underscores
-    # Invalid characters: / \ : * ? " < > | and control characters
-    invalid_chars = r'[/\\:*?"<>|\x00-\x1f\x7f]'
-    name = re.sub(invalid_chars, "_", name)
-    ext = re.sub(invalid_chars, "_", ext)
-
-    # Remove leading/trailing spaces and dots (Windows filesystem issues)
-    name = name.strip(". ")
-    ext = ext.strip(". ")
-
-    # Ensure extension starts with a dot
-    if ext and not ext.startswith("."):
+    ext = re.sub(r"\W", "", ext.lower())
+    if ext:
         ext = "." + ext
 
-    # Prevent hidden files (Unix/Linux)
-    if name.startswith("."):
-        name = "file_" + name.lstrip(".")
-
-    # If name is empty after sanitization, use default
-    if not name:
-        name = "unnamed_file"
-
-    # Limit length while preserving extension
-    # Reserve space for extension plus some buffer
-    max_name_length = max_length - len(ext) - 1
-    if len(name) > max_name_length:
-        name = name[:max_name_length]
-
-    # Combine name and extension
-    sanitized = name + ext if ext else name
-
-    # Final check: ensure result is not empty and doesn't exceed max_length
-    if not sanitized or sanitized.isspace():
-        sanitized = "unnamed_file"
-
-    return sanitized[:max_length]
+    return name[:max(max_length - len(ext), 1)] + ext
 
 
 def image_extension_validation(value):
@@ -269,70 +218,6 @@ def validateVideoType(var_uploaded_file):
     return extension in valid_extensions
 
 
-def getFileType(var_uploaded_file):
-    """Enhanced file type detection"""
-    extension = os.path.splitext(var_uploaded_file.name)[1].lower()
-
-    # Image types
-    if extension in [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tiff"]:
-        return "Image"
-    # Video types
-    elif extension in [".mp4", ".mov", ".avi", ".mkv", ".webm", ".flv", ".wmv"]:
-        return "Video"
-    # Document types
-    elif extension in [".pdf"]:
-        return "PDF"
-    elif extension in [".doc", ".docx"]:
-        return "Document"
-    elif extension in [".xls", ".xlsx"]:
-        return "Spreadsheet"
-    else:
-        return "Unknown"
-
-
-def validateVideoMetadata(var_uploaded_file):
-    """
-    Validate video metadata (requires ffmpeg-python)
-    This is a placeholder for advanced validation
-    """
-    try:
-        # TODO: Implement with ffmpeg-python for production
-        # import ffmpeg
-        # probe = ffmpeg.probe(var_uploaded_file.temporary_file_path())
-        # video_stream = next((s for s in probe['streams'] if s['codec_type'] == 'video'), None)
-        #
-        # if not video_stream:
-        #     return False, "No video stream found in file"
-        #
-        # # Check duration
-        # duration = float(video_stream.get('duration', 0))
-        # if duration > 3600:  # 1 hour max
-        #     return False, "Video duration exceeds maximum allowed length (1 hour)"
-        #
-        # return True, "Video metadata is valid"
-
-        return True, "Metadata validation skipped (ffmpeg not available)"
-
-    except Exception as e:
-        return False, f"Metadata validation error: {str(e)}"
-
-
-def estimateCompressionSize(original_size_bytes, target_quality="medium"):
-    """
-    Estimate compressed file size based on target quality
-    """
-    compression_ratios = {
-        "original": 1.0,
-        "high": 0.7,  # 30% compression
-        "medium": 0.5,  # 50% compression
-        "low": 0.3,  # 70% compression
-        "mobile": 0.2,  # 80% compression
-    }
-
-    ratio = compression_ratios.get(target_quality, 0.5)
-    return int(original_size_bytes * ratio)
-
-
 # Legacy validation functions for backward compatibility
 def BHT_validation(request, value):
     if value == "":
@@ -382,33 +267,6 @@ def Name_mother_validation(request, value):
         return False
     else:
         return True
-
-
-def validateAttachmentSize(var_uploaded_file):
-    """
-    Validate attachment file size based on file type.
-    Uses settings-based limits: Images (10MB), Videos (2GB), Documents (100MB)
-    """
-    from django.conf import settings
-
-    extension = os.path.splitext(var_uploaded_file.name)[1].lower()
-    file_size = var_uploaded_file.size
-
-    # Get limits from settings
-    limits = getattr(settings, "FILE_UPLOAD_LIMITS", {})
-    allowed_extensions = getattr(settings, "ALLOWED_FILE_EXTENSIONS", {})
-
-    # Determine file type and get appropriate limit
-    max_size = limits.get("ATTACHMENT_MAX_SIZE", 100 * 1024 * 1024)  # Default 100MB
-
-    if extension in allowed_extensions.get("IMAGE", []):
-        max_size = limits.get("IMAGE_MAX_SIZE", 10 * 1024 * 1024)
-    elif extension in allowed_extensions.get("VIDEO", []):
-        max_size = limits.get("VIDEO_MAX_SIZE", 2 * 1024 * 1024 * 1024)
-    elif extension in allowed_extensions.get("PDF", []) or extension in allowed_extensions.get("DOCUMENT", []):
-        max_size = limits.get("DOCUMENT_MAX_SIZE", 100 * 1024 * 1024)
-
-    return file_size <= max_size
 
 
 # Real (content-sniffed) MIME types accepted per extension for non-video
@@ -698,8 +556,7 @@ def validate_attachment_file(value):
             "corrupted or mislabeled."
         )
 
-    # Check file size against the cap for this file type (mirrors
-    # validateAttachmentSize)
+    # Check file size against the cap for this file type
     MAX_DOCUMENT_SIZE = limits.get("DOCUMENT_MAX_SIZE", 100 * 1024 * 1024)
     if ext in allowed_extensions_dict.get("IMAGE", []):
         applied_limit = MAX_IMAGE_SIZE

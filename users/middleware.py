@@ -17,8 +17,10 @@ from users.utils import (
     create_or_update_user_session,
     describe_device,
     get_enhanced_device_details,
+    is_new_device,
     log_logout_activity,
     log_user_activity,
+    send_login_alert_email,
 )
 from users.models import CustomUser, UserActivityLog, UserSession
 from django.utils import timezone
@@ -258,7 +260,8 @@ def _is_web_request(request):
 @receiver(user_logged_in)
 def track_user_login(sender, request, user, **kwargs):
     """
-    Audit row, device and session row for every login, whichever view did it.
+    Audit row, device and session row for every login, whichever view did it,
+    and a mail to the owner when the device is new.
     A failure here must not break the login.
     """
     if not _is_web_request(request):
@@ -267,10 +270,15 @@ def track_user_login(sender, request, user, **kwargs):
         # The rows need the key, and the session may not be stored yet.
         if not request.session.session_key:
             request.session.save()
-        user.last_login_device = describe_device(get_enhanced_device_details(request))[:255]
+        device_info = get_enhanced_device_details(request)
+        new_device = is_new_device(user, device_info)
+        user.last_login_device = describe_device(device_info)[:255]
         user.save(update_fields=['last_login_device'])
         log_user_activity(request, user, UserActivityLog.LOGIN_SUCCESS)
         create_or_update_user_session(request, user)
+        # Last: a slow or broken mail server must not cost the audit rows.
+        if new_device:
+            send_login_alert_email(request, user, device_info)
     except Exception as e:
         logger.error(f"Error tracking login of {user.username}: {e}")
 

@@ -2,8 +2,8 @@
 title: "NDAS Frontend Architecture"
 status: final
 created: "2026-12-24"
-updated: "2026-12-26"
-code_baseline: "main @ 0219ea7"
+updated: "2026-12-31"
+code_baseline: "main @ 5d8021b"
 ---
 
 # NDAS Frontend Architecture
@@ -104,11 +104,11 @@ Hiding a menu item is not access control; the view must check too.
 | 4 | `delete-confirmation.js` | `window.DeleteConfirmation`: sends the `DELETE` request |
 | 5 | `event-handlers.js` | `window.NDASEventHandlers`: behaviour from `data-*` attributes |
 | 6 | `logout-modal.js` | Logout confirmation; the dialog holds the form that posts to `user-logout` |
-| 7 | `app-utils.js` (deferred) | `window.NDASUtils`: charts, notifications, form validation, URL helpers |
+| 7 | `app-utils.js` (deferred) | `window.NDASUtils`: validation of forms with `needs-validation` |
 | 8 | `video-manager.js` (deferred) | `window.NDASVideoManager`: player setup and disposal |
 | 9 | `main.js` (deferred) | `window.NDASApp`: starts tooltips, popovers and Select2, also in new HTMX content |
 
-Loaded only where needed: `manager.js` (list pages), `patient-timeline.js` (patient page) and `login.js`.
+Loaded only where needed: `manager.js` (list pages: loading states, page number box, small tables), `patient-timeline.js` (patient page) and `login.js`.
 
 Buttons declare behaviour with attributes instead of inline handlers:
 
@@ -174,7 +174,3 @@ Fonts are Source Sans Pro and, on sign-in pages, Poppins. Icons are Font Awesome
 ## Static delivery
 
 In production, `collectstatic` builds hashed and compressed files and WhiteNoise or the web server delivers them. A missing file then breaks page rendering, so run `collectstatic` on every deploy. In development Django serves `static/` directly.
-
-## Unused files
-
-No template or view refers to these: `src/control_sidebar.html`, `src/error_404.html`, `src/logout_modal_simple.html`, `users/password_reset_done_new.html` and `users/password_reset_sent_new.html`. `src/content_headder.html` is included only inside a comment.

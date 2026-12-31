@@ -2,8 +2,8 @@
 title: "NDAS Backend Architecture"
 status: final
 created: "2026-12-24"
-updated: "2026-12-26"
-code_baseline: "main @ 0219ea7"
+updated: "2026-12-31"
+code_baseline: "main @ 5d8021b"
 ---
 
 # NDAS Backend Architecture
@@ -62,7 +62,7 @@ A rate-limit refusal gives the 429 page, whatever the order of `@ratelimit` and 
 | `sanitization.py` | Bleach-based HTML cleaning, one-line plain text |
 | `text_repair.py` | One-time repair of text stored HTML-escaped; used by three migrations |
 | `delete_helpers.py` | Delete permission, business rules, modal content, redirect targets, `delete_patient` (also removes the bookmarks) |
-| `error_handlers.py` | `handle_view_errors`, `log_and_suppress` |
+| `error_handlers.py` | `handle_view_errors` |
 | `admin_mixins.py` | Base classes for Django admin pages of clinical records: author fields, institution limit, file rules |
 | `detached.py` | `launch_manage_command` |
 | `security_middleware.py` | The header middleware |
@@ -118,7 +118,7 @@ Selector and context switch for super admins, onboarding of an institution with 
 
 Login, email verification, password reset, profile, session list and termination, activity log, user administration and subscription. `admin_required` admits superusers and `ADMIN` or `SUPERADMIN` user types; `is_staff` alone is not enough. Account management is limited by institution and by privilege, so an admin cannot act on a protected account. Terminating a session, also from Django admin, removes the Django session.
 
-Rights depend on role, institution and `added_by`; `is_staff` only opens Django admin and skips email verification. `/admin/login/` redirects to the app's login page, so the login limits and the email check apply there too. The receivers in `users/middleware.py` write the audit row, device and `UserSession` for every login and failed login. A new account, or a changed address, gets a verification link by email; until it is opened the account cannot log in. A changed address also voids older links. Logout accepts only POST.
+Rights depend on role, institution and `added_by`; `is_staff` only opens Django admin and skips email verification. `/admin/login/` redirects to the app's login page, so the login limits and the email check apply there too. The receivers in `users/middleware.py` write the audit row, device and `UserSession` for every login and failed login. They also mail the owner when an account logs in with a browser, system and device type that none of its recorded logins had (`is_new_device` in `users/utils.py`); the first login of an account sends nothing, and versions and IP addresses do not count. A new account, or a changed address, gets a verification link by email; until it is opened the account cannot log in. A changed address also voids older links. Logout accepts only POST.
 
 ### backup
 

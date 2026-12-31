@@ -10,6 +10,7 @@ from django.utils import timezone
 import re
 from ndas.custom_codes.validators import (
     is_valid_person_name,
+    sanitize_filename,
     sanitize_text_input,
     validate_birth_weight,
 )
@@ -35,7 +36,6 @@ from ndas.custom_codes.choice import (
 )
 from ndas.custom_codes.sanitization import (
     sanitize_plain_text,
-    sanitize_filename,
 )
 
 
@@ -874,7 +874,7 @@ class AttachmentkForm(forms.ModelForm):
         if isinstance(attachment, UploadedFile):
             # Sanitize the filename to prevent directory traversal and other attacks
             if hasattr(attachment, 'name'):
-                attachment.name = sanitize_filename(attachment.name)
+                attachment.name = sanitize_filename(attachment.name, max_length=255)
         elif not attachment and self.instance and self.instance.pk:
             # Preserve existing file when editing and no new file is provided
             return self.instance.attachment

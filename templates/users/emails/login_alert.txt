@@ -1,0 +1,21 @@
+{% autoescape off %}Hello {{ user.first_name|default:user.username }},
+
+We detected a login to your {{ site_name }} account from a new device.
+
+Time: {{ login_time|date:"F d, Y" }} at {{ login_time|time:"g:i A" }}
+Account: {{ user.username }}
+Browser: {{ device_info.browser_name }} {{ device_info.browser_version }}
+Operating system: {{ device_info.operating_system }}
+Device type: {{ device_info.device_type }}
+IP address: {{ device_info.ip_address }}
+
+If this was you, no action is needed.
+
+If this was not you, change your password now:
+{{ change_password_url }}
+
+Then report it:
+{{ contact_url }}
+
+This is an automated security notification. Please do not reply to this email.
+{% endautoescape %}

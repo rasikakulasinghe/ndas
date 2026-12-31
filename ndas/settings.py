@@ -461,10 +461,6 @@ CSRF_COOKIE_SAMESITE = 'Lax'
 SESSION_SAVE_EVERY_REQUEST = True
 
 # FIX 3.1: Comprehensive File Upload Configuration
-# Video Upload and Processing Settings
-VIDEO_MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024  # 2GB
-VIDEO_ALLOWED_FORMATS = ['mp4', 'mov', 'avi', 'mkv', 'webm']
-
 # File Upload Size Limits (centralized for consistency)
 FILE_UPLOAD_LIMITS = {
     'VIDEO_MAX_SIZE': 2 * 1024 * 1024 * 1024,  # 2GB for videos
@@ -490,13 +486,6 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 100 * 1024 * 1024  # 100MB (non-file form data)
 # Uploads above this spool to a temp file instead of being held in RAM.
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024  # 5MB
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 1000
-
-# Media file organization
-MEDIA_SUBDIRECTORIES = {
-    'videos': 'videos/',
-    'attachments': 'attachments/',
-    'profile_pictures': 'profile_pictures/',
-}
 
 # Cache Configuration
 REDIS_URL = config('REDIS_URL', default=None)
@@ -551,10 +540,6 @@ RATELIMIT_VIEW = 'ndas.views.handler_rate_limited'
 CLIENT_IP_META_KEY = config('CLIENT_IP_META_KEY', default='REMOTE_ADDR')
 RATELIMIT_IP_META_KEY = 'ndas.custom_codes.custom_methods.get_ip_address'
 
-# Performance Optimizations
-USE_ETAGS = True
-USE_L10N = True
-
 # File Upload Optimization
 FILE_UPLOAD_HANDLERS = [
     'django.core.files.uploadhandler.MemoryFileUploadHandler',
@@ -565,11 +550,6 @@ FILE_UPLOAD_HANDLERS = [
 # STATICFILES_STORAGE is deprecated in Django 4.2+, using STORAGES instead
 WHITENOISE_USE_FINDERS = True
 WHITENOISE_AUTOREFRESH = DEBUG
-
-# Additional Security Settings
-SILENCED_SYSTEM_CHECKS = [
-    'security.W019',  # Silenced when nginx/load balancer terminates SSL and SECURE_PROXY_SSL_HEADER is set in .env
-] if config('SECURE_PROXY_SSL_HEADER', default=False, cast=bool) else []
 
 # Production optimizations
 if not DEBUG:

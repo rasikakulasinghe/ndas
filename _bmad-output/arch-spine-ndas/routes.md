@@ -2,8 +2,8 @@
 title: "NDAS Routes"
 status: final
 created: "2026-12-24"
-updated: "2026-12-26"
-code_baseline: "main @ 0219ea7"
+updated: "2026-12-31"
+code_baseline: "main @ 5d8021b"
 ---
 
 # NDAS Routes
@@ -23,7 +23,6 @@ How to read it:
 
 | URL | Name | View | Auth | Methods | Rate limits |
 |---|---|---|---|---|---|
-| `/test-js-fixes/` | `test-js-fixes` | `TemplateView` | see note | any | - |
 | `/` | `home` | `dashboard` | login | any | - |
 | `/manager/patient/` | `manage-patients` | `patient_manager` | login | GET | - |
 | `/manager/patient/normal/` | `manage-patients-diagnosis-normal` | `RedirectView` | see note | any | - |

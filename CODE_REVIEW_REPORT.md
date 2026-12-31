@@ -1063,7 +1063,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Problem: `patient.hc` does not exist (the field is `ofc`). Some copy commands use the wrong folder. The tracked-file warning is out of date.
   - Fix: Correct each one.
   - Severity: low. Story: CR-13. Source: 09.41, 09.45, 09.46.
-- [ ] [Review][Patch] **F-210** Remove code that is not used [static/js/manager.js]
+- [x] [Review][Patch] **F-210** Remove code that is not used [static/js/manager.js]
   - Location: `static/js/manager.js`; `static/js/app-utils.js`; `templates/src/*.html (unused)`; `ndas/settings.py:532-533`; `patients/tests/test_views.py:778-808`; `tests/test_security.py:400-418`
   - Problem: Dead scripts, templates, settings and `suite()` functions hide faults. Two different `sanitize_filename` functions are in use.
   - Fix: Delete them, keep one `sanitize_filename`, and update `frontend.md`. Decide whether login alerts are needed.
