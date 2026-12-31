@@ -104,24 +104,16 @@ class PatientGetRCTest(TestCase):
         # The correct "latest" lookup used by the fix:
         self.assertEqual(self.patient.get_latest_hine_assessment().score, 75)
 
-        rc = self.patient.getRC
-        self.assertIsNot(rc, False, "getRC should return the status list, not False")
-        is_pt_indicated = rc[5]
         # score=75 is > 73 (Normal per HINEAssessment.is_normal), so the
         # physiotherapy-referral message must NOT be displayed once the
         # newest score is used (it would be displayed if the stale score
-        # of 50 were used instead).
-        self.assertFalse(is_pt_indicated['display'])
+        # of 50 were used instead). Nothing else is due, so there is no list.
+        self.assertEqual(self.patient.getRC, [])
 
-    def test_getrc_no_hine_records_score_defaults_to_zero(self):
+    def test_getrc_abnormal_gma_without_hine_is_referred(self):
         """
-        With no HINEAssessment rows, last_hine_score must default to 0 (a
-        comparable int < 73), not None or anything else the `< 73` comparison
-        below it would choke on. isLastGMANormal returns True with zero GMA
-        records, which would itself block is_pt_indicated regardless of
-        last_hine_score — so an abnormal GMA is added here (same pattern as
-        the test above) to make is_pt_indicated['display'] actually observe
-        last_hine_score's default value, not just short-circuit past it.
+        A baby with an abnormal GMA and no HINE yet still gets the referral
+        message.
         """
         video = Video.objects.create(
             patient=self.patient,
@@ -143,8 +135,7 @@ class PatientGetRCTest(TestCase):
         is_pt_indicated = rc[5]
         self.assertTrue(
             is_pt_indicated['display'],
-            "last_hine_score must default to 0 (< 73) so an abnormal-GMA, "
-            "no-HINE patient is still flagged for physiotherapy referral",
+            "an abnormal-GMA, no-HINE patient must be flagged for referral",
         )
 
 

@@ -105,9 +105,10 @@ erDiagram
 | `gender` | Char(8) |  | indexed; one of Male, Female, Undefine |
 | `dob_tob` | DateTime |  | indexed |
 | `mo_delivery` | Char(35) |  | 9 choices |
-| `apgar_1` | PositiveSmallInteger |  | 11 choices |
-| `apgar_5` | PositiveSmallInteger |  | 11 choices |
-| `apgar_10` | PositiveSmallInteger |  | 11 choices |
+| `apgar_1` | PositiveSmallInteger | yes | 11 choices; null means not recorded |
+| `apgar_5` | PositiveSmallInteger | yes | 11 choices; null means not recorded |
+| `apgar_10` | PositiveSmallInteger | yes | 11 choices; null means not recorded |
+| `apgar_unconfirmed` | Boolean |  | 10/10/10 that may be the old form default |
 | `resuscitated` | Boolean |  | indexed |
 | `resustn_note` | Text | yes |  |
 | `birth_weight` | PositiveSmallInteger |  |  |

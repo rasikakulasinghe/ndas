@@ -108,7 +108,7 @@ def get_all_diagnosis_data(institution=None):
         return queryset.filter(patient__in=_pts).aggregate(n=Count('patient', distinct=True))['n']
 
     dx_gma_data = _patients(GMAssessment.objects.filter(diagnosis_conclusion='ABNORMAL'))
-    dx_hine_data = _patients(HINEAssessment.objects.filter(score__lte=73))
+    dx_hine_data = _patients(HINEAssessment.objects.filter(score__lte=HINEAssessment.NORMAL_ABOVE))
     dx_da_data = _patients(DevelopmentalAssessment.objects.filter(is_dx_normal=False))
 
     # Create a dictionary mapping diagnosis titles to patient counts
@@ -404,12 +404,6 @@ def getFileSizeInMb(file):
         return math.ceil(file.size / (1024 * 1024))  # round up to the nearest whole number
 
 # function to check recommendation parameter Display value True or False
-def checkRCState(variable):
-    if 'display' in variable and isinstance(variable['display'], bool):
-        return variable['display']
-    else:
-        return None  # Or you can return a default value if the 'display' key is missing or not a boolean
-
 def getCountZeroIfNone(var_value):
     if var_value == None:
         return 0
@@ -646,7 +640,7 @@ def getPatientList(pts_type, institution=None):
               (the patients with a NORMAL badge in the list)
             - PtStatus.DX_GMA_NORMAL: Patients with normal GMA diagnosis
             - PtStatus.DX_GMA_ABNORMAL: Patients with abnormal GMA diagnosis
-            - PtStatus.DX_HINE: Patients with HINE score <= 73 (normal is > 73)
+            - PtStatus.DX_HINE: Patients with a HINE that is not normal (HINEAssessment.NORMAL_ABOVE)
             - PtStatus.DX_DA_NORMAL: Patients with normal DA
             - PtStatus.DX_DA_ABNORMAL: Patients with abnormal DA
         institution: Institution to scope the queryset to (None = all institutions,
@@ -673,7 +667,7 @@ def getPatientList(pts_type, institution=None):
     # Add filter-specific annotations (used for queryset filtering below, not duplicated from with_status_annotations)
     var_ptl = var_ptl.annotate(
         is_gma_abnormal_ann=Exists(GMAssessment.objects.filter(patient=OuterRef('pk'), diagnosis_conclusion='ABNORMAL')),
-        is_hine_abnormal_ann=Exists(HINEAssessment.objects.filter(patient=OuterRef('pk'), score__lte=73)),
+        is_hine_abnormal_ann=Exists(HINEAssessment.objects.filter(patient=OuterRef('pk'), score__lte=HINEAssessment.NORMAL_ABOVE)),
         is_da_abnormal_ann=Exists(DevelopmentalAssessment.objects.filter(patient=OuterRef('pk'), is_dx_normal=False)),
         has_gma_ann=Exists(GMAssessment.objects.filter(patient=OuterRef('pk'))),
         has_hine_ann=Exists(HINEAssessment.objects.filter(patient=OuterRef('pk'))),
@@ -689,7 +683,7 @@ def getPatientList(pts_type, institution=None):
     elif pts_type == PtStatus.DISCHARGED:
         return var_ptl.filter(_is_discharged=True)
     elif pts_type == PtStatus.DIAGNOSED:
-        return var_ptl.filter(Q(gm_assessments__diagnosis_conclusion='ABNORMAL') | Q(hine_assessments__score__lte = 73) | Q(developmental_assessments__is_dx_normal=False)).distinct()
+        return var_ptl.filter(Q(gm_assessments__diagnosis_conclusion='ABNORMAL') | Q(hine_assessments__score__lte=HINEAssessment.NORMAL_ABOVE) | Q(developmental_assessments__is_dx_normal=False)).distinct()
     elif pts_type == PtStatus.DX_NORMAL:
         # The same rule as the NORMAL badge in templates/patients/manager.html.
         # Combine Q objects with `|`, never `or`: `or` keeps only the first one.
@@ -708,7 +702,7 @@ def getPatientList(pts_type, institution=None):
     elif pts_type == PtStatus.DX_DA_ABNORMAL:
         return var_ptl.filter(developmental_assessments__is_dx_normal=False).distinct()
     elif pts_type == PtStatus.DX_HINE:
-        return var_ptl.filter(Q(hine_assessments__score__lte = 73)).distinct()
+        return var_ptl.filter(Q(hine_assessments__score__lte=HINEAssessment.NORMAL_ABOVE)).distinct()
     else:
         # Unknown status: an empty list, not None, so callers can keep chaining
         return var_ptl.none()

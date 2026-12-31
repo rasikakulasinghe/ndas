@@ -145,6 +145,9 @@ def is_other_indication(indication):
     return (indication.title or "").strip().lower().startswith("other")
 
 
+APGAR_OR_NOT_RECORDED = (("", _("Not recorded")), *APGAR)
+
+
 class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
     gender = forms.ChoiceField(
         choices=GENDER, widget=forms.Select(attrs={"class": "form-control"})
@@ -153,30 +156,39 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
         choices=MODE_OF_DELIVERY, widget=forms.Select(attrs={"class": "form-control"})
     )
     pog_wks = forms.ChoiceField(
-        choices=POG_WKS,
+        choices=(("", _("Select")), *POG_WKS),
         widget=forms.Select(attrs={"class": "form-control"}),
-        initial="40",
     )
     pog_days = forms.ChoiceField(
-        choices=POG_DAYS,
+        choices=(("", _("Select")), *POG_DAYS),
         widget=forms.Select(attrs={"class": "form-control"}),
-        initial="0",
     )
 
-    apgar_1 = forms.ChoiceField(
-        choices=APGAR,
+    apgar_1 = forms.TypedChoiceField(
+        choices=APGAR_OR_NOT_RECORDED,
+        coerce=int,
+        empty_value=None,
+        required=False,
         widget=forms.Select(attrs={"class": "form-control"}),
-        initial="10",
     )
-    apgar_5 = forms.ChoiceField(
-        choices=APGAR,
+    apgar_5 = forms.TypedChoiceField(
+        choices=APGAR_OR_NOT_RECORDED,
+        coerce=int,
+        empty_value=None,
+        required=False,
         widget=forms.Select(attrs={"class": "form-control"}),
-        initial="10",
     )
-    apgar_10 = forms.ChoiceField(
-        choices=APGAR,
+    apgar_10 = forms.TypedChoiceField(
+        choices=APGAR_OR_NOT_RECORDED,
+        coerce=int,
+        empty_value=None,
+        required=False,
         widget=forms.Select(attrs={"class": "form-control"}),
-        initial="10",
+    )
+    apgar_checked = forms.BooleanField(
+        required=False,
+        label=_("I checked these APGAR scores against the birth record"),
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
     )
 
     class Meta:
@@ -422,6 +434,14 @@ class PatientForm(UniqueFieldValidationMixin, forms.ModelForm):
         """`institution` is the institution a NEW patient will be saved under."""
         super().__init__(*args, **kwargs)
         self.scope_institution_id = getattr(institution, 'pk', None)
+        if not self.instance.apgar_unconfirmed:
+            del self.fields["apgar_checked"]
+
+    def save(self, commit=True):
+        scores_changed = {"apgar_1", "apgar_5", "apgar_10"} & set(self.changed_data)
+        if scores_changed or self.cleaned_data.get("apgar_checked"):
+            self.instance.apgar_unconfirmed = False
+        return super().save(commit)
 
     @property
     def other_indication_ids(self):

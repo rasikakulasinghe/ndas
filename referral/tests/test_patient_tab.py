@@ -19,6 +19,8 @@ VALID_PATIENT_FIELDS = {
     'gender': 'Male',
     'dob_tob': datetime.datetime(2023, 6, 1, 8, 0, tzinfo=datetime.timezone.utc),
     'mo_delivery': 'Normal vaginal delivery (NVD)',
+    'pog_wks': 40,
+    'pog_days': 0,
     'birth_weight': 3200,
     'ofc': 34,
     'tp_mobile': '0770991004',

@@ -47,7 +47,7 @@ def make_patient(bht, **fields):
     return Patient.objects.create(**{
         'bht': bht, 'baby_name': 'Baby', 'mother_name': 'Mother', 'gender': 'Male',
         'dob_tob': datetime(2026, 1, 1, 20, 0, tzinfo=dt_timezone.utc),  # 2 January in Colombo
-        'birth_weight': 3000, 'ofc': 34, 'tp_mobile': '0711234567', **fields,
+        'pog_wks': 40, 'pog_days': 0, 'birth_weight': 3000, 'ofc': 34, 'tp_mobile': '0711234567', **fields,
     })
 
 

@@ -231,6 +231,13 @@
                       {% endif %}
                     </div>
                   </div>
+                  {% if form.apgar_checked %}
+                  <div class="form-check mt-2">
+                    {{form.apgar_checked}}
+                    <label class="form-check-label" for="{{ form.apgar_checked.id_for_label }}">{{ form.apgar_checked.label }}</label>
+                    <small class="form-text text-muted">The form used to fill in 10/10/10 itself. Correct the scores, or tick this if they are right.</small>
+                  </div>
+                  {% endif %}
                 </div>
 
                 <div class="row">

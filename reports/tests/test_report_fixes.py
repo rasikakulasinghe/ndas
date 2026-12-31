@@ -70,7 +70,7 @@ class ReportFixBase(TestCase):
         values = dict(
             institution=institution or self.inst, bht=bht, baby_name=f'Baby {bht}', mother_name='Mother',
             gender='Male', mo_delivery='Normal vaginal delivery (NVD)', pog_wks=38, pog_days=0,
-            birth_weight=3000, ofc=34, tp_mobile='0771234567',
+            birth_weight=3000, ofc=34, tp_mobile='0771234567', apgar_1=8,
         )
         return Patient.objects.create(**{**values, **fields})
 

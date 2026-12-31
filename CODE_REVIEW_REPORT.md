@@ -69,16 +69,16 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 - [x] [Review][Decision] **F-006** "Anonymized" exports still identify patients — The code name contains the database id. Birth time, free text and staff names are unchanged. Options: (a) random code per export, age in place of birth date, no staff names, no free text; (b) rename the option to "names removed" and warn. Recommended: (a), because the page promises research ethics compliance.
   - Location: `reports/utils/excel_generator.py:62-94,409-448,550-561,589-598,625-633`
   - Severity: high. Story: CR-09. Source: 11.8.
-- [ ] [Review][Decision] **F-007** Abnormal HINE alone never triggers the referral message — The rule needs an abnormal GMA and an abnormal HINE together. `isScreeningPositive` in the same file uses OR. Options: (a) either one abnormal; (b) keep both. Recommended: (a), confirmed by a clinician, because a current test expects silence for abnormal GMA with normal HINE.
+- [x] [Review][Decision] **F-007** Abnormal HINE alone never triggers the referral message — The rule needs an abnormal GMA and an abnormal HINE together. `isScreeningPositive` in the same file uses OR. Options: (a) either one abnormal; (b) keep both. Recommended: (a), confirmed by a clinician, because a current test expects silence for abnormal GMA with normal HINE.
   - Location: `patients/models.py:764`
   - Severity: high. Story: CR-15. Source: 02.1. **Needs a clinician.**
-- [ ] [Review][Decision] **F-008** Developmental scoring marks children ahead of their age as delayed — A 10-month-old assessed at 12-14 months is stored as abnormal. Options: (a) flag only when the upper age is below the child's age; (b) keep. Recommended: (a), confirmed by a clinician.
+- [x] [Review][Decision] **F-008** Developmental scoring marks children ahead of their age as delayed — A 10-month-old assessed at 12-14 months is stored as abnormal. Options: (a) flag only when the upper age is below the child's age; (b) keep. Recommended: (a), confirmed by a clinician.
   - Location: `patients/models.py:2789-2792`
   - Severity: high. Story: CR-15. Source: 02.3. **Needs a clinician.**
-- [ ] [Review][Decision] **F-009** Developmental ages use 30-day months and ignore prematurity — Preterm babies are judged by chronological age, although the page shows corrected age. Use calendar months in any case. Options: (a) correct for gestation up to an agreed age; (b) stay chronological. Recommended: (a), with the age set by a clinician.
+- [x] [Review][Decision] **F-009** Developmental ages use 30-day months and ignore prematurity — Preterm babies are judged by chronological age, although the page shows corrected age. Use calendar months in any case. Options: (a) correct for gestation up to an agreed age; (b) stay chronological. Recommended: (a), with the age set by a clinician.
   - Location: `patients/models.py:2528-2531,2765-2767,2775-2776`
   - Severity: high. Story: CR-15. Source: 02.4. **Needs a clinician.**
-- [ ] [Review][Decision] **F-010** Unrecorded APGAR scores are saved as 10 — There is no way to record "not known", so unknown scores become perfect scores and are exported. Options: (a) nullable fields with "Not recorded" and no default; (b) make the user choose. Recommended: (a). Decide how to treat existing 10/10/10 rows. Apply the same rule to the preselected 40-week gestation.
+- [x] [Review][Decision] **F-010** Unrecorded APGAR scores are saved as 10 — There is no way to record "not known", so unknown scores become perfect scores and are exported. Options: (a) nullable fields with "Not recorded" and no default; (b) make the user choose. Recommended: (a). Decide how to treat existing 10/10/10 rows. Apply the same rule to the preselected 40-week gestation.
   - Location: `patients/models.py:242-265`; `patients/forms.py:118-135`
   - Severity: high. Story: CR-15. Source: 02.18. **Needs a clinician.**
 
@@ -114,13 +114,13 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 - [x] [Review][Decision] **F-020** Report settings in Django admin have no effect — The purge reads the environment and not these rows. Edits record no author. Options: (a) read the settings; (b) delete the unused rows. Recommended: (b), and set the author fields.
   - Location: `reports/migrations/0002_populate_defaults.py:22-46`; `reports/admin.py:6-49`
   - Severity: medium. Story: CR-09. Source: 11.21.
-- [ ] [Review][Decision] **F-021** Corrected age becomes negative before term and is applied at every age — A 28-week baby four weeks after birth shows about "-1 Months -26 Days". Show postmenstrual age before term. Options for the end: (a) stop at 24 months; (b) never stop. Recommended: (a), confirmed by a clinician.
+- [x] [Review][Decision] **F-021** Corrected age becomes negative before term and is applied at every age — A 28-week baby four weeks after birth shows about "-1 Months -26 Days". Show postmenstrual age before term. Options for the end: (a) stop at 24 months; (b) never stop. Recommended: (a), confirmed by a clinician.
   - Location: `patients/models.py:655-678`
   - Severity: medium. Story: CR-15. Source: 02.8. **Needs a clinician.**
-- [ ] [Review][Decision] **F-022** Assessment reminders use exact counts and never clear correctly — The HINE reminder needs exactly two GMAs and stays on after the HINE. The fidgety-movement reminder has no upper age. Options: (a) corrected age, limited windows and "not done yet" checks; (b) remove reminders. Recommended: (a); a clinician sets the windows.
+- [x] [Review][Decision] **F-022** Assessment reminders use exact counts and never clear correctly — The HINE reminder needs exactly two GMAs and stays on after the HINE. The fidgety-movement reminder has no upper age. Options: (a) corrected age, limited windows and "not done yet" checks; (b) remove reminders. Recommended: (a); a clinician sets the windows.
   - Location: `patients/models.py:720,737,746,755`
   - Severity: medium. Story: CR-15. Source: 02.9. **Needs a clinician.**
-- [ ] [Review][Decision] **F-023** One HINE cut-off (above 73) is used at every age — Published cut-offs vary with age, and 73 itself may count as optimal. The rule is documented, so this checks the rule and not the code. Options: (a) cut-offs by age; (b) keep one value. Recommended: a clinician decides; keep the value in one constant.
+- [x] [Review][Decision] **F-023** One HINE cut-off (above 73) is used at every age — Published cut-offs vary with age, and 73 itself may count as optimal. The rule is documented, so this checks the rule and not the code. Options: (a) cut-offs by age; (b) keep one value. Recommended: a clinician decides; keep the value in one constant.
   - Location: `patients/models.py:101-113,2534-2548`
   - Severity: medium. Story: CR-15. Source: 02.10. **Needs a clinician.**
 
@@ -129,7 +129,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
 - [x] [Review][Decision] **F-024** Institution admins see pre-restore snapshot jobs on the backup page — The history page hides these rows from the same user. Options: (a) hide them here too; (b) correct the comment. Recommended: (a).
   - Location: `backup/views.py:205`; `backup/tests/test_views.py:1004-1009`
   - Severity: low. Story: CR-02. Source: 05.10.
-- [ ] [Review][Decision] **F-025** The architecture document disagrees with the code on who decides the DA result — The document says the clinician's flag decides; the code always overwrites it. Options: (a) let the clinician decide; (b) correct the document. Recommended: decide together with the DA scoring items.
+- [x] [Review][Decision] **F-025** The architecture document disagrees with the code on who decides the DA result — The document says the clinician's flag decides; the code always overwrites it. Options: (a) let the clinician decide; (b) correct the document. Recommended: decide together with the DA scoring items.
   - Location: `_bmad-output/arch-spine-ndas/backend.md:83`; `patients/models.py:2818-2821`
   - Severity: low. Story: CR-15. Source: 02.31. **Needs a clinician.**
 

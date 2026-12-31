@@ -70,6 +70,7 @@ class PatientsAdmin(InstitutionRecordAdmin):
         "apgar_1",
         "apgar_5",
         "apgar_10",
+        "apgar_unconfirmed",
         "resuscitated",
         "resustn_note",
         "birth_weight",

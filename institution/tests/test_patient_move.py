@@ -58,6 +58,8 @@ def make_patient(institution, baby_name='Test Baby', bht='BHT001'):
         birth_weight=3000,
         ofc=33,
         mo_delivery='Normal vaginal delivery (NVD)',
+        pog_wks=40,
+        pog_days=0,
         tp_mobile='0771234570',
     )
 

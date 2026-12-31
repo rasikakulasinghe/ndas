@@ -132,7 +132,12 @@
                   </tr>
                   <tr>
                     <th>APGAR Score</th>
-                    <td>{{patient.getAPGAR}}</td>
+                    <td>
+                      {{patient.getAPGAR}}
+                      {% if patient.apgar_unconfirmed %}
+                      <div class="small text-danger"><i class="fas fa-exclamation-triangle"></i> Please check: the form used to fill in 10/10/10 itself, so these scores may not have been recorded.</div>
+                      {% endif %}
+                    </td>
                   </tr>
                 </table>
               </div>

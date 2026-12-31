@@ -1,8 +1,8 @@
 from django.db import models, transaction
 from django.db.models import (
-    BooleanField, Case, Exists, ExpressionWrapper, F, OuterRef, Subquery, Value, When,
+    BooleanField, Case, Exists, F, OuterRef, Subquery, Value, When,
 )
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, ExtractDay, ExtractMonth, ExtractYear
 from django.utils.functional import cached_property
 from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
 from django.core.exceptions import ValidationError
@@ -27,10 +27,6 @@ from ndas.custom_codes.choice import (
     SCAN_RESULT_CHOICES,
     FILE_SIZE_LIMITS,
     ALLOWED_EXTENSIONS,
-)
-from ndas.custom_codes.custom_methods import (
-    getCountZeroIfNone,
-    checkRCState,
 )
 from ndas.custom_codes.validators import (
     validate_birth_weight,
@@ -76,6 +72,12 @@ def validate_not_before_birth(record, field):
         raise ValidationError(
             {field: _("Assessment date cannot be before patient birth date.")}
         )
+
+
+def months_and_days(start, end):
+    """The time between two dates in completed calendar months and days."""
+    age = relativedelta(end, start)
+    return f"{age.years * 12 + age.months} months and {age.days} days"
 
 
 class PatientQuerySet(models.QuerySet):
@@ -130,13 +132,13 @@ class PatientQuerySet(models.QuerySet):
                 ),
                 Value(True)  # Default: no assessment → treated as normal (matches property fallback)
             ),
-            # HINE: is_normal is a property checking score > 73
+            # HINE: the same rule as HINEAssessment.is_normal
             _is_last_hine_normal=Coalesce(
                 Subquery(
                     HINEAssessment.objects.filter(patient=OuterRef('pk'))
                     .order_by('-date_of_assessment', '-id')
                     .values(is_norm=Case(
-                        When(score__gt=73, then=Value(True)),
+                        When(score__gt=HINEAssessment.NORMAL_ABOVE, then=Value(True)),
                         default=Value(False),
                         output_field=BooleanField()
                     ))[:1],
@@ -238,14 +240,12 @@ class Patient(TimeStampedModel, UserTrackingMixin):
     # Birth details with proper validation
     pog_wks = models.PositiveSmallIntegerField(
         choices=POG_WKS,
-        default=40,
         validators=[validate_pog_weeks],
         verbose_name=_("Period of Gestation (Weeks)"),
         help_text=_("Gestational age in completed weeks (20-44)"),
     )
     pog_days = models.PositiveSmallIntegerField(
         choices=POG_DAYS,
-        default=0,
         validators=[validate_pog_days],
         verbose_name=_("Period of Gestation (Days)"),
         help_text=_("Additional days beyond completed weeks (0-6)"),
@@ -276,24 +276,35 @@ class Patient(TimeStampedModel, UserTrackingMixin):
     # APGAR scores with validation
     apgar_1 = models.PositiveSmallIntegerField(
         choices=APGAR,
-        default=10,
+        null=True,
+        blank=True,
         validators=[validate_apgar_score],
         verbose_name=_("APGAR Score at 1 minute"),
-        help_text=_("APGAR score assessed at 1 minute after birth (0-10)"),
+        help_text=_("APGAR score assessed at 1 minute after birth (0-10); empty when not recorded"),
     )
     apgar_5 = models.PositiveSmallIntegerField(
         choices=APGAR,
-        default=10,
+        null=True,
+        blank=True,
         validators=[validate_apgar_score],
         verbose_name=_("APGAR Score at 5 minutes"),
-        help_text=_("APGAR score assessed at 5 minutes after birth (0-10)"),
+        help_text=_("APGAR score assessed at 5 minutes after birth (0-10); empty when not recorded"),
     )
     apgar_10 = models.PositiveSmallIntegerField(
         choices=APGAR,
-        default=10,
+        null=True,
+        blank=True,
         validators=[validate_apgar_score],
         verbose_name=_("APGAR Score at 10 minutes"),
-        help_text=_("APGAR score assessed at 10 minutes after birth (0-10)"),
+        help_text=_("APGAR score assessed at 10 minutes after birth (0-10); empty when not recorded"),
+    )
+    apgar_unconfirmed = models.BooleanField(
+        default=False,
+        verbose_name=_("APGAR scores need checking"),
+        help_text=_(
+            "The scores are 10/10/10 from the time when the form filled them in itself, "
+            "so they may never have been recorded"
+        ),
     )
 
     resuscitated = models.BooleanField(
@@ -516,6 +527,15 @@ class Patient(TimeStampedModel, UserTrackingMixin):
                     {"do_discharge": _("Discharge date must be after admission date")}
                 )
 
+    # Developmental results depend on these fields.
+    AGE_FIELDS = ("dob_tob", "pog_wks", "pog_days")
+
+    def _stored_age_fields(self):
+        """The AGE_FIELDS values now in the database, or None for a new patient."""
+        if not self.pk:
+            return None
+        return Patient._base_manager.filter(pk=self.pk).values_list(*self.AGE_FIELDS).first()
+
     def _stored_dob(self):
         """The birth date now in the database, or None for a new patient."""
         if not self.pk:
@@ -559,7 +579,7 @@ class Patient(TimeStampedModel, UserTrackingMixin):
             )
 
     def _recalculate_developmental_results(self):
-        """Refresh the stored results, which depend on the birth date."""
+        """Refresh the stored results, which depend on the birth date and the gestation."""
         for assessment in self.developmental_assessments.all():
             if assessment.is_dx_normal != assessment.is_normal:
                 DevelopmentalAssessment.objects.filter(pk=assessment.pk).update(
@@ -570,18 +590,18 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         """Override save to perform additional validation"""
         # F11 FIX: Clear cached_property values before save so that a re-used instance
         # (e.g. in tests or after assessment changes) gets fresh computed values.
-        for prop in ('isScreeningPositive', 'getGMAIndicationsList', 'getDiagnosisList'):
+        for prop in ('getGMAIndicationsList', 'getDiagnosisList'):
             self.__dict__.pop(prop, None)
         self.full_clean()
         update_fields = kwargs.get("update_fields")
-        stored_dob = (
-            self._stored_dob()
-            if update_fields is None or "dob_tob" in update_fields
+        stored = (
+            self._stored_age_fields()
+            if update_fields is None or set(self.AGE_FIELDS) & set(update_fields)
             else None
         )
         with transaction.atomic(using=kwargs.get("using")):
             super().save(*args, **kwargs)
-            if stored_dob is not None and stored_dob != self.dob_tob:
+            if stored is not None and stored != tuple(getattr(self, f) for f in self.AGE_FIELDS):
                 self._recalculate_developmental_results()
 
     # Optimized properties with annotation-first fallback pattern
@@ -611,38 +631,21 @@ class Patient(TimeStampedModel, UserTrackingMixin):
     @property
     def getAPGAR(self):
         """Return formatted APGAR scores"""
-        return f"{self.apgar_1} - {self.apgar_5} - {self.apgar_10}"
+        scores = (self.apgar_1, self.apgar_5, self.apgar_10)
+        if scores == (None, None, None):
+            return "Not recorded"
+        return " - ".join("Not recorded" if s is None else str(s) for s in scores)
 
-    @cached_property
+    @property
     def isScreeningPositive(self):
-        """Check if patient has positive screening results. TODO: migrate to queryset annotation."""
-        if not hasattr(self, "pk") or not self.pk:
+        """Whether the baby must be referred: the latest GMA and HINE are both not normal.
+
+        A baby with an abnormal GMA and no HINE counts as positive.
+        """
+        if not self.pk or self.isLastGMANormal:
             return False
-
-        var_gma_record = self.get_latest_gma_assessment()
-        if var_gma_record is not None:
-            latest_gma_assessment = var_gma_record.is_diagnosis_normal
-        else:
-            latest_gma_assessment = True
-
-        hine_records = HINEAssessment.objects.filter(patient=self)
-        hine_record_count = getCountZeroIfNone(hine_records)
-
-        if hine_record_count == 0 and latest_gma_assessment == True:
-            return False
-        if hine_record_count > 0:
-
-            last_hine_record = self.get_latest_hine_assessment()
-            last_hine_score = last_hine_record.score if last_hine_record else 0
-
-            if latest_gma_assessment == True and last_hine_score > 73:
-                return False
-            if latest_gma_assessment == True and last_hine_score <= 73:
-                return True
-            if latest_gma_assessment == False and last_hine_score <= 73:
-                return True
-            if latest_gma_assessment == False and last_hine_score > 73:
-                return True
+        hine = self.get_latest_hine_assessment()
+        return hine is None or not hine.is_normal
 
     @property
     def getPOG(self):
@@ -762,29 +765,56 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         var_results = relativedelta(timezone.localdate(), timezone.localdate(self.dob_tob))
         return f"{var_results.years} Years {var_results.months} Months {var_results.days} Days"
 
+    # Age is corrected for a birth before PRETERM_BELOW_WEEKS, until the child is
+    # CORRECTION_ENDS_MONTHS old by the calendar.
+    PRETERM_BELOW_WEEKS = 37
+    TERM_WEEKS = 40
+    CORRECTION_ENDS_MONTHS = 24
+
+    # Assessment windows in completed units of corrected age, both ends included.
+    FIDGETY_WEEKS = (9, 20)
+    HINE_MONTHS = (3, 23)
+
+    def age_start_on(self, day):
+        """The date from which age counts on `day`: the due date while age is corrected."""
+        born = timezone.localdate(self.dob_tob)
+        if (
+            self.pog_wks >= self.PRETERM_BELOW_WEEKS
+            or day >= born + relativedelta(months=self.CORRECTION_ENDS_MONTHS)
+        ):
+            return born
+        return born + timedelta(days=(self.TERM_WEEKS - self.pog_wks) * 7 - self.pog_days)
+
+    def corrected_months_on(self, day):
+        """Completed months of corrected age on `day`; 0 before term."""
+        start = self.age_start_on(day)
+        if day < start:
+            return 0
+        age = relativedelta(day, start)
+        return age.years * 12 + age.months
+
+    def corrected_weeks_on(self, day):
+        """Completed weeks of corrected age on `day`; negative before term."""
+        return (day - self.age_start_on(day)).days // 7
+
+    def _postmenstrual_age(self, day):
+        """(weeks, days) of gestation plus age on `day`."""
+        age_days = (day - timezone.localdate(self.dob_tob)).days
+        return divmod(self.pog_wks * 7 + self.pog_days + age_days, 7)
+
     @property
     def getCorrectedAge(self):
-        """Calculate corrected age based on gestational age"""
+        """The corrected age today; before term, the postmenstrual age."""
         if not self.dob_tob:
             return "Unknown"
 
-        gestational_age = (
-            self.pog_wks * 7 + self.pog_days
-        )  # Calculate gestational age in days
-        term_age = 40 * 7  # Term age in days
-
-        if gestational_age < term_age:
-            days_till_term = term_age - gestational_age
-            var_results = relativedelta(
-                (timezone.localdate() - timedelta(days=days_till_term)),
-                timezone.localdate(self.dob_tob),
-            )
-        else:
-            var_results = relativedelta(timezone.localdate(), timezone.localdate(self.dob_tob))
-        age_yrs = var_results.years
-        age_mnths = var_results.months
-        age_days = var_results.days
-        return f"{age_yrs} Years {age_mnths} Months {age_days} Days"
+        today = timezone.localdate()
+        start = self.age_start_on(today)
+        if today < start:
+            weeks, days = self._postmenstrual_age(today)
+            return f"Before term: {weeks} + {days} weeks postmenstrual age"
+        age = relativedelta(today, start)
+        return f"{age.years} Years {age.months} Months {age.days} Days"
 
     @property
     def getCorrectedGestationalAge(self):
@@ -792,118 +822,54 @@ class Patient(TimeStampedModel, UserTrackingMixin):
         if not self.dob_tob:
             return "Unknown"
 
-        final_corr_age_wks = 0
-        final_corr_age_ds = 0
-
-        born = timezone.localdate(self.dob_tob)
-        today = timezone.localdate()
-        ageindays = (today - born).days
-
-        # get current age in wks and days
-        ageindays_wks, ageindays_days = divmod(ageindays, 7)
-
-        corr_age_wks = self.pog_wks + ageindays_wks
-        corr_age_days = self.pog_days + ageindays_days
-
-        if corr_age_days < 7:
-            final_corr_age_wks = corr_age_wks
-            final_corr_age_ds = corr_age_days
-        elif corr_age_days > 7:
-            final_corr_age_wks = corr_age_wks + int(corr_age_days / 7)
-            final_corr_age_ds = corr_age_days % 7
-        elif corr_age_days == 7:
-            final_corr_age_wks = corr_age_wks + int(corr_age_days / 7)
-            final_corr_age_ds = 0
-
-        # returning final values
-        if final_corr_age_wks < 40:
-            return f"{final_corr_age_wks} + {final_corr_age_ds}"
-        else:
-            return f"Term +"
+        weeks, days = self._postmenstrual_age(timezone.localdate())
+        return f"{weeks} + {days}" if weeks < self.TERM_WEEKS else "Term +"
 
     @property
     def getRC(self):
-        """Get recommendation and care status"""
-        if not hasattr(self, "pk") or not self.pk:
+        """What to do next for this baby: False or [] when nothing is due.
+
+        Otherwise [True, writhing GMA, first fidgety GMA, next fidgety GMA, HINE,
+        referral], each after the first as {"msg", "display"}.
+        """
+        if not self.pk or self.isDischarged:
             return False
 
-        gma_count = GMAssessment.objects.filter(patient=self).count()
-        current_age = int((timezone.localdate() - timezone.localdate(self.dob_tob)).days / 30)
+        today = timezone.localdate()
+        weeks = self.corrected_weeks_on(today)
+        first, last = self.FIDGETY_WEEKS
 
-        last_hine_record = self.get_latest_hine_assessment()
-        last_hine_score = last_hine_record.score if last_hine_record else 0
+        writhing_due = first_fidgety_due = next_fidgety_due = False
+        if weeks <= last:
+            # The recording, not the day of scoring, shows which movements were seen.
+            recorded = GMAssessment.objects.filter(patient=self).values_list(
+                "video_file__recorded_on", flat=True
+            )
+            gma_weeks = [self.corrected_weeks_on(timezone.localdate(day)) for day in recorded]
+            if weeks < first:
+                writhing_due = not gma_weeks
+            elif not any(first <= week <= last for week in gma_weeks):
+                first_fidgety_due = not gma_weeks
+                next_fidgety_due = bool(gma_weeks)
 
-        rc_state = False
+        youngest, oldest = self.HINE_MONTHS
+        hine_due = (
+            youngest <= self.corrected_months_on(today) <= oldest
+            and not HINEAssessment.objects.filter(patient=self).exists()
+        )
 
-        # check 1st GMA assessment
-        if gma_count == 0 and current_age <= 2:
-            check_1st_gma_wm = {
-                "msg": "Please perform the initial General Movement Assessment (GMA) to assess writhing movements.",
-                "display": True,
-            }
-        else:
-            check_1st_gma_wm = {"msg": "", "display": False}
-
-        # check 1st GMA assessment
-        if gma_count == 0 and current_age > 2:
-            check_1st_gma_fm = {
-                "msg": "Please perform the initial General Movement Assessment (GMA) to assess and identify fidget movements.",
-                "display": True,
-            }
-        else:
-            check_1st_gma_fm = {"msg": "", "display": False}
-
-        # check 2nd GMA assessment
-        if gma_count == 1 and current_age > 2:
-            check_2nd_gma = {
-                "msg": "Please perform the second (2nd) General Movement Assessment (GMA) to assess and identify fidget movements.",
-                "display": True,
-            }
-        else:
-            check_2nd_gma = {"msg": "", "display": False}
-
-        # check HINE time
-        if 4 <= current_age <= 6 and current_age > 2 and gma_count == 2:
-            check_HINE_time = {
-                "msg": "It is time to perform the HINE (Hammersmith Infant Neurological Examination).",
-                "display": True,
-            }
-        else:
-            check_HINE_time = {"msg": "", "display": False}
-
-        # check physiotheraphy indication
-        if self.isLastGMANormal == False and last_hine_score <= 73:
-            is_pt_indicated = {
-                "msg": "Screening positive. Please refer baby to the Multidisciplinary Team (MDT) at the Child Development and Intervention Center/ Clinic (CDIC)",
-                "display": True,
-            }
-        else:
-            is_pt_indicated = {"msg": "", "display": False}
-
-        if (
-            checkRCState(check_1st_gma_wm)
-            or checkRCState(check_1st_gma_fm)
-            or checkRCState(check_2nd_gma)
-            or checkRCState(check_HINE_time)
-            or checkRCState(is_pt_indicated)
-        ):
-            rc_state = True
-        else:
-            rc_state = False
-
-        if self.isDischarged:
-            return False
-        elif not rc_state:
-            return []  # nothing due: falsy, so the page shows no box
-        else:
-            return [
-                rc_state,
-                check_1st_gma_wm,
-                check_1st_gma_fm,
-                check_2nd_gma,
-                check_HINE_time,
-                is_pt_indicated,
-            ]
+        items = [
+            {"msg": msg if due else "", "display": due}
+            for due, msg in (
+                (writhing_due, "Please perform the initial General Movement Assessment (GMA) to assess writhing movements."),
+                (first_fidgety_due, "Please perform the initial General Movement Assessment (GMA) to assess and identify fidgety movements."),
+                (next_fidgety_due, "Please perform another General Movement Assessment (GMA) to assess and identify fidgety movements."),
+                (hine_due, "It is time to perform the HINE (Hammersmith Infant Neurological Examination)."),
+                (self.isScreeningPositive, "Screening positive. Please refer baby to the Multidisciplinary Team (MDT) at the Child Development and Intervention Center/ Clinic (CDIC)"),
+            )
+        ]
+        # Nothing due: falsy, so the page shows no box
+        return [True, *items] if any(item["display"] for item in items) else []
 
     # Method to get related assessments efficiently
     def get_latest_gma_assessment(self):
@@ -2542,11 +2508,13 @@ class Help(TimeStampedModel, UserTrackingMixin):
 
 
 class HINEAssessment(TimeStampedModel, UserTrackingMixin):
+    # A score above this is normal, at every age. The only definition of the cut-off.
+    NORMAL_ABOVE = 73
     # The only definition of the score bands: key -> (label, lowest, highest score).
     # Together they must cover 0-78 without a gap.
     SCORE_BANDS = {
-        "normal": ("Normal", 74, 78),
-        "mild": ("Mild Abnormality", 61, 73),
+        "normal": ("Normal", NORMAL_ABOVE + 1, 78),
+        "mild": ("Mild Abnormality", 61, NORMAL_ABOVE),
         "moderate": ("Moderate Abnormality", 41, 60),
         "significant": ("Severe Abnormality", 0, 40),
     }
@@ -2617,14 +2585,14 @@ class HINEAssessment(TimeStampedModel, UserTrackingMixin):
         if not self.date_of_assessment or not self.patient.dob_tob:
             return "Unknown"
 
-        age_in_days = (self.date_of_assessment - self.patient.dob_tob).days
-        months, days = divmod(age_in_days, 30)
-        return f"{months} months and {days} days"
+        return months_and_days(
+            timezone.localdate(self.patient.dob_tob), timezone.localdate(self.date_of_assessment)
+        )
 
     @property
     def is_normal(self):
         """Determine if HINE score indicates normal neurological function"""
-        return self.score > 73
+        return self.score > self.NORMAL_ABOVE
 
     @property
     def score_band(self):
@@ -2650,8 +2618,7 @@ class HINEAssessment(TimeStampedModel, UserTrackingMixin):
 
 
 class DevelopmentalAssessment(TimeStampedModel, UserTrackingMixin):
-    DAYS_PER_MONTH = 30
-    # Completed months: from the first value up to, but not including, the second.
+    # Completed calendar months since birth: from the first value up to, but not including, the second.
     # The last range includes 72 months.
     AGE_RANGES = {
         "0-6": (0, 6),
@@ -2876,16 +2843,22 @@ class DevelopmentalAssessment(TimeStampedModel, UserTrackingMixin):
         if not self.date_of_assessment or not self.patient.dob_tob:
             return "Unknown"
 
-        age_in_days = (self.date_of_assessment - self.patient.dob_tob).days
-        months, days = divmod(age_in_days, 30)
-        return f"{months} months and {days} days"
+        return months_and_days(
+            timezone.localdate(self.patient.dob_tob), timezone.localdate(self.date_of_assessment)
+        )
 
     @property
     def age_in_months(self):
-        """Completed 30-day months at the assessment, or None."""
+        """The age that decides the result: completed months of corrected age, or None."""
         if not self.date_of_assessment or not self.patient.dob_tob:
             return None
-        return (self.date_of_assessment - self.patient.dob_tob).days // self.DAYS_PER_MONTH
+        return self.patient.corrected_months_on(timezone.localdate(self.date_of_assessment))
+
+    @property
+    def age_was_corrected(self):
+        """Whether age_in_months is corrected for prematurity."""
+        born = timezone.localdate(self.patient.dob_tob)
+        return self.patient.age_start_on(timezone.localdate(self.date_of_assessment)) != born
 
     @classmethod
     def filter_by_age_range(cls, queryset, age_range):
@@ -2893,19 +2866,20 @@ class DevelopmentalAssessment(TimeStampedModel, UserTrackingMixin):
         if age_range not in cls.AGE_RANGES:
             return queryset
         low, high = cls.AGE_RANGES[age_range]
+        seen, born = "date_of_assessment", "patient__dob_tob"
         return queryset.annotate(
-            _age=ExpressionWrapper(
-                F("date_of_assessment") - F("patient__dob_tob"),
-                output_field=models.DurationField(),
-            )
-        ).filter(
-            _age__gte=timedelta(days=low * cls.DAYS_PER_MONTH),
-            _age__lt=timedelta(days=high * cls.DAYS_PER_MONTH),
-        )
+            _seen_day=ExtractDay(seen), _born_day=ExtractDay(born),
+        ).annotate(
+            _age=(ExtractYear(seen) - ExtractYear(born)) * 12
+            + ExtractMonth(seen) - ExtractMonth(born)
+            - Case(When(_seen_day__lt=F("_born_day"), then=Value(1)), default=Value(0)),
+        ).filter(_age__gte=low, _age__lt=high)
 
     @property
     def is_normal(self):
-        """Whether every recorded area is within the normal range for the patient's age.
+        """Whether no recorded area is behind the patient's age.
+
+        An area is behind when its upper age is below age_in_months; ahead is normal.
 
         None means incomplete: no area has a full age range, or one has only one end.
         """
@@ -2913,7 +2887,7 @@ class DevelopmentalAssessment(TimeStampedModel, UserTrackingMixin):
         ranges = [r for r in self.age_ranges.values() if r != (None, None)]
         if age_in_months is None or not ranges or any(None in r for r in ranges):
             return None
-        return all(age_from <= age_in_months <= age_to for age_from, age_to in ranges)
+        return all(age_to >= age_in_months for _age_from, age_to in ranges)
 
     @property
     def result_label(self):

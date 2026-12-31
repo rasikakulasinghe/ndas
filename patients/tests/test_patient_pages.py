@@ -296,8 +296,7 @@ class PatientPageTest(PatientPagesBase):
 
     def test_recommendations_box_only_when_something_is_due(self):
         self.assertContains(self.page('view-patient', self.patient.pk), 'Recommendations</h6>')
-        self.gma(300)
-        self.gma(200)
+        self.hine(200, 78)
         self.assertFalse(Patient.objects.get(pk=self.patient.pk).getRC)
         self.assertNotContains(self.page('view-patient', self.patient.pk), 'Recommendations</h6>')
 
@@ -361,7 +360,7 @@ class PatientFormTest(PatientPagesBase):
     def test_correcting_the_birth_date_recalculates_stored_results(self):
         record = self.da(10, 13, 13)
         self.assertTrue(record.is_dx_normal)
-        born = timezone.localtime(self.patient.dob_tob) + timedelta(days=200)
+        born = timezone.localtime(self.patient.dob_tob) - timedelta(days=200)
         self.assertRedirects(self.edit(dob_tob=born.strftime('%Y-%m-%dT%H:%M')), reverse('manage-patients'))
         record.refresh_from_db()
         self.assertFalse(record.is_dx_normal)
@@ -433,6 +432,7 @@ class PatientFormTest(PatientPagesBase):
         self.assertIn('pog_wks', self.errors(pog_wks='45'))
         Patient(**{f: getattr(self.patient, f) for f in (
             'baby_name', 'mother_name', 'gender', 'dob_tob', 'birth_weight', 'ofc', 'tp_mobile',
+            'pog_wks', 'pog_days',
         )}).full_clean()
 
     def test_other_indication_is_found_by_title(self):
@@ -509,8 +509,10 @@ class AssessmentFilterTest(PatientPagesBase):
         self.assertContains(self.page('hine-assessment-view', mild.pk), '(Mild Abnormality)')
 
     def test_hine_age_is_shown(self):
-        # Born 400 days ago, assessed 20 days ago: 380 days.
+        born = datetime.datetime(2024, 1, 1, 12, tzinfo=datetime.timezone.utc)
+        Patient.objects.filter(pk=self.patient.pk).update(dob_tob=born)
         record = self.hine(20, 70)
+        HINEAssessment.objects.filter(pk=record.pk).update(date_of_assessment=born.replace(year=2025, day=21))
         for name, args in (('hine-assessment-manager', ()),
                            ('hine-assessment-manager-patient', (self.patient.pk,)),
                            ('hine-assessment-view', (record.pk,))):
@@ -526,9 +528,9 @@ class AssessmentFilterTest(PatientPagesBase):
             self.page('hine-assessment-manager', score_range='moderate'), '?score_range=moderate&amp;page=2')
 
     def test_age_filter_uses_real_months(self):
-        born = timezone.now() - timedelta(days=2300)
+        born = datetime.datetime(2019, 1, 15, 12, tzinfo=datetime.timezone.utc)
         Patient.objects.filter(pk=self.patient.pk).update(dob_tob=born)
-        ages = {92: '0-6', 359: '6-12', 360: '12-24', 365: '12-24', 2160: '48-72'}
+        ages = {180: '0-6', 181: '6-12', 364: '6-12', 365: '12-24', 2160: '48-72'}
         records = {}
         for days in ages:
             records[days] = DevelopmentalAssessment.objects.create(
