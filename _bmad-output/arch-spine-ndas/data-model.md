@@ -246,7 +246,7 @@ Composite and named indexes: `(title)`, `(abr)`.
 | Field | Type | Null | Rules |
 |---|---|---|---|
 | `title` | Char(200) |  | unique; indexed |
-| `description` | RichText | yes |  |
+| `description` | Text | yes |  |
 | `video_1` | File(100) | yes |  |
 | `video_2` | File(100) | yes |  |
 | `is_active` | Boolean |  | indexed |
@@ -408,8 +408,8 @@ Composite and named indexes: `(referral_uuid)`, `(to_institution, status)`.
 |---|---|---|---|
 | `name` | Char(200) |  | unique; indexed |
 | `description` | Text |  |  |
-| `header_text` | RichText |  |  |
-| `footer_text` | RichText |  |  |
+| `header_text` | Text |  |  |
+| `footer_text` | Text |  |  |
 | `logo` | Image(100) | yes |  |
 | `is_active` | Boolean |  |  |
 | `is_default` | Boolean |  |  |

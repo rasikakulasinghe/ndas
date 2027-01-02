@@ -1,6 +1,5 @@
 import json
 from django.db import models
-from djrichtextfield.models import RichTextField
 from ndas.custom_codes.Custom_abstract_class import TimeStampedModel, UserTrackingMixin
 from ndas.custom_codes.choice import ConfigValueTypes
 
@@ -18,13 +17,13 @@ class ReportTemplate(TimeStampedModel, UserTrackingMixin):
         blank=True,
         help_text="Description of when to use this template"
     )
-    header_text = RichTextField(
+    header_text = models.TextField(
         blank=True,
-        help_text="Header text for reports (supports rich text formatting)"
+        help_text="Header text for reports (plain text: HTML tags are not printed)"
     )
-    footer_text = RichTextField(
+    footer_text = models.TextField(
         blank=True,
-        help_text="Footer text for reports (supports rich text formatting)"
+        help_text="Footer text for reports (plain text: HTML tags are not printed)"
     )
     logo = models.ImageField(
         upload_to="reports/logos/%Y/%m/",

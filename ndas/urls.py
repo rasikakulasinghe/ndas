@@ -19,7 +19,6 @@ urlpatterns = [
     path("reports/", include("reports.urls")),
     path("problems/", include("problemlist.urls")),
     path("", include("patients.urls")),
-    path("djrichtextfield/", include("djrichtextfield.urls")),
     path("video/", include("video.urls")),
 ]
 

@@ -226,8 +226,3 @@ How to read it:
 | `/users/subscription/info/` | `subscription-info` | `subscription_info` | none | any | - |
 | `/users/subscription/update/` | `subscription-update` | `subscription_update` | login | any | - |
 
-## Third-party
-
-| URL | Name | View | Auth | Methods | Rate limits |
-|---|---|---|---|---|---|
-| `/djrichtextfield/init.js` | `djrichtextfield_init` | `InitView` | see note | any | - |

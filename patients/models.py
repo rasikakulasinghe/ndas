@@ -11,7 +11,6 @@ from django.utils.translation import gettext_lazy as _
 from dateutil.relativedelta import relativedelta
 from datetime import datetime, timedelta
 import logging
-from djrichtextfield.models import RichTextField
 
 from ndas.custom_codes.choice import (
     MODE_OF_DELIVERY,
@@ -2453,7 +2452,7 @@ class Help(TimeStampedModel, UserTrackingMixin):
         verbose_name=_("Title"),
         help_text=_("Title of the help content"),
     )
-    description = RichTextField(
+    description = models.TextField(
         null=True,
         blank=True,
         verbose_name=_("Description"),

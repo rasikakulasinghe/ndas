@@ -1100,7 +1100,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Location: `users/models.py:878-885`; `users/migrations/0005_alter_subscription_options_and_more.py:24-27`
   - Problem: Saving any leftover row writes over row 1.
   - Severity: medium. Story: CR-05. Source: 07.23. **Recheck first.**
-- [x] [Review][Defer] **F-217** The rich-text editor route may fail [ndas/urls.py:20] — deferred: Settle by opening `/djrichtextfield/init.js` once.
+- [x] [Review][Defer] **F-217** The rich-text editor route may fail [ndas/urls.py:20] — fixed 2027-01-02: confirmed (500), route removed, the three fields are plain text fields.
   - Location: `ndas/urls.py:20`; `ndas/settings.py:20-40`
   - Problem: `djrichtextfield` is routed but not installed as an app.
   - Severity: medium. Story: CR-10. Source: 09.25.

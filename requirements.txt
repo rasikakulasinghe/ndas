@@ -15,6 +15,7 @@ Brotli==1.2.1
 Django~=5.2.0
 django-cleanup==7.0.0
 django-ratelimit==4.1.0
+# Only the first patients and reports migrations import this. No page uses it.
 django-richtextfield==1.6.2
 django-user-agents==0.4.0
 django_csp==3.8
