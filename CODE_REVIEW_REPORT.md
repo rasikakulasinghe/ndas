@@ -1096,7 +1096,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Location: `users/views.py:192-194`
   - Problem: A dictionary is stored in a short text field.
   - Severity: medium. Story: CR-05. Source: 07.17. **Recheck first.**
-- [x] [Review][Defer] **F-216** Old per-user subscription rows can overwrite the global one [users/models.py:878-885] — deferred: Settle by counting `Subscription` rows in each deployed database.
+- [x] [Review][Defer] **F-216** Old per-user subscription rows can overwrite the global one [users/models.py:878-885] — fixed 2027-01-02: confirmed by running the migrations; Django admin hides the old rows and `save()` refuses them.
   - Location: `users/models.py:878-885`; `users/migrations/0005_alter_subscription_options_and_more.py:24-27`
   - Problem: Saving any leftover row writes over row 1.
   - Severity: medium. Story: CR-05. Source: 07.23. **Recheck first.**

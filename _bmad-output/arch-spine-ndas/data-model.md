@@ -82,7 +82,7 @@ erDiagram
 - Admission, discharge and problems are optional. Neither date can be in the future or before the day of birth, and discharge cannot be before admission.
 - Birth weight is 200 to 8000 g; APGAR 0 to 10; HINE 0 to 78.
 - `User.save()` sets `user_type` to `SUPERADMIN` for superusers. Removing superuser status sets `SUPERADMIN` back to `USER`. `QuerySet.update()` skips both.
-- `Subscription` is one global record, used only when multi-institution mode is off.
+- `Subscription` is one global record (`GLOBAL_PK`), used only when multi-institution mode is off. Old databases can hold more rows from the former per-user subscriptions: Django admin hides them and `save()` refuses them.
 
 ## Field reference
 

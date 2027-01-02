@@ -399,9 +399,20 @@ class SubscriptionAdmin(admin.ModelAdmin):
         super().save_model(request, obj, form, change)
         log_subscription_change(request, obj)
 
+    def get_queryset(self, request):
+        """Hide old per-user rows; only the global subscription is in use."""
+        return super().get_queryset(request).filter(pk=Subscription.GLOBAL_PK)
+
+    def get_fieldsets(self, request, obj=None):
+        """A new record has no start date yet, so nothing can be computed."""
+        fieldsets = super().get_fieldsets(request, obj)
+        if obj is None:
+            return [item for item in fieldsets if item[0] != 'Computed Information']
+        return fieldsets
+
     def has_add_permission(self, request):
         """Only allow one subscription (singleton pattern)."""
-        return not Subscription.objects.exists()
+        return not Subscription.objects.filter(pk=Subscription.GLOBAL_PK).exists()
 
     def has_delete_permission(self, request, obj=None):
         """Prevent deletion of the global subscription."""

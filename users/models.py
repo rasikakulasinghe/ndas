@@ -636,7 +636,12 @@ class Subscription(TimeStampedModel, UserTrackingMixin):
     Global subscription model that applies to all non-superuser users.
     Only one subscription record should exist in the system.
     Superusers are exempt from subscription requirements.
+
+    Databases older than migration 0005 can also hold rows from the former
+    per-user subscriptions. Nothing uses those, and save() refuses them.
     """
+
+    GLOBAL_PK = 1
 
     subscription_type = models.CharField(
         max_length=10,
@@ -894,7 +899,7 @@ class Subscription(TimeStampedModel, UserTrackingMixin):
             Subscription: The global subscription object.
         """
         subscription, created = cls.objects.get_or_create(
-            pk=1,
+            pk=cls.GLOBAL_PK,
             defaults={
                 'subscription_type': 'free',
                 'start_date': date.today(),
@@ -909,9 +914,12 @@ class Subscription(TimeStampedModel, UserTrackingMixin):
     def save(self, *args, **kwargs):
         """
         Override save to enforce singleton pattern.
-        Always save with pk=1 to ensure only one record exists.
+        A new record gets GLOBAL_PK. An old per-user row is refused, because
+        saving it there would overwrite the global subscription.
         """
-        self.pk = 1
+        if self.pk not in (None, self.GLOBAL_PK):
+            raise ValueError(f"Subscription {self.pk} is an old per-user row, not the global subscription.")
+        self.pk = self.GLOBAL_PK
         super().save(*args, **kwargs)
         self._clear_cache()
 
