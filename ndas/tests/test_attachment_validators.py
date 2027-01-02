@@ -5,7 +5,9 @@ checks for the attachment validators.
 Sizes are faked by overriding ``size`` on a small upload; no large files are
 created.
 """
-from unittest import skipUnless
+import struct
+import tempfile
+from unittest import mock, skipUnless
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -31,6 +33,14 @@ PDF_BYTES = b'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'
 EXE_BYTES = b'MZ\x90\x00\x03\x00\x00\x00\x04\x00\x00\x00\xff\xff' + b'\x00' * 64
 PNG_BYTES = (b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01'
              b'\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\x00IEND\xaeB`\x82')
+# Start of a Word 97-2003 file: the header of an OLE container. As in a real
+# file, the part that names it as Word comes after the 2 KB that are checked.
+DOC_BYTES = (
+    b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1' + b'\x00' * 16
+    + struct.pack('<HHHHH6xIIIIIIIII', 0x3e, 3, 0xfffe, 9, 6,
+                  0, 1, 46, 0, 4096, 48, 1, 0xfffffffe, 0)
+    + struct.pack('<I', 45) + b'\xff' * 432
+).ljust(24 * 1024, b'\x00')
 
 LIMITS = settings.FILE_UPLOAD_LIMITS
 MB = 1024 * 1024
@@ -90,7 +100,6 @@ class AttachmentSizeCapTest(SimpleTestCase):
     @staticmethod
     def mock_content_ok():
         """Isolate the size check from content sniffing of fake payloads."""
-        from unittest import mock
         return mock.patch(
             'ndas.custom_codes.validators.validate_file_content_matches_extension',
             return_value=True,
@@ -114,6 +123,28 @@ class AttachmentMimeSniffingTest(SimpleTestCase):
     def test_genuine_pdf_passes(self):
         self.assertTrue(validateAttachmentType(SimpleUploadedFile('x.pdf', PDF_BYTES)))
         validate_attachment_file(SimpleUploadedFile('x.pdf', PDF_BYTES))
+
+    def test_word_97_document_passes(self):
+        self.assertTrue(validateAttachmentType(SimpleUploadedFile('x.doc', DOC_BYTES)))
+        validate_attachment_file(SimpleUploadedFile('x.doc', DOC_BYTES))
+
+    def test_word_97_document_passes_with_every_libmagic_name(self):
+        # The name of an OLE container depends on the libmagic version
+        for mime in ('application/msword', 'application/CDFV2', 'application/x-ole-storage'):
+            with self.subTest(mime=mime), mock.patch(
+                'ndas.custom_codes.validators.detect_file_mime', return_value=mime,
+            ):
+                validate_attachment_file(SimpleUploadedFile('x.doc', DOC_BYTES))
+
+    def test_other_content_named_doc_rejected(self):
+        for content in (EXE_BYTES, PDF_BYTES, PNG_BYTES):
+            with self.subTest(content=content[:4]), self.assertRaises(ValidationError):
+                validate_attachment_file(SimpleUploadedFile('x.doc', content))
+
+    def test_word_97_document_with_another_extension_rejected(self):
+        for name in ('x.pdf', 'x.jpg', 'x.docx'):
+            with self.subTest(name=name), self.assertRaises(ValidationError):
+                validate_attachment_file(SimpleUploadedFile(name, DOC_BYTES))
 
     def test_unsupported_extension_rejected(self):
         self.assertFalse(validateAttachmentType(SimpleUploadedFile('x.exe', EXE_BYTES)))
@@ -145,6 +176,15 @@ class AttachmentAddViewMimeTest(TestCase):
         )
         self.client.force_login(self.user)
         self.url = reverse('attachment-add', args=[self.patient.pk])
+
+    def test_word_97_document_is_saved(self):
+        with tempfile.TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            resp = self.client.post(self.url, {
+                'title': 'Letter', 'description': '',
+                'attachment': SimpleUploadedFile('letter.doc', DOC_BYTES),
+            })
+            self.assertEqual(resp.status_code, 200, resp.content)
+            self.assertEqual(Attachment.objects.get().original_filename, 'letter.doc')
 
     def test_renamed_executable_creates_no_row(self):
         resp = self.client.post(self.url, {

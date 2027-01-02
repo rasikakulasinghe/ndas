@@ -1104,7 +1104,7 @@ Level: medium. Mode: audit, campaign tier, 60 waves, 444 files, 106,625 lines. R
   - Location: `ndas/urls.py:20`; `ndas/settings.py:20-40`
   - Problem: `djrichtextfield` is routed but not installed as an app.
   - Severity: medium. Story: CR-10. Source: 09.25.
-- [x] [Review][Defer] **F-218** Real .doc files may be refused [ndas/custom_codes/validators.py:419,452-476] — deferred: Settle by uploading two or three real `.doc` files.
+- [x] [Review][Defer] **F-218** Real .doc files may be refused [ndas/custom_codes/validators.py:419,452-476] — fixed 2027-01-02: confirmed with real Word files, the OLE container types are now accepted for `.doc`.
   - Location: `ndas/custom_codes/validators.py:419,452-476`
   - Problem: A test header was detected as `application/CDFV2`, which is not allowed.
   - Severity: medium. Story: CR-10. Source: 09.26.

@@ -9,7 +9,7 @@
 - **F-215** last_login_device may fail to save on PostgreSQL [users/views.py:192-194] — A dictionary is stored in a short text field. Settle by logging in once on a PostgreSQL copy. Evidence: `CODE_REVIEW_REPORT.md`, source 07.17. **Settled 2026-12-30 (CR-13):** no fault. A login on PostgreSQL 18 saved "Chrome on Windows (Desktop)".
 - **F-216** Old per-user subscription rows can overwrite the global one [users/models.py:878-885] — Saving any leftover row writes over row 1. Settle by counting `Subscription` rows in each deployed database. Evidence: `CODE_REVIEW_REPORT.md`, source 07.23.
 - **F-217** The rich-text editor route may fail [ndas/urls.py:20] — `djrichtextfield` is routed but not installed as an app. Settle by opening `/djrichtextfield/init.js` once. Evidence: `CODE_REVIEW_REPORT.md`, source 09.25. **Done 2027-01-02:** confirmed (500). The route is removed and the three fields are plain text fields; the editor was never configured.
-- **F-218** Real .doc files may be refused [ndas/custom_codes/validators.py:419,452-476] — A test header was detected as `application/CDFV2`, which is not allowed. Settle by uploading two or three real `.doc` files. Evidence: `CODE_REVIEW_REPORT.md`, source 09.26.
+- **F-218** Real .doc files may be refused [ndas/custom_codes/validators.py:419,452-476] — A test header was detected as `application/CDFV2`, which is not allowed. Settle by uploading two or three real `.doc` files. Evidence: `CODE_REVIEW_REPORT.md`, source 09.26. **Done 2027-01-02:** confirmed with three files saved by Word. libmagic reports `application/CDFV2` (Windows) or `application/x-ole-storage` (Linux) for the first 2 KB; both are now accepted for `.doc`.
 
 ## Deferred from: split of the code review fixes (2026-12-25)
 

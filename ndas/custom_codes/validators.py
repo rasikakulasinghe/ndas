@@ -280,7 +280,12 @@ ATTACHMENT_ALLOWED_MIMES = {
     '.bmp': ['image/bmp', 'image/x-ms-bmp'],
     '.webp': ['image/webp'],
     '.pdf': ['application/pdf'],
-    '.doc': ['application/msword'],
+    '.doc': [
+        'application/msword',
+        # The part that names an OLE file as Word comes after the 2KB that are
+        # read, so libmagic reports the container (the name depends on its version)
+        'application/CDFV2', 'application/x-ole-storage',
+    ],
     '.docx': [
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         'application/zip',  # docx is a zip container; some magic DBs report this
