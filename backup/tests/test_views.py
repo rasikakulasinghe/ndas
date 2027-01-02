@@ -295,6 +295,8 @@ class BackupTriggerLaunchFailureTest(BackupTriggerViewTestBase):
 )
 
 
+# One fixed window: the limiter counts per clock minute, which can end in mid-test.
+@mock.patch('django_ratelimit.core._get_window', new=lambda value, period: 0)
 class BackupTriggerRateLimitTest(IsolatedBaseDirMixin, TestCase):
     """
     Live rate-limit test (RATELIMIT_ENABLE=True, unlike every other test in
@@ -1003,6 +1005,8 @@ class BackupStatusViewTest(BackupScopeViewTestBase):
 
 
 @override_settings(MULTI_INSTITUTION_ENABLED=True, RATELIMIT_ENABLE=True, STORAGES=TEST_STORAGES)
+# One fixed window: the limiter counts per clock minute, which can end in mid-test.
+@mock.patch('django_ratelimit.core._get_window', new=lambda value, period: 0)
 class BackupStatusRateLimitTest(IsolatedBaseDirMixin, TestCase):
     """The status endpoint has its own 30/m limit (polled far more than 10/m)."""
 

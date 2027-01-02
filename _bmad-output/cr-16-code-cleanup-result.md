@@ -27,7 +27,7 @@ F-210 is done. The user decided on 2026-12-31 that login alerts must work, so th
 
 Full suite: 2,110 Django tests, 2,109 pass. 28 script tests pass (2 skipped, Linux only). `makemigrations --check` finds nothing.
 
-The failure is `test_thirty_first_preview_view_is_rejected` (`backup`), also seen in CR-15. The limiter counts in fixed one-minute windows, and the test sends 31 requests in real time; it fails when they cross a window. Its class passed in a rerun. The test is not changed here.
+The failure is `test_thirty_first_preview_view_is_rejected` (`backup`), also seen in CR-15. The limiter counts in fixed one-minute windows, and the test sends 31 requests in real time; it fails when they cross a window. Its class passed in a rerun. Fixed afterwards: this test and 11 others like it now run in one fixed window. With a clock that jumps 40 seconds per request, all 12 failed before and pass now.
 
 ## Review
 

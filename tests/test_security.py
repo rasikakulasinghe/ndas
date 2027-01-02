@@ -226,6 +226,8 @@ class AuthenticationSecurityTestCase(TestCase):
         self.assertNotIn('password is incorrect', str(response.content).lower())
 
 
+# One fixed window: the limiter counts per clock minute, which can end in mid-test.
+@patch('django_ratelimit.core._get_window', new=lambda value, period: 0)
 class RateLimitingTestCase(TestCase):
     """Test rate limiting on authentication endpoints."""
 

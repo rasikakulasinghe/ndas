@@ -439,6 +439,8 @@ class BackupDownloadRefusalTest(BackupDownloadViewTestBase):
 
 
 @override_settings(MULTI_INSTITUTION_ENABLED=True, RATELIMIT_ENABLE=True, STORAGES=TEST_STORAGES)
+# One fixed window: the limiter counts per clock minute, which can end in mid-test.
+@mock.patch('django_ratelimit.core._get_window', new=lambda value, period: 0)
 class BackupDownloadRateLimitTest(BackupDownloadViewTestBase):
     def setUp(self):
         from django.core.cache import cache

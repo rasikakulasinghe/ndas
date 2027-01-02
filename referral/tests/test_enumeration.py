@@ -4,6 +4,7 @@ Tests for T18: clinician enumeration endpoint restrictions and inbox pagination.
 """
 import re
 import uuid
+from unittest.mock import patch
 
 from django.core.cache import cache
 from django.test import override_settings
@@ -93,6 +94,8 @@ class ClinicianEndpointTest(EnumerationBase):
 
 
 @RATELIMIT_ON
+# One fixed window: the limiter counts per clock minute, which can end in mid-test.
+@patch('django_ratelimit.core._get_window', new=lambda value, period: 0)
 class ClinicianRateLimitTest(EnumerationBase):
     def setUp(self):
         cache.clear()
